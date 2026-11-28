@@ -42,19 +42,6 @@ enum NewProjectDialogs {
     }
 }
 
-/// A dialog's own header: the title and one plain line under it (no icon tile).
-struct DialogHead: View {
-    let title: String
-    let line: String?
-    @Environment(\.corePalette) private var palette
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s1) {
-            Text(title).coreFont(size: MacTextSize.title, weight: .semibold).accessibilityAddTraits(.isHeader)
-            if let line { Text(line).foregroundStyle(palette.text2) }
-        }
-    }
-}
-
 /// "Add a repo" in a project: the picker alone, with the Core's copy-and-draft promise.
 struct AddReposSheet: View {
     let model: ProjectsModel
