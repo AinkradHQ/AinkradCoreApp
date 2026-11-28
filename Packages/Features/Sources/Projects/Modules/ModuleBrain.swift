@@ -132,7 +132,7 @@ struct ModuleBrain: View {
     }
 
     var body: some View {
-        ModulePage(title: linked ? "Brain · \(project.name) room" : "Brain") {
+        ModulePage(title: linked ? "Brain · \(project.name) room" : "Brain", module: .brain) {
             if linked {
                 if section != .about { ModuleSearch(placeholder: "Search the Brain", text: $query) }
                 Button {
@@ -241,7 +241,7 @@ struct ModuleBrain: View {
                     }
                     .padding(.horizontal, Space.s3).padding(.vertical, Space.s2 + 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .coreCard(GlassInk.well, radius: Radius.control)
+                    .coreWell(radius: Radius.control)
                     .transition(.opacity)
                 }
             }
