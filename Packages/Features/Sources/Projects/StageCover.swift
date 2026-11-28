@@ -145,7 +145,7 @@ struct StageCover: View {
         return ModalCard(
             title: app ? "The build failed" : "It did not start", message: why, note: detail.isEmpty ? nil : detail,
             symbol: "exclamationmark.triangle", hue: GlassInk.red, choices: choices,
-            width: choices.count > 2 ? Space.s8 * 18 : Space.s8 * 13)
+            width: choices.count > 2 ? Space.s8 * 22 : Space.s8 * 13)
     }
 
     private var startChoice: ConfirmChoice {
