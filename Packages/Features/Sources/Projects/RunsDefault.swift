@@ -12,17 +12,17 @@ struct DefaultDetail: View {
     private var live: RunRecord? { runs.defaultRun }
 
     var body: some View {
-        Island(
-            title: RunConfigsModel.defaultName, sub: "this project's setup",
+        RunSection(
+            title: RunConfigsModel.defaultName, sub: "this project's setup", symbol: "square.stack.3d.up",
             accessory: {
                 Button("History…") { RunDialogs.openHistory(setup, project: project) }
-                    .buttonStyle(CoreButtonStyle(.plain, size: .small))
+                    .buttonStyle(CoreButtonStyle(.plain))
                     .disabled(setup.versions.count < 2)
                     .help(
                         setup.versions.count < 2
                             ? "There is one version of the setup so far" : "Every saved version of the setup")
                 Button("Edit Setup…") { RunDialogs.openSetup(setup, project: project) }
-                    .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                    .buttonStyle(CoreButtonStyle(.secondary))
                     .disabled(runs.model.readOnly || !setup.loaded || setup.loadError != nil)
                     .help("Change what this project runs")
                     .accessibilityIdentifier("project-edit-setup")
@@ -32,20 +32,20 @@ struct DefaultDetail: View {
                     } label: {
                         Label("Restart", systemImage: "arrow.clockwise")
                     }
-                    .buttonStyle(CoreButtonStyle(.secondary, size: .small)).disabled(!enabled)
+                    .buttonStyle(CoreButtonStyle(.secondary)).disabled(!enabled)
                     Button {
                         Task { await runs.stop(live, project: project) }
                     } label: {
                         Label("Stop", systemImage: "power")
                     }
-                    .buttonStyle(CoreButtonStyle(.secondary, size: .small)).disabled(!enabled)
+                    .buttonStyle(CoreButtonStyle(.secondary)).disabled(!enabled)
                 } else {
                     Button {
                         Task { await runs.startDefault(project) }
                     } label: {
                         Label("Start", systemImage: "play")
                     }
-                    .buttonStyle(CoreButtonStyle(.prominent, size: .small, busy: runs.model.controlling.contains(project.id)))
+                    .buttonStyle(CoreButtonStyle(.prominent, busy: runs.model.controlling.contains(project.id)))
                     .disabled(!enabled || setup.spec == nil)
                     .help(setup.spec == nil ? "There is no setup to run yet. Add repos first." : "Start \(project.name)")
                     .accessibilityIdentifier("project-start-default")
@@ -86,6 +86,6 @@ struct DefaultDetail: View {
             .buttonStyle(CoreButtonStyle(.plain, size: .small))
         }
         .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-        .coreCard(GlassInk.well, radius: Radius.cardMac)
+        .coreWell(radius: Radius.cardMac)
     }
 }

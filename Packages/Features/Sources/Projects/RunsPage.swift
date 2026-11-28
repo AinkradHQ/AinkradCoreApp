@@ -10,6 +10,7 @@ struct RunsPage: View {
     let project: ProjectItem
     @State private var runs: RunConfigsModel
     @State private var settled = false
+    @Environment(\.coreAccent) private var paneAccent
 
     init(model: ProjectsModel, project: ProjectItem) {
         self.model = model
@@ -63,20 +64,54 @@ struct RunsPage: View {
     }
 
     private var head: some View {
-        HStack(spacing: Space.s3) {
-            VStack(alignment: .leading, spacing: Space.s1) {
-                Text("Runs").coreFont(size: MacTextSize.title, weight: .semibold).accessibilityAddTraits(.isHeader)
-                Text("Start things, control their environment, and watch them run.")
-                    .foregroundStyle(GlassInk.secondary)
-            }
-            Spacer(minLength: 0)
-            CoreSegmented(
-                "Runs view", segments: RunConfigsModel.Tab.allCases.map { CoreSegment($0, $0.title) },
+        HStack(spacing: Space.s2) {
+            IconTile(
+                ProjectModule.run.symbol, hue: GlassInk.accent(paneAccent), size: Space.s6 + Space.s2, bounce: runs.tab)
+            Text("Run setup").coreFont(size: MacTextSize.large, weight: .semibold).lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Text("Start things, control their environment, and watch them run.")
+                .foregroundStyle(GlassInk.secondary).lineLimit(1)
+            Spacer(minLength: Space.s2)
+            CoreTabs(
+                "Runs view", tabs: RunConfigsModel.Tab.allCases.map { CoreTab($0, $0.title) },
                 selection: Binding(get: { runs.tab }, set: { runs.tab = $0 }))
         }
-        .padding(Space.s3)
+        .frame(height: ModuleMetric.head).padding(.leading, Space.s5).padding(.trailing, Space.s3)
         .frame(maxWidth: .infinity)
         .coreWell(radius: Radius.pane)
+    }
+}
+
+/// A titled section of the Run setup pages: CoreUI's `GlassSection` (icon tile, title, line, action at the end) in the
+/// pane's accent.
+struct RunSection<Accessory: View, Content: View>: View {
+    let title: String
+    let sub: String?
+    let symbol: String
+    let accessory: Accessory
+    let content: Content
+    @Environment(\.coreAccent) private var accent
+
+    init(
+        title: String, sub: String? = nil, symbol: String, @ViewBuilder accessory: () -> Accessory,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.sub = sub
+        self.symbol = symbol
+        self.accessory = accessory()
+        self.content = content()
+    }
+
+    var body: some View {
+        GlassSection(
+            title, sub: sub, symbol: symbol, hue: GlassInk.accent(accent), accessory: { accessory }, content: { content })
+    }
+}
+
+extension RunSection where Accessory == EmptyView {
+    init(_ title: String, sub: String? = nil, symbol: String, @ViewBuilder content: () -> Content) {
+        self.init(title: title, sub: sub, symbol: symbol, accessory: { EmptyView() }, content: content)
     }
 }
 
@@ -136,15 +171,15 @@ struct ConfigurationsTab: View {
     }
 
     private var list: some View {
-        Island(
-            title: "Configurations",
+        RunSection(
+            title: "Configurations", symbol: "bolt",
             accessory: {
                 Button {
                     Task { await runs.create() }
                 } label: {
                     Label("New", systemImage: "plus")
                 }
-                .buttonStyle(CoreButtonStyle(.secondary, size: .small)).disabled(runs.model.readOnly || runs.busy)
+                .buttonStyle(CoreButtonStyle(.secondary)).disabled(runs.model.readOnly || runs.busy)
             }
         ) {
             if let e = runs.loadError {
@@ -153,7 +188,7 @@ struct ConfigurationsTab: View {
                         CoreButtonStyle(.secondary, size: .small))
                 }
             } else {
-                ScrollView {
+                GlassScroll {
                     VStack(spacing: Space.s1) {
                         CoreRow(
                             RunConfigsModel.defaultName, subtitle: runs.defaultLine, symbol: "square.stack.3d.up",
@@ -184,21 +219,21 @@ struct ConfigurationsTab: View {
 
     @ViewBuilder private var detail: some View {
         if let c = runs.selectedConfig {
-            Island(
-                title: c.name,
+            RunSection(
+                title: c.name, symbol: "bolt",
                 accessory: {
                     Button {
                         Task { await runs.duplicate(c) }
                     } label: {
                         Label("Duplicate", systemImage: "doc.on.doc")
                     }
-                    .buttonStyle(CoreButtonStyle(.plain, size: .small)).disabled(runs.model.readOnly || runs.busy)
+                    .buttonStyle(CoreButtonStyle(.plain)).disabled(runs.model.readOnly || runs.busy)
                     Button {
                         deleting = true
                     } label: {
                         Label("Delete", systemImage: "trash")
                     }
-                    .buttonStyle(CoreButtonStyle(.plain, size: .small)).disabled(runs.model.readOnly || runs.busy)
+                    .buttonStyle(CoreButtonStyle(.plain)).disabled(runs.model.readOnly || runs.busy)
                     if runs.envs.count > 1 {
                         CoreSelect(
                             nil, selection: Binding(get: { runs.runEnv }, set: { runs.runEnvChoice = $0 }),
@@ -213,12 +248,12 @@ struct ConfigurationsTab: View {
                     } label: {
                         Label("Run", systemImage: "play")
                     }
-                    .buttonStyle(CoreButtonStyle(.prominent, size: .small, busy: runs.busy))
+                    .buttonStyle(CoreButtonStyle(.prominent, busy: runs.busy))
                     .disabled(runs.model.readOnly || runs.busy || !runs.model.canControl(project))
                     .help("Run \(c.name) in \(runs.runEnv)")
                 }
             ) {
-                ScrollView {
+                GlassScroll {
                     VStack(alignment: .leading, spacing: Space.s4) {
                         ConfigForm(runs: runs, config: c).id(c.id)
                         if let e = runs.writeError { CoreFieldError(e) }
@@ -239,7 +274,7 @@ struct ConfigurationsTab: View {
                 .buttonStyle(CoreButtonStyle(.plain, size: .small))
         }
         .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-        .coreCard(GlassInk.well, radius: Radius.cardMac)
+        .coreWell(radius: Radius.cardMac)
     }
 }
 

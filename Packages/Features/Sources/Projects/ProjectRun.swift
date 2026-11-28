@@ -58,20 +58,20 @@ private struct ServicesIsland: View {
     }
 
     var body: some View {
-        Island(
-            title: "Services", sub: sub,
+        RunSection(
+            title: "Services", sub: sub, symbol: "server.rack",
             accessory: {
                 HStack(spacing: Space.s2) {
                     // Where the project's latest heavy job ran (E15); nothing for a Core run or before hardware.
                     RanOnChip(model.host.shell.hardwareDeck.jobByProject[Int(project.id)])
                     Button("History…") { RunDialogs.openHistory(run, project: project) }
-                        .buttonStyle(CoreButtonStyle(.plain, size: .small))
+                        .buttonStyle(CoreButtonStyle(.plain))
                         .disabled(run.versions.count < 2)
                         .help(
                             run.versions.count < 2
                                 ? "There is one version of the setup so far" : "Every saved version of the setup")
                     Button("Edit Setup…") { RunDialogs.openSetup(run, project: project) }
-                        .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                        .buttonStyle(CoreButtonStyle(.secondary))
                         .disabled(model.readOnly || !run.loaded || run.loadError != nil)
                         .help("Change what this project runs")
                         .accessibilityIdentifier("project-edit-setup")
@@ -114,7 +114,7 @@ struct SetupContent: View {
             Text("Not set up yet. It is drafted from your repos once you add them.")
                 .foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
         } else {
-            ScrollView { ServicesTable(project: project, run: run, showLogs: showLogs) }
+            GlassScroll { ServicesTable(project: project, run: run, showLogs: showLogs) }
         }
     }
 }
@@ -154,7 +154,7 @@ struct DraftLine: View {
             }
         }
         .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-        .coreCard(GlassInk.well, radius: Radius.cardMac)
+        .coreWell(radius: Radius.cardMac)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("project-draft-line")
     }
@@ -168,8 +168,8 @@ private struct PublicLinkIsland: View {
     let run: RunPageModel
 
     var body: some View {
-        Island(
-            title: "Public link",
+        RunSection(
+            title: "Public link", symbol: "globe",
             accessory: {
                 CoreSwitch(
                     "",
@@ -224,8 +224,8 @@ private struct LogsIsland: View {
     @State private var fixed: RunLogsModel?
 
     var body: some View {
-        Island(
-            title: "Logs", sub: logs?.service ?? "all services",
+        RunSection(
+            title: "Logs", sub: logs?.service ?? "all services", symbol: "text.alignleft",
             accessory: {
                 if let logs, live {
                     RunLogToolbar(logs: logs, services: names, toast: { model.host.shell.showToast($0) })
