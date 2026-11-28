@@ -123,59 +123,29 @@ struct StageCover: View {
             ?? project.crash.map { $0.restarts > 0 ? "\($0.service) kept crashing and was stopped" : $0.words }
             ?? project.live?.failure ?? "The last start failed."
         let detail = step?.detail ?? project.live?.failureFix ?? ""
-        // Not a ModalCard: its tiles share a fixed 416 pt, which wraps "Show Log" and a secret's name. Same parts, wider row.
-        return VStack(spacing: Space.s3) {
-            IconTile("exclamationmark.triangle", hue: GlassInk.red, size: 56)
-            Text(app ? "The build failed" : "It did not start").coreFont(size: MacTextSize.large + 2, weight: .bold)
-                .accessibilityAddTraits(.isHeader)
-            Text(why).foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
-            if !detail.isEmpty {
-                Text(detail).coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+        var choices: [(choice: ConfirmChoice, primary: Bool)] = [
+            (ConfirmChoice("Show Log", symbol: "text.alignleft") { model.go(.logs, in: project.id) }, false)
+        ]
+        if let secret = project.failedSecret {
+            if !model.readOnly {
+                choices.append((ConfirmChoice("Set \(secret)…", symbol: "key") { setSecret(secret) }, false))
             }
-            HStack(spacing: Space.s2) {
-                Button {
-                    model.go(.logs, in: project.id)
-                } label: {
-                    Label("Show Log", systemImage: "text.alignleft")
-                }
-                .buttonStyle(CoreButtonStyle(.secondary)).help("Open the log of the last run")
-                if let secret = project.failedSecret {
-                    Button {
-                        setSecret(secret)
-                    } label: {
-                        Label("Set \(secret)…", systemImage: "key")
-                    }
-                    .buttonStyle(CoreButtonStyle(.secondary)).disabled(model.readOnly)
-                    .help("Set the secret the setup is missing")
-                } else if model.canStartSession(project) {
-                    Button {
+        } else if model.canStartSession(project) {
+            choices.append(
+                (
+                    ConfirmChoice("Ask AI to Fix", symbol: "sparkles") {
                         model.newSession(
                             in: project,
                             prompt: ProjectsModel.fixPrompt(
                                 project: project.name, what: "The last start", details: [why, detail]))
-                    } label: {
-                        Label("Ask AI to Fix", systemImage: "sparkles")
-                    }
-                    .buttonStyle(CoreButtonStyle(.secondary, busy: model.startingSession.contains(project.id)))
-                    .help("Start an AI session that begins with this failure")
-                }
-                Button {
-                    model.control(.start, project)
-                } label: {
-                    Label(
-                        project.mainAction(view: kind).title,
-                        systemImage: project.tag == .failed ? "arrow.clockwise" : "play")
-                }
-                .buttonStyle(CoreButtonStyle(.prominent)).disabled(!can)
-                .help(can ? "\(project.mainAction(view: kind).title) \(project.name)" : project.startBlock ?? ProjectHeader.cannot)
-            }
-            .padding(.top, Space.s1)
+                    }, false
+                ))
         }
-        .multilineTextAlignment(.center).foregroundStyle(GlassInk.primary)
-        .padding(Space.s5).frame(maxWidth: Space.s8 * 18)
-        .corePanel(radius: Radius.pane + Space.s1, padding: 0)
-        .accessibilityElement(children: .contain)
+        if can { choices.append((startChoice, true)) }
+        return ModalCard(
+            title: app ? "The build failed" : "It did not start", message: why, note: detail.isEmpty ? nil : detail,
+            symbol: "exclamationmark.triangle", hue: GlassInk.red, choices: choices,
+            width: choices.count > 2 ? Space.s8 * 18 : Space.s8 * 13)
     }
 
     private var startChoice: ConfirmChoice {
