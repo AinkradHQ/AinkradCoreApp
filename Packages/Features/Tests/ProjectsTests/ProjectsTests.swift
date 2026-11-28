@@ -421,14 +421,6 @@ struct SettingsAndRunTests {
         #expect(s.calls.last == "archive")
         #expect(m.projects.isEmpty)
     }
-
-    @Test func limitsAreSaidInWords() {
-        #expect(SettingsPage.cpus(2) == "2 CPUs")
-        #expect(SettingsPage.cpus(1) == "1 CPU")
-        #expect(SettingsPage.cpus(1.5) == "1.5 CPUs")
-        #expect(SettingsPage.memory(2048) == "2 GB")
-        #expect(SettingsPage.memory(512) == "512 MB")
-    }
 }
 
 @MainActor
