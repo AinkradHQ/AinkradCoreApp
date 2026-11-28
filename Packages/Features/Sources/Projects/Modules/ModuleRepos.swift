@@ -62,7 +62,7 @@ struct ModuleRepos: View {
     var body: some View {
         ModulePage(title: "Repos") {
             Button("Fetch All") { model.fetchAll(project) }
-                .buttonStyle(CoreButtonStyle(.secondary, size: .small)).disabled(
+                .buttonStyle(CoreButtonStyle(.secondary, size: .medium)).disabled(
                     model.readOnly || project.repos.isEmpty
                 )
                 .help("Copy the latest changes of every repo into the Core now")
@@ -71,7 +71,7 @@ struct ModuleRepos: View {
             } label: {
                 Label("Add Repos…", systemImage: "plus")
             }
-            .buttonStyle(CoreButtonStyle(.prominent, size: .small)).disabled(model.readOnly)
+            .buttonStyle(CoreButtonStyle(.prominent, size: .medium)).disabled(model.readOnly)
             .help(
                 model.readOnly
                     ? "This device can look at projects but not change them." : "Pick the repos this project is made of"

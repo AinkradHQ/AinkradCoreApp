@@ -60,7 +60,7 @@ struct ModuleAISessions: View {
             } label: {
                 Label("New AI Session", systemImage: "plus")
             }
-            .buttonStyle(CoreButtonStyle(.prominent, size: .small, busy: model.startingSession.contains(project.id)))
+            .buttonStyle(CoreButtonStyle(.prominent, size: .medium, busy: model.startingSession.contains(project.id)))
             .disabled(!model.canStartSession(project))
             .help(model.sessionBlock(project)).accessibilityIdentifier("module-new-session")
         } content: {

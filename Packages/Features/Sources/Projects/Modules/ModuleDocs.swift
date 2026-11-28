@@ -61,7 +61,7 @@ struct ModuleDocs: View {
                         Image(systemName: "square.and.arrow.down")
                     }
                     .accessibilityLabel("Import from Repo")
-                    .buttonStyle(CoreButtonStyle(.secondary, size: .small)).help(
+                    .buttonStyle(CoreButtonStyle(.secondary, size: .medium)).help(
                         "Bring this project’s Markdown docs in from its repos")
                 }
                 Button {
@@ -69,7 +69,7 @@ struct ModuleDocs: View {
                 } label: {
                     Label("New Doc", systemImage: "plus")
                 }
-                .buttonStyle(CoreButtonStyle(.prominent, size: .small, busy: model.creatingDoc.contains(project.id)))
+                .buttonStyle(CoreButtonStyle(.prominent, size: .medium, busy: model.creatingDoc.contains(project.id)))
                 .disabled(model.readOnly || model.lore == nil || model.creatingDoc.contains(project.id))
                 .help(model.lore == nil ? "Not connected to the Core" : "Write a new doc in \(project.name)")
             }

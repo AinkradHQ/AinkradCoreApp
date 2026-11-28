@@ -50,7 +50,7 @@ struct ModuleBuilds: View {
         } label: {
             Label("Build and Run", systemImage: "play")
         }
-        .buttonStyle(CoreButtonStyle(prominent ? .prominent : .secondary, size: .small, busy: runs.busy))
+        .buttonStyle(CoreButtonStyle(prominent ? .prominent : .secondary, size: .medium, busy: runs.busy))
         .disabled(!can || runs.busy)
         .help(can ? "Build \(project.name) and run it" : project.startBlock ?? ProjectSpaceCopy.cannot)
     }

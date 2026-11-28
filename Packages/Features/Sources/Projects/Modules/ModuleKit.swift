@@ -6,14 +6,20 @@ import SwiftUI
 struct ModulePage<Tools: View, Body: View>: View {
     let title: String
     var sub: String?
+    /// The module the page shows: its glyph leads the title, in an IconTile that bounces when the module changes.
+    var module: ProjectModule?
     @ViewBuilder let tools: Tools
     @ViewBuilder let content: Body
     @Environment(\.spaceSettled) private var settled
+    @Environment(\.coreAccent) private var paneAccent
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Space.s2) {
-                Text(title).coreFont(size: MacTextSize.title + 2, weight: .semibold).lineLimit(1)
+                if let module {
+                    IconTile(module.symbol, hue: GlassInk.accent(paneAccent), size: Space.s6 + Space.s2, bounce: module)
+                }
+                Text(title).coreFont(size: MacTextSize.large, weight: .semibold).lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 if let sub { Text(sub).foregroundStyle(GlassInk.secondary).lineLimit(1) }
                 Spacer(minLength: Space.s2)
@@ -40,13 +46,13 @@ struct ModuleSplit<ListContent: View, Detail: View>: View {
         HStack(alignment: .top, spacing: 0) {
             list.frame(width: ModuleMetric.list).padding(.leading, Space.s5)
                 .padding(.trailing, Space.s3).padding(.bottom, Space.s3)
-            ScrollView {
+            GlassScroll {
                 detail.padding(.horizontal, Space.s5).padding(.vertical, Space.s4 + 2)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .id(pickID).transition(.opacity)
             }
             .animation(Motion.out(Motion.ui), value: pickID)
-            .coreCard(GlassInk.well, radius: Radius.cardMac)
+            .coreWell(radius: Radius.cardMac)
             .padding(.horizontal, Space.s2).padding(.bottom, Space.s2)
         }
         .frame(maxHeight: .infinity)
@@ -82,7 +88,7 @@ struct ModuleList<Rows: View>: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            GlassScroll {
                 VStack(alignment: .leading, spacing: Space.s1) { rows }
                     .animation(Motion.out(Motion.ui), value: ids)
             }
@@ -106,11 +112,21 @@ struct ModuleList<Rows: View>: View {
 /// A group title in a list ("Needs you", "Today").
 struct ModuleGroup: View {
     let title: String
-    init(_ title: String) { self.title = title }
+    var count = 0
+    var needsYou = false
+    init(_ title: String, count: Int = 0, needsYou: Bool = false) {
+        self.title = title
+        self.count = count
+        self.needsYou = needsYou
+    }
     var body: some View {
-        Text(title).coreFont(size: MacTextSize.meta, weight: .semibold).foregroundStyle(GlassInk.secondary)
-            .padding(.top, Space.s3).padding(.leading, Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
+        HStack(spacing: Space.s2) {
+            Text(title).coreFont(size: MacTextSize.meta, weight: .semibold).foregroundStyle(GlassInk.secondary)
+            CountBadge(count, tone: needsYou ? .needsYou : .quiet, label: title)
+        }
+        .padding(.top, Space.s3).padding(.leading, Space.s3).frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -159,17 +175,12 @@ struct ModuleHead<Actions: View>: View {
     }
 }
 
-/// Label and value pairs under a head.
+/// Label and value pairs under a head: CoreUI's `InfoRow` per fact (glyph optional, `symbol` per fact is `info.circle`).
 struct ModuleFacts: View {
     let facts: [(String, String)]
     var body: some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Space.s4, verticalSpacing: Space.s2) {
-            ForEach(Array(facts.enumerated()), id: \.offset) { _, f in
-                GridRow {
-                    Text(f.0).foregroundStyle(GlassInk.secondary).gridColumnAlignment(.leading)
-                    Text(f.1).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                }
-            }
+        VStack(spacing: 0) {
+            ForEach(Array(facts.enumerated()), id: \.offset) { _, f in InfoRow("info.circle", f.0, f.1) }
         }
         .padding(.bottom, Space.s4)
     }
@@ -188,22 +199,32 @@ struct ModuleSection<Content: View>: View {
     }
 }
 
-/// A quiet empty or error state that fills a well: a symbol, a title and one line.
+/// An empty or error state that fills a well: CoreUI's state card. Without actions it is `CoreStateCard` itself; with
+/// custom `actions` (a row of buttons, a menu) it draws the same card around them.
 struct ModuleQuiet<Actions: View>: View {
     let symbol: String
     let title: String
     let line: String
     @ViewBuilder let actions: Actions
+    @Environment(\.corePalette) private var palette
     var body: some View {
-        VStack(spacing: Space.s2) {
-            Image(systemName: symbol).coreFont(size: MacTextSize.large).foregroundStyle(GlassInk.secondary)
-                .accessibilityHidden(true)
-            Text(title).coreFont(size: MacTextSize.title, weight: .semibold)
-            Text(line).foregroundStyle(GlassInk.secondary).multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-            actions.padding(.top, Space.s1)
+        Group {
+            if Actions.self == EmptyView.self {
+                CoreStateCard(symbol: symbol, title: title, line: line)
+            } else {
+                VStack(spacing: Space.s3) {
+                    Image(systemName: symbol).coreFont(size: MacTextSize.large, weight: .semibold)
+                        .foregroundStyle(palette.text2).accessibilityHidden(true)
+                    Text(title).coreFont(size: MacTextSize.title, weight: .semibold).multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(line).foregroundStyle(palette.text2).multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    actions
+                }
+                .padding(Space.s5).frame(maxWidth: Space.s8 * 11).coreWell()
+            }
         }
-        .frame(maxWidth: Space.s8 * 11).padding(Space.s6).frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(Space.s6).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -218,7 +239,7 @@ struct ModuleSearch: View {
     let placeholder: String
     @Binding var text: String
     var body: some View {
-        CoreTextField("", placeholder: placeholder, text: $text).frame(width: Space.s8 * 6)
+        CoreTextField("", placeholder: placeholder, text: $text, compact: true).frame(width: Space.s8 * 6)
             .accessibilityLabel(placeholder)
     }
 }
@@ -229,7 +250,7 @@ struct ModuleWell<Content: View>: View {
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .coreCard(GlassInk.well, radius: Radius.cardMac)
+            .coreWell(radius: Radius.cardMac)
             .padding(.horizontal, Space.s2).padding(.bottom, Space.s2)
     }
 }

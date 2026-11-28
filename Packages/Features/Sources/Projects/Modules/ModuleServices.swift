@@ -55,7 +55,7 @@ struct ModuleServices: View {
                 } label: {
                     Label("Restart All", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(CoreButtonStyle(.secondary, size: .small)).disabled(!running || !can)
+                .buttonStyle(CoreButtonStyle(.secondary, size: .medium)).disabled(!running || !can)
                 .help(running ? "Restart every service of \(project.name)" : "Start \(project.name) first")
             }
         ) {
