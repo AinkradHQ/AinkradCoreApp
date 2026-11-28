@@ -66,7 +66,7 @@ struct ModuleLogs: View {
         let rows = shownLog.map { LogView.rows($0.entries, service: service, query: query) } ?? []
         ModulePage(title: "Logs", sub: live ? nil : LogWords.caption(project), module: .logs) {
             if !names.isEmpty { serviceFilter }
-            FilterField(text: $query, label: "Search the log")
+            FilterField(text: $query, label: "Search the log", placeholder: "Search the log")
             AppActionTile(
                 title: "Follow", symbol: "arrow.down.to.line", key: "", hue: GlassInk.accent(paneAccent),
                 prominent: following && running,

@@ -50,7 +50,7 @@ struct ModuleServices: View {
         ModulePage(
             title: "Services", module: .services,
             tools: {
-                FilterField(text: $filter, label: "Filter services")
+                FilterField(text: $filter, label: "Filter services", placeholder: "Search services")
                 AppActionTile(
                     title: "Restart All", symbol: "arrow.clockwise", key: "", hue: GlassInk.accent(paneAccent)
                 ) {
