@@ -127,7 +127,9 @@ struct StageCover: View {
             (ConfirmChoice("Show Log", symbol: "text.alignleft") { model.go(.logs, in: project.id) }, false)
         ]
         if let secret = project.failedSecret {
-            if !model.readOnly { choices.append((ConfirmChoice("Set \(secret)…", symbol: "key") { setSecret(secret) }, false)) }
+            if !model.readOnly {
+                choices.append((ConfirmChoice("Set \(secret)…", symbol: "key") { setSecret(secret) }, false))
+            }
         } else if model.canStartSession(project) {
             choices.append(
                 (
@@ -142,7 +144,8 @@ struct StageCover: View {
         if can { choices.append((startChoice, true)) }
         return ModalCard(
             title: app ? "The build failed" : "It did not start", message: why, note: detail.isEmpty ? nil : detail,
-            symbol: "exclamationmark.triangle", hue: GlassInk.red, choices: choices)
+            symbol: "exclamationmark.triangle", hue: GlassInk.red, choices: choices,
+            width: choices.count > 2 ? Space.s8 * 22 : Space.s8 * 13)
     }
 
     private var startChoice: ConfirmChoice {

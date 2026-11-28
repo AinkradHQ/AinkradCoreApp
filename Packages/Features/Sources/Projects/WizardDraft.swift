@@ -127,7 +127,7 @@ extension WizardDraft {
     func reviewItems(repoNames names: [String], brainOn: Bool) -> [WizardReviewItem] {
         let more = names.count > 3 ? " and \(names.count - 3) more" : ""
         var rows: [WizardReviewItem] = [
-            .init(id: .kind, symbol: kind.symbol, label: "Kind", value: kind.title),
+            .init(id: .kind, symbol: kind.symbol, label: "Kind", value: kind.short),
             .init(
                 id: .code, symbol: "tray.full", label: "Code",
                 value: names.isEmpty ? "No code" : ProjectItem.count(names.count, "repo"),

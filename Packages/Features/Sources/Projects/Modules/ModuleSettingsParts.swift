@@ -93,9 +93,12 @@ struct ArchiveDeleteBlock: View {
                 Text(sub).foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            SectionAction(button, symbol: symbol, danger: danger, action: action)
-                .disabled(model.readOnly || model.busy || block != nil)
-                .help(model.readOnly ? "This device can look at projects but not change them." : block ?? sub)
+            VStack(alignment: .trailing, spacing: Space.s1) {
+                SectionAction(button, symbol: symbol, danger: danger, action: action)
+                    .disabled(model.readOnly || model.busy || block != nil)
+                    .help(model.readOnly ? "This device can look at projects but not change them." : block ?? sub)
+                if let block { Text(block).coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary) }
+            }
         }
     }
 

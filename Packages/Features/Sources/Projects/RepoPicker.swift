@@ -129,7 +129,7 @@ struct RepoPicker: View {
     }
 
     private var list: some View {
-        ScrollView {
+        GlassScroll {
             VStack(alignment: .leading, spacing: Space.s1) {
                 if let why = linkProblem { CoreFieldError(why).padding(Space.s2) }
                 if let link = typedLink, !has(link) {
@@ -176,18 +176,9 @@ struct RepoPicker: View {
             .padding(Space.s1)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .scrollIndicators(.automatic)
-        // Soft edges: a row half out of view fades instead of being cut.
-        .mask(
-            VStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Space.s2)
-                Color.black
-                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Space.s5)
-            }
-        )
         .animation(Motion.out(Motion.ui), value: shownIDs)
         .frame(minHeight: height ?? Space.s8 * 4, maxHeight: height ?? .infinity)
-        .coreCard(GlassInk.well, radius: Radius.cardMac)
+        .coreWell(radius: Radius.cardMac)
         .clipShape(coreShape(Radius.cardMac))
     }
 
@@ -235,52 +226,19 @@ struct RepoPicker: View {
     }
 }
 
-/// One repo in the picker: one compact line (two when it has a description), the check inside the row, and the whole row
-/// toggles it. Picked rows carry the accent; hover lifts the well.
+/// One repo in the picker: a `CoreRow` with the check at the right; the whole row toggles it.
 private struct RepoPickRow: View {
     let repo: PickRepo
     let detail: String
     let on: Bool
     let run: (() -> Void)?
-    @State private var hovering = false
-    @Environment(\.coreAccent) private var accent
 
     var body: some View {
-        Button {
-            run?()
-        } label: {
-            HStack(spacing: Space.s3) {
-                // The on state: accent fill and a white tick. A repo the project already has is the same, quieter.
-                ZStack {
-                    coreShape(Radius.chip).fill(on ? (run == nil ? GlassInk.secondary : GlassInk.accent(accent)) : .clear)
-                    coreShape(Radius.chip).strokeBorder(on ? .clear : GlassInk.secondary, lineWidth: 1.5)
-                    if on { Image(systemName: "checkmark").coreFont(size: MacTextSize.meta, weight: .bold).foregroundStyle(.white) }
-                }
-                .frame(width: Space.s4 + 2, height: Space.s4 + 2)
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(repo.name).coreFont(size: MacTextSize.body, weight: .medium).lineLimit(1)
-                    if !detail.isEmpty {
-                        Text(detail).coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary).lineLimit(1)
-                    }
-                }
-                Spacer(minLength: Space.s2)
-            }
-            .padding(.horizontal, Space.s3).padding(.vertical, Space.s2)
-            .frame(maxWidth: .infinity, minHeight: MacSize.controlLg, alignment: .leading)
-            .background(
-                on ? GlassInk.accent(accent).opacity(0.16) : hovering ? GlassInk.wellHover : .clear,
-                in: coreShape(Radius.control)
-            )
-            .contentShape(coreShape(Radius.control))
+        CoreRow(repo.name, subtitle: detail.isEmpty ? nil : detail, symbol: "shippingbox", selected: on && run != nil, action: run ?? {}) {
+            CoreCheckbox("", isOn: .constant(on)).allowsHitTesting(false)
         }
-        .buttonStyle(CoreQuietPressStyle())
         .disabled(run == nil)
-        .onHover { hovering = $0 }
-        .animation(Motion.out(Motion.hover), value: hovering)
-        .animation(Motion.out(Motion.ui), value: on)
         .accessibilityLabel(repo.name)
         .accessibilityValue(on ? "selected" : "not selected")
-        .accessibilityAddTraits(.isButton)
     }
 }

@@ -134,9 +134,11 @@ struct SecretSheet: View {
     var body: some View {
         CoreDialogPanel("", width: Space.s8 * 14) {
             VStack(alignment: .leading, spacing: Space.s4) {
-                DialogHead(
-                    title: replacing ? "Replace secret" : "Set secret",
-                    line: "Sealed in the Core and given to the run at start. Never shown again.")
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    ModalHeader(replacing ? "Replace secret" : "Set secret", symbol: "key.horizontal")
+                    Text("Sealed in the Core and given to the run at start. Never shown again.").foregroundStyle(GlassInk.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if nameFixed {
                     VStack(alignment: .leading, spacing: Space.s1) {
                         CoreFieldLabel("Name")
@@ -259,11 +261,11 @@ struct SetupSheet: View {
     var body: some View {
         CoreDialogPanel("", width: Space.s8 * 20) {
             VStack(alignment: .leading, spacing: Space.s4) {
-                DialogHead(
-                    title: "Edit Setup",
-                    line:
-                        "The services this project runs, as JSON. Saving makes a new version; the run uses it at its next start. Secrets are written ${secret:NAME}."
-                )
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    ModalHeader("Edit Setup", symbol: "doc.badge.gearshape")
+                    Text("The services this project runs, as JSON. Saving makes a new version; the run uses it at its next start. Secrets are written ${secret:NAME}.").foregroundStyle(GlassInk.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 CoreTextArea(
                     nil, placeholder: "{ \"services\": { … } }", text: $text, error: run.writeError,
                     minHeight: Space.s8 * 8, maxHeight: Space.s8 * 14, autofocus: true, design: .monospaced)
@@ -334,11 +336,13 @@ struct ChangesSheet: View {
     var body: some View {
         CoreDialogPanel("", width: Space.s8 * 20) {
             VStack(alignment: .leading, spacing: Space.s4) {
-                DialogHead(
-                    title: "Changes in Version \(spec.version)",
-                    line: previous.map { "Compared with version \($0.version)." }
-                        ?? "This is the first version, so everything in it is new.")
-                ScrollView {
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    ModalHeader("Changes in Version \(spec.version)", symbol: "plusminus")
+                    Text(previous.map { "Compared with version \($0.version)." }
+                        ?? "This is the first version, so everything in it is new.").foregroundStyle(GlassInk.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                GlassScroll {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
                             // The sign carries the meaning; the colour only backs it. Unchanged lines give the context.
@@ -352,7 +356,7 @@ struct ChangesSheet: View {
                     .padding(Space.s3)
                 }
                 .frame(height: Space.s8 * 10)
-                .coreCard(GlassInk.well, radius: Radius.cardMac)
+                .coreWell(radius: Radius.cardMac)
                 CoreDialogFooter(cancel: CoreAction("Close", key: .cancel, run: close), primary: nil)
             }
         }
@@ -370,10 +374,12 @@ struct SetupHistorySheet: View {
     var body: some View {
         CoreDialogPanel("", width: Space.s8 * 18) {
             VStack(alignment: .leading, spacing: Space.s4) {
-                DialogHead(
-                    title: "Setup History",
-                    line: "Each save is a new version. Going back saves the older one again, so nothing is lost.")
-                ScrollView {
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    ModalHeader("Setup History", symbol: "clock.arrow.circlepath")
+                    Text("Each save is a new version. Going back saves the older one again, so nothing is lost.").foregroundStyle(GlassInk.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                GlassScroll {
                     VStack(spacing: Space.s1) {
                         ForEach(run.versions) { v in
                             CoreRow(

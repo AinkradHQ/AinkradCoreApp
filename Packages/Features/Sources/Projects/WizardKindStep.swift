@@ -7,13 +7,21 @@ struct WizardKindTiles: View {
     let pick: (ProjectKind) -> Void
 
     var body: some View {
-        HStack(spacing: Space.s2) {
-            ForEach(ProjectKind.allCases) { k in
-                WizardChoiceTile(symbol: k.symbol, title: k.tileTitle, line: k.tagline, selected: kind == k) { pick(k) }
-                    .accessibilityIdentifier("project-new-kind-\(k.rawValue)")
+        // ponytail: GlassToggleTile is the spec's interim for the picture card (gap G3); a kind is one-of, so it never turns off.
+        let kinds = ProjectKind.allCases
+        return VStack(spacing: Space.s2) {
+            ForEach(Array(stride(from: 0, to: kinds.count, by: 2)), id: \.self) { i in
+                HStack(spacing: Space.s2) {
+                    ForEach(kinds[i..<min(i + 2, kinds.count)]) { k in
+                        GlassToggleTile(
+                            k.tileTitle, sub: k.tagline, symbol: k.symbol,
+                            isOn: Binding(get: { kind == k }, set: { if $0 { pick(k) } }), fill: true
+                        )
+                        .accessibilityIdentifier("project-new-kind-\(k.rawValue)")
+                    }
+                }
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -22,21 +30,16 @@ struct WizardCorrectionLine: View {
     let correction: KindCorrection
     let change: () -> Void
     let undo: () -> Void
-    @Environment(\.corePalette) private var palette
 
     var body: some View {
-        HStack(spacing: Space.s2) {
-            Image(systemName: correction.to.symbol).foregroundStyle(palette.text2)
-            Text(correction.line).lineLimit(1)
-            Spacer(minLength: Space.s2)
-            Button("Change", action: change).buttonStyle(CoreButtonStyle(.plain, size: .small))
-                .help("Pick the kind yourself")
-            Button("Undo", action: undo).buttonStyle(CoreButtonStyle(.plain, size: .small))
-                .help("Back to \(correction.from.tileTitle)")
+        CoreNotice(symbol: correction.to.symbol, title: correction.line, tone: .done) {
+            HStack(spacing: Space.s1) {
+                Button("Change", action: change).buttonStyle(CoreButtonStyle(.plain, size: .small))
+                    .help("Pick the kind yourself")
+                Button("Undo", action: undo).buttonStyle(CoreButtonStyle(.plain, size: .small))
+                    .help("Back to \(correction.from.tileTitle)")
+            }
         }
-        .padding(.horizontal, Space.s3).padding(.vertical, Space.s2)
-        .background(GlassInk.well, in: coreShape(Radius.control))
-        .accessibilityElement(children: .contain)
     }
 }
 
@@ -52,22 +55,24 @@ struct WizardBrainChoice: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s2) {
             if let places = model.places {
-                HStack(spacing: Space.s2) {
-                    WizardChoiceTile(
-                        symbol: "plus.square", title: "New room · Best",
-                        line: "A room named “\(name.trimmingCharacters(in: .whitespaces))”, just for this project.",
-                        selected: !existing
+                VStack(spacing: Space.s1) {
+                    RadioRow(
+                        "New room · Best",
+                        subtitle: "A room named “\(name.trimmingCharacters(in: .whitespaces))”, just for this project.",
+                        symbol: "plus.square", selected: !existing
                     ) { existing = false }
-                    WizardChoiceTile(
-                        symbol: "square.stack", title: "Use an existing room",
-                        line: "Link a room you already keep notes in.", selected: existing,
-                        why: places.isEmpty ? "Every room already belongs to a project." : nil
+                    RadioRow(
+                        "Use an existing room",
+                        subtitle: places.isEmpty
+                            ? "Every room already belongs to a project." : "Link a room you already keep notes in.",
+                        symbol: "square.stack", selected: existing
                     ) {
                         existing = true
                         if place == nil { place = places.first }
                     }
+                    .disabled(places.isEmpty)
+                    .help(places.isEmpty ? "Every room already belongs to a project." : "")
                 }
-                .fixedSize(horizontal: false, vertical: true)
                 if existing, !places.isEmpty {
                     VStack(spacing: Space.s1) {
                         ForEach(places) { p in
@@ -96,17 +101,18 @@ struct WizardRunnerChoice: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s2) {
-            HStack(spacing: Space.s2) {
+            VStack(spacing: Space.s1) {
                 ForEach(WizardRunner.allCases, id: \.self) { r in
-                    WizardChoiceTile(
-                        symbol: r.symbol, title: r == .auto ? "\(r.title) · Best" : r.title,
-                        line: r.line(model.runners, kind: kind), selected: runner == r,
-                        why: r.unavailable(
-                            kind: kind, runners: model.runners, supported: model.runnerSupported, appleCode: appleCode)
+                    let why = r.unavailable(
+                        kind: kind, runners: model.runners, supported: model.runnerSupported, appleCode: appleCode)
+                    RadioRow(
+                        r == .auto ? "\(r.title) · Best" : r.title, subtitle: why ?? r.line(model.runners, kind: kind),
+                        symbol: r.symbol, selected: runner == r
                     ) { runner = r }
+                    .disabled(why != nil)
+                    .help(why ?? "")
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
             if kind == .app {
                 Text("Apple apps need a Mac to build. You can change this later.").foregroundStyle(palette.text2)
             }
@@ -120,16 +126,14 @@ struct WizardLinkChoice: View {
     @Binding var isPublic: Bool
 
     var body: some View {
-        HStack(spacing: Space.s2) {
-            WizardChoiceTile(
-                symbol: "lock", title: "Private · Best", line: "Only you can open the project page.",
-                selected: !isPublic
+        VStack(spacing: Space.s1) {
+            RadioRow(
+                "Private · Best", subtitle: "Only you can open the project page.", symbol: "lock", selected: !isPublic
             ) { isPublic = false }
-            WizardChoiceTile(
-                symbol: "link", title: "Public link", line: "Anyone with \(host) sees the page, not your code.",
+            RadioRow(
+                "Public link", subtitle: "Anyone with \(host) sees the page, not your code.", symbol: "link",
                 selected: isPublic
             ) { isPublic = true }
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 }

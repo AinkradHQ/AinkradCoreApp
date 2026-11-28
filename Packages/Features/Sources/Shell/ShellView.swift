@@ -212,7 +212,7 @@ public struct ShellView: View {
     }
 
     /// A neutral dark dim in both themes, as a Mac sheet dims its window (Ahmed, 2026-11-15: the pale day wash hid the desk).
-    static let scrim = GlassInk.adaptive(Color.black.opacity(0.42), day: Color.black.opacity(0.2))
+    static let scrim = GlassInk.adaptive(Color.black.opacity(0.58), day: Color.black.opacity(0.2))
 
     /// `Mac.sheet`: every confirmation is the one ConfirmCard (visual, animated, keyboard driven), over the scrim. The safe
     /// choice comes first and starts highlighted.

@@ -56,7 +56,7 @@ struct ProjectWizard: View {
             VStack(alignment: .leading, spacing: Space.s4) {
                 header
                 HStack(alignment: .top, spacing: Space.s6) {
-                    ScrollView {
+                    GlassScroll {
                         Group {
                             switch d.step {
                             case .what: whatStep
@@ -73,9 +73,6 @@ struct ProjectWizard: View {
                         .padding(.vertical, Space.s3)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .scrollIndicators(.never)
-                    .wizardEdgeFade()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     WizardPreviewCard(
                         name: d.name, colour: d.colour,
@@ -89,6 +86,10 @@ struct ProjectWizard: View {
                 .frame(height: Space.s8 * 14 + Space.s4)
                 footer
             }
+        }
+        .coreEscape(active: canClose) {
+            close()
+            return true
         }
         .animation(Motion.out(Motion.ui), value: d.step)
         .animation(Motion.out(Motion.ui), value: d.moreOptions)
@@ -123,50 +124,29 @@ struct ProjectWizard: View {
 
     // MARK: header
 
-    /// The step line only: the review's own title says what is being made, so it is never said twice.
-    private var headline: String {
-        return "Step \((d.steps.firstIndex(of: d.step) ?? 0) + 1) of \(d.steps.count) · \(d.step.title)"
-    }
+    /// Not while the project is being made: it cannot be taken back, so Esc and the close wait too.
+    private var canClose: Bool { model.creating == nil && !model.busy }
 
     private var header: some View {
-        HStack(spacing: Space.s3) {
-            HStack(spacing: Space.s1) {
-                ForEach(d.steps, id: \.self) { s in
-                    coreShape(Radius.chip / 3).fill(
-                        s.rawValue <= d.step.rawValue ? palette.primary : palette.track
-                    )
-                    .frame(width: Space.s8 + Space.s3, height: Space.s1)
-                }
-            }
-            .animation(Motion.out(Motion.move), value: d.step)
-            .accessibilityHidden(true)
-            Text(headline).foregroundStyle(palette.text2).contentTransition(.opacity)
-            Spacer()
-            // Not while the project is being made: it cannot be taken back, so Esc and the close wait too.
-            if model.creating == nil, !model.busy {
-                Button(action: close) { Image(systemName: "xmark") }
-                    .buttonStyle(CoreButtonStyle(.plain, size: .small)).help("Close (Esc). Your draft is kept.")
-                    .coreShortcut(.escape)
-                    .accessibilityLabel("Close")
-            }
+        VStack(alignment: .leading, spacing: Space.s3) {
+            ModalHeader("New Project", symbol: "plus.square.on.square", close: canClose ? close : nil)
+            CoreStepper(d.steps.map(\.title), at: d.steps.firstIndex(of: d.step) ?? 0, showsCount: true)
         }
-        // The close button leaves while the project is made; the header keeps its height so nothing moves.
-        .frame(height: MacSize.controlMd)
-        .animation(Motion.out(Motion.ui), value: model.creating == nil)
+        .animation(Motion.out(Motion.ui), value: canClose)
     }
 
     // MARK: 1 · what and name
 
     private var whatStep: some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            DialogHead(title: "What are you making?", line: "Pick one, then name it. You can change both later.")
+            WizardStepHead(title: "What are you making?", line: "Pick one, then name it. You can change both later.")
             WizardKindTiles(kind: d.kind) { d.pickKind($0) }
             CoreTextField(
                 "Name", placeholder: "Atlas notes", text: $d.name, error: d.nameProblem, autofocus: true,
                 onSubmit: { if d.nameReady { go(d.next(.what)) } })
             VStack(alignment: .leading, spacing: Space.s1) {
                 CoreFieldLabel("Colour")
-                ColourSwatches(
+                AccentPicker(
                     selection: Binding(
                         get: { d.colour },
                         set: {
@@ -203,7 +183,7 @@ struct ProjectWizard: View {
 
     @ViewBuilder private var codeStep: some View {
         VStack(alignment: .leading, spacing: Space.s3) {
-            DialogHead(
+            WizardStepHead(
                 title: d.kind == .other ? "Add code, if there is any" : "Pick your repos",
                 line: d.kind == .other
                     ? "Not needed for this kind of project. Add repos that belong to it, or go on."
@@ -249,7 +229,7 @@ struct ProjectWizard: View {
                 .help(linkText.trimmingCharacters(in: .whitespaces).isEmpty ? "Paste a repo link first." : "")
         }
         .padding(Space.s4).frame(maxWidth: .infinity, alignment: .leading)
-        .background(GlassInk.well, in: coreShape(Radius.cardMac))
+        .coreWell(radius: Radius.cardMac)
     }
 
     private var githubFailed: Bool { if case .failed = model.catalogState { true } else { false } }

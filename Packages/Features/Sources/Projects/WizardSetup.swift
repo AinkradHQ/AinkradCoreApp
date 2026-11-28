@@ -12,10 +12,6 @@ struct WizardSetupList: View {
     let requested: Int
     /// Of those, the ones the Core did not add.
     let missed: Int
-    @Environment(\.coreAccent) private var accent
-    @Environment(\.corePalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduce
-    @State private var breathe = false
 
     enum Phase { case waiting, running, done, warn }
 
@@ -23,7 +19,7 @@ struct WizardSetupList: View {
         let stage = creating?.stage
         let copied = copy?.ready ?? 0
         let copyTotal = made?.repos.count ?? 0
-        VStack(alignment: .leading, spacing: Space.s2) {
+        VStack(alignment: .leading, spacing: Space.s1) {
             row(
                 "Create the project", nil, phase: stage == .project ? .running : .done, value: nil,
                 symbol: "square.grid.2x2")
@@ -46,54 +42,32 @@ struct WizardSetupList: View {
                     value: Double(copied) / Double(copyTotal), symbol: "arrow.down.doc")
             }
         }
-        .padding(Space.s3)
-        .background(GlassInk.well, in: coreShape(Radius.cardMac))
-        .onAppear { breathe = true }
+        .padding(Space.s1)
+        .coreWell(radius: Radius.cardMac)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Setup progress")
     }
 
     private func row(_ title: String, _ count: String?, phase: Phase, value: Double?, symbol: String) -> some View {
-        HStack(spacing: Space.s3) {
-            ZStack {
+        VStack(spacing: 0) {
+            CoreRow(title, subtitle: count, symbol: symbol) {
                 switch phase {
-                case .done:
-                    Image(systemName: "checkmark").coreFont(size: MacTextSize.meta, weight: .bold)
-                        .foregroundStyle(.white).transition(.scale.combined(with: .opacity))
-                case .warn:
-                    Image(systemName: "exclamationmark").coreFont(size: MacTextSize.meta, weight: .bold)
-                        .foregroundStyle(.white)
-                case .running, .waiting:
-                    Image(systemName: symbol).coreFont(size: MacTextSize.meta, weight: .semibold)
-                        .foregroundStyle(phase == .running ? .white : palette.text2)
+                case .done: StateBadge("Done", tone: .done, symbol: "checkmark")
+                case .warn: StateBadge("Needs you", tone: .warn, symbol: "exclamationmark")
+                case .running: StateBadge("Working", tone: .run, symbol: "arrow.triangle.2.circlepath")
+                case .waiting: StateBadge("Waiting", tone: .queue, symbol: "clock")
                 }
             }
-            .frame(width: Space.s6, height: Space.s6)
-            .background(
-                phase == .waiting
-                    ? GlassInk.well
-                    : phase == .done ? palette.success : phase == .warn ? palette.error : GlassInk.accent(accent),
-                in: coreShape(Radius.control)
-            )
-            // Reduce Motion: the symbol pulse is still, so the running step breathes in opacity instead.
-            .opacity(phase == .running && reduce ? (breathe ? 0.7 : 1) : 1)
-            .animation(
-                phase == .running && reduce ? .easeInOut(duration: Motion.tick).repeatForever(autoreverses: true) : nil,
-                value: breathe
-            )
-            .corePulse(phase == .running)
-            VStack(alignment: .leading, spacing: Space.s1) {
-                HStack {
-                    Text(title).coreFont(size: MacTextSize.body, weight: phase == .running ? .semibold : .regular)
-                    Spacer()
-                    if let count {
-                        Text(count).monospacedDigit().foregroundStyle(palette.text2).contentTransition(.numericText())
-                    }
+            if phase == .running {
+                Group {
+                    if let value { CoreMeter(value, label: title) } else { CoreWorkingBar(width: Space.s8 * 3) }
                 }
-                if phase == .running, let value { CoreMeter(value, label: title).transition(.opacity) }
+                .padding(.horizontal, Space.s3).padding(.bottom, Space.s2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .transition(.opacity)
             }
         }
-        .opacity(phase == .waiting ? 0.5 : 1)
+        .opacity(phase == .waiting ? 0.6 : 1)
         .animation(Motion.out(Motion.ui), value: phase)
     }
 }

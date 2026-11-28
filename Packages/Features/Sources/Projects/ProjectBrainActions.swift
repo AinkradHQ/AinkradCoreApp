@@ -95,9 +95,11 @@ struct InstructionsSheet: View {
     var body: some View {
         CoreDialogPanel("", width: Space.s8 * 18) {
             VStack(alignment: .leading, spacing: Space.s4) {
-                DialogHead(
-                    title: "Instructions for AI Sessions",
-                    line: "AI sessions in \(project.name) read these once they are approved.")
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    ModalHeader("Instructions for AI Sessions", symbol: "text.badge.checkmark")
+                    Text("AI sessions in \(project.name) read these once they are approved.").foregroundStyle(GlassInk.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 CoreTextArea(
                     nil, placeholder: "How AI sessions should work in this project", text: $text, error: error,
                     minHeight: Space.s8 * 6, maxHeight: Space.s8 * 12, autofocus: true)
