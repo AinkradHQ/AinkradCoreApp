@@ -38,11 +38,11 @@ struct BranchSheet: View {
     var body: some View {
         CoreDialogPanel("", width: Space.s8 * 14) {
             VStack(alignment: .leading, spacing: Space.s4) {
-                DialogHead(
-                    title: "Change the branch of \(repo.name)",
-                    line:
-                        "Sessions and runs of \(project.name) start from this branch. The Core fetches it again to follow it."
-                )
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    ModalHeader("Change the branch of \(repo.name)", symbol: "arrow.triangle.branch")
+                    Text("Sessions and runs of \(project.name) start from this branch. The Core fetches it again to follow it.").foregroundStyle(GlassInk.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 CoreTextField("Branch", placeholder: "main", text: $branch, error: problem, onSubmit: save)
                 if let e = model.writeError { CoreFieldError(e) }
                 CoreDialogFooter(

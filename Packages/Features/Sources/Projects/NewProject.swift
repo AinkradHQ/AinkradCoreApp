@@ -42,19 +42,6 @@ enum NewProjectDialogs {
     }
 }
 
-/// A dialog's own header: the title and one plain line under it (no icon tile).
-struct DialogHead: View {
-    let title: String
-    let line: String?
-    @Environment(\.corePalette) private var palette
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s1) {
-            Text(title).coreFont(size: MacTextSize.title, weight: .semibold).accessibilityAddTraits(.isHeader)
-            if let line { Text(line).foregroundStyle(palette.text2) }
-        }
-    }
-}
-
 /// "Add a repo" in a project: the picker alone, with the Core's copy-and-draft promise.
 struct AddReposSheet: View {
     let model: ProjectsModel
@@ -73,7 +60,11 @@ struct AddReposSheet: View {
     var body: some View {
         CoreDialogPanel("", width: Space.s8 * 18) {
             VStack(alignment: .leading, spacing: Space.s4) {
-                DialogHead(title: "Add Repos", line: "The Core keeps a copy of each one and drafts how to run them.")
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    ModalHeader("Add Repos", symbol: "plus.square.on.square")
+                    Text("The Core keeps a copy of each one and drafts how to run them.").foregroundStyle(GlassInk.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 RepoPicker(
                     model: model, picked: $picked, pasted: $pasted, height: Space.s8 * 10, existing: project.repos)
                 if let e = model.writeError { CoreFieldError(e) }
