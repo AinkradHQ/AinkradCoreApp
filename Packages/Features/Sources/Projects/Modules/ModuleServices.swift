@@ -11,6 +11,7 @@ struct ModuleServices: View {
     @State private var run: RunPageModel
     @State private var filter = ""
     @State private var selected: String?
+    @Environment(\.coreAccent) private var paneAccent
 
     init(model: ProjectsModel, project: ProjectItem) {
         self.model = model
@@ -47,16 +48,15 @@ struct ModuleServices: View {
 
     var body: some View {
         ModulePage(
-            title: "Services",
+            title: "Services", module: .services,
             tools: {
                 FilterField(text: $filter, label: "Filter services")
-                Button {
+                AppActionTile(
+                    title: "Restart All", symbol: "arrow.clockwise", key: "", hue: GlassInk.accent(paneAccent)
+                ) {
                     model.control(.restart, project)
-                } label: {
-                    Label("Restart All", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(CoreButtonStyle(.secondary, size: .medium)).disabled(!running || !can)
-                .help(running ? "Restart every service of \(project.name)" : "Start \(project.name) first")
+                .disabled(!running || !can)
             }
         ) {
             if rows.isEmpty {
@@ -76,7 +76,7 @@ struct ModuleServices: View {
                             if let m = r.live?.memory, r.live?.state == .up {
                                 Text(m).foregroundStyle(GlassInk.secondary).monospacedDigit()
                             }
-                            StatusDot(colour: tint(r))
+                            badge(r)
                         }
                     }
                 } detail: {
@@ -90,12 +90,18 @@ struct ModuleServices: View {
         .accessibilityIdentifier("project-page-Services")
     }
 
-    private func tint(_ r: Row) -> Color {
+    /// The state in words and a mark, never colour alone.
+    @ViewBuilder private func badge(_ r: Row) -> some View {
         switch (r.state, r.live?.health) {
-        case (.up, "unhealthy"?): GlassInk.red
-        case (.up, _): GlassInk.green
-        case (.exited, _): GlassInk.red
-        default: failed ? GlassInk.red : GlassInk.secondary
+        case (.up, "unhealthy"?): StateBadge("Unhealthy", tone: .fail, symbol: "exclamationmark.triangle")
+        case (.up, _): StateBadge("Up", tone: .done, symbol: "checkmark.circle")
+        case (.exited, _): StateBadge("Exited", tone: .fail, symbol: "exclamationmark.triangle")
+        default:
+            if failed {
+                StateBadge("Failed", tone: .fail, symbol: "exclamationmark.triangle")
+            } else {
+                StateBadge("Stopped", tone: .queue, symbol: "pause.circle")
+            }
         }
     }
 
@@ -177,7 +183,7 @@ struct ModuleServices: View {
                     }
                 }
                 .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-                .coreCard(GlassInk.well, radius: Radius.row)
+                .coreWell(radius: Radius.row)
             }
         }
     }

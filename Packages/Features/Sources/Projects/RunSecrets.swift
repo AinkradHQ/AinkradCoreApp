@@ -11,15 +11,15 @@ struct SecretsIsland: View {
 
     var body: some View {
         let rows = run.secretRows
-        Island(
-            title: "Secrets", sub: rows.isEmpty ? nil : "\(rows.count)",
+        RunSection(
+            title: "Secrets", sub: rows.isEmpty ? nil : "\(rows.count)", symbol: "key",
             accessory: {
                 Button {
                     RunDialogs.openSecret(run, project: project, name: nil, replacing: false)
                 } label: {
                     Label("Add…", systemImage: "plus")
                 }
-                .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                .buttonStyle(CoreButtonStyle(.secondary))
                 .disabled(model.readOnly || !run.loaded)
                 .help("Add a secret the setup can use as ${secret:NAME}")
                 .accessibilityIdentifier("project-add-secret")
@@ -30,7 +30,7 @@ struct SecretsIsland: View {
                     Text("No secrets yet. The setup asks for one by writing ${secret:NAME}; add it here.")
                         .foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                ScrollView {
+                GlassScroll {
                     VStack(spacing: Space.s1) {
                         ForEach(rows) { r in
                             SecretRowView(model: model, project: project, run: run, row: r)
@@ -59,25 +59,15 @@ private struct SecretRowView: View {
         return SecretSheet.kinds.first { $0.value == k }?.title ?? k
     }
 
+    private var detail: String? {
+        guard let at = row.item?.updatedAt else { return nil }
+        return "Set \(PickRepo.ago(at, model.now()))\(kind.map { " · \($0)" } ?? "")"
+    }
+
     var body: some View {
-        HStack(spacing: Space.s3) {
-            Image(systemName: "key").foregroundStyle(GlassInk.secondary).frame(width: MacSize.controlMd)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.name).font(.system(size: MacTextSize.body, design: .monospaced)).lineLimit(1)
-                    .truncationMode(.middle).help(row.name)
-                Group {
-                    if let at = row.item?.updatedAt {
-                        Text("Set \(PickRepo.ago(at, model.now()))\(kind.map { " · \($0)" } ?? "")")
-                            .foregroundStyle(GlassInk.secondary)
-                    } else if row.item == nil {
-                        Text("Not set").foregroundStyle(GlassInk.redInk)
-                    }
-                }
-                .coreFont(size: MacTextSize.meta).lineLimit(1)
-            }
-            Spacer(minLength: 0)
+        CoreRow(row.name, subtitle: detail, symbol: "key") {
             if row.item == nil {
+                StateBadge("Not set", tone: .fail, symbol: "exclamationmark.triangle")
                 Button("Set…") {
                     RunDialogs.openSecret(run, project: project, name: row.name, replacing: false)
                 }
@@ -90,9 +80,6 @@ private struct SecretRowView: View {
                 .accessibilityLabel("More for \(row.name)")
             }
         }
-        .padding(.horizontal, Space.s3).padding(.vertical, Space.s2)
-        .frame(maxWidth: .infinity, minHeight: MacSize.controlLg)
-        .coreCard(GlassInk.well, radius: Radius.row)
     }
 
     private var items: [CoreDropdownItem] {
