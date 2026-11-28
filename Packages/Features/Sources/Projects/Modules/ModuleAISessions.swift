@@ -53,7 +53,7 @@ struct ModuleAISessions: View {
     }
 
     var body: some View {
-        ModulePage(title: "AI Sessions") {
+        ModulePage(title: "AI Sessions", module: .ai) {
             if !entries.isEmpty { ModuleSearch(placeholder: "Search sessions", text: $query) }
             Button {
                 model.newSession(in: project)
@@ -85,12 +85,12 @@ struct ModuleAISessions: View {
     private var list: some View {
         ModuleList(ids: ids, pick: $pick, onOpen: { if let s = current?.session { open(s) } }) {
             ForEach(groups, id: \.title) { g in
-                ModuleGroup(g.title)
+                ModuleGroup(g.title, count: g.items.count, needsYou: g.items.first?.session.state == .needsYou)
                 ForEach(g.items) { e in
                     ModuleRow(
                         id: e.id, title: e.session.title, sub: line(e.session), selected: e.id == current?.id,
                         action: { pick = e.id }
-                    ) { ModuleDot(tone: tone(e.session.state)) }
+                    ) { SessionBadge.badge(e.session.state) }
                 }
             }
             if groups.isEmpty {
@@ -101,14 +101,6 @@ struct ModuleAISessions: View {
 
     private var none: some View {
         ModuleQuiet(symbol: "sparkles", title: "No session picked", line: "Pick a session to see its details.")
-    }
-
-    private func tone(_ s: ProjectLive.Session.State) -> Tone {
-        switch s {
-        case .needsYou: .warn
-        case .running: .done
-        case .done: .queue
-        }
     }
 
     private func line(_ s: ProjectLive.Session) -> String {
