@@ -8,7 +8,7 @@ struct LiveRunsTab: View {
     let project: ProjectItem
 
     var body: some View {
-        ScrollView {
+        GlassScroll {
             VStack(spacing: Space.s2) {
                 if runs.liveRuns.isEmpty {
                     idle
@@ -26,7 +26,7 @@ struct LiveRunsTab: View {
     private var notRunning: [RunConfigItem] { runs.configs.filter { !runs.isLive($0) } }
 
     private var idle: some View {
-        Island("Nothing is running") {
+        RunSection("Nothing is running", symbol: "moon.zzz") {
             VStack(alignment: .leading, spacing: Space.s3) {
                 if runs.crashLoop {
                     CoreNotice(
@@ -50,12 +50,10 @@ struct LiveRunsTab: View {
                 starters
             }
         }
-        .frame(minHeight: Space.s8 * 4)
     }
 
     private var others: some View {
-        Island("Start another") { starters }
-            .frame(height: Space.s8 * 3)
+        RunSection("Start another", symbol: "play") { starters }
     }
 
     private var starters: some View {
@@ -94,9 +92,10 @@ private struct LiveRunCard: View {
     private var config: RunConfigItem? { runs.configs.first { $0.id == run.configID } }
 
     var body: some View {
-        Island(
+        RunSection(
             title: runs.name(of: run.configID),
             sub: "\(Self.label(run.state)) on \(runs.runnerName(run.runner)) · started \(runsAgo(run.startedAt))",
+            symbol: "bolt",
             accessory: {
                 if let logs {
                     RunLogToolbar(logs: logs, toast: { runs.model.host.shell.showToast($0) })
@@ -117,14 +116,14 @@ private struct LiveRunCard: View {
                 } label: {
                     Label("Restart", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                .buttonStyle(CoreButtonStyle(.secondary))
                 .disabled(runs.busy || !runs.model.canControl(project))
                 Button {
                     Task { await runs.stop(run, project: project) }
                 } label: {
                     Label("Stop", systemImage: "power")
                 }
-                .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                .buttonStyle(CoreButtonStyle(.secondary))
                 .disabled(runs.busy || !runs.model.canControl(project))
             }
         ) {
@@ -146,7 +145,6 @@ private struct LiveRunCard: View {
                 .frame(height: Space.s8 * 6)
             }
         }
-        .frame(minHeight: Space.s8 * 6)
         .task(id: "\(run.id) \(runs.model.tick(runs.projectID))") {
             guard let m = runs.logs(of: run, stream: stream) else { return }
             logs = m
@@ -173,8 +171,11 @@ struct HistoryTab: View {
     @State private var open: String?
 
     var body: some View {
-        Island(title: "History", accessory: { Text("Latest 30").foregroundStyle(GlassInk.secondary) }) {
-            ScrollView {
+        RunSection(
+            title: "History", symbol: "clock.arrow.circlepath",
+            accessory: { Text("Latest 30").foregroundStyle(GlassInk.secondary) }
+        ) {
+            GlassScroll {
                 VStack(spacing: Space.s1) {
                     if let why = runs.historyError {
                         LoadFailed(what: "the history", why: why) { Task { await runs.refreshHistory() } }
@@ -239,7 +240,7 @@ struct HistoryTab: View {
             Text("Ran on \(runs.runnerName(r.runner))").foregroundStyle(GlassInk.secondary)
         }
         .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-        .coreCard(GlassInk.well, radius: Radius.row)
+        .coreWell(radius: Radius.row)
     }
 }
 

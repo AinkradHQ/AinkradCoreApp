@@ -9,6 +9,7 @@ struct ModuleBuilds: View {
     @State private var runs: RunConfigsModel
     @State private var failedOnly = false
     @State private var selected: String?
+    @Environment(\.coreAccent) private var paneAccent
 
     init(model: ProjectsModel, project: ProjectItem) {
         self.model = model
@@ -24,13 +25,11 @@ struct ModuleBuilds: View {
 
     var body: some View {
         ModulePage(
-            title: "Builds",
+            title: "Builds", module: .builds,
             tools: {
-                CoreSegmented(
-                    "Builds shown",
-                    segments: [CoreSegment(false, "All"), CoreSegment(true, "Failed")],
-                    selection: Binding(get: { failedOnly }, set: { failedOnly = $0 }))
-                buildAndRun(prominent: false)
+                AppFilterTile(title: "All", count: count(failedOnly: false), on: !failedOnly, key: "") { failedOnly = false }
+                AppFilterTile(title: "Failed", count: count(failedOnly: true), on: failedOnly, key: "") { failedOnly = true }
+                buildAndRun
             }
         ) {
             content
@@ -40,19 +39,21 @@ struct ModuleBuilds: View {
         .accessibilityIdentifier("project-page-Builds")
     }
 
-    @ViewBuilder private func buildAndRun(prominent: Bool) -> some View {
-        Button {
+    private func count(failedOnly: Bool) -> Int {
+        BuildWords.days(runs.history, failedOnly: failedOnly, now: model.now()).reduce(0) { $0 + $1.runs.count }
+    }
+
+    private var buildAndRun: some View {
+        AppActionTile(
+            title: "Build and Run", symbol: "play", key: "", hue: GlassInk.accent(paneAccent), pulse: runs.busy
+        ) {
             if model.configsService != nil {
                 Task { await runs.startDefault(project) }
             } else {
                 model.control(.start, project)
             }
-        } label: {
-            Label("Build and Run", systemImage: "play")
         }
-        .buttonStyle(CoreButtonStyle(prominent ? .prominent : .secondary, size: .medium, busy: runs.busy))
         .disabled(!can || runs.busy)
-        .help(can ? "Build \(project.name) and run it" : project.startBlock ?? ProjectSpaceCopy.cannot)
     }
 
     @ViewBuilder private var content: some View {
@@ -74,7 +75,11 @@ struct ModuleBuilds: View {
                             title(r), subtitle: subtitle(r), symbol: symbol(r), selected: current?.id == r.id,
                             action: { selected = r.id }
                         ) {
-                            if r.live { StateBadge("Running", tone: .run, symbol: "bolt") }
+                            if r.live {
+                                StateBadge("Running", tone: .run, symbol: "bolt")
+                            } else if r.state == "failed" {
+                                StateBadge("Failed", tone: .fail, symbol: "exclamationmark.triangle")
+                            }
                         }
                     }
                 }
