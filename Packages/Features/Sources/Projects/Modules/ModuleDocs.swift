@@ -51,7 +51,7 @@ struct ModuleDocs: View {
 
     private var side: some View {
         ModulePage(
-            title: "Docs",
+            title: "Docs", module: .docs,
             tools: {
                 if docs.canImport {
                     // An icon in the 340 pt panel; the words are in its tooltip.
@@ -100,7 +100,7 @@ struct ModuleDocs: View {
                 }
             }
         case .ready:
-            ScrollView {
+            GlassScroll {
                 VStack(alignment: .leading, spacing: Space.s1) {
                     if !docs.docs.isEmpty {
                         FilterField(text: Bindable(docs).query, label: "Search documents").frame(maxWidth: .infinity, alignment: .leading)
@@ -130,7 +130,6 @@ struct ModuleDocs: View {
                 }
                 .padding(.horizontal, Space.s3)
             }
-            .scrollIndicators(.automatic)
         }
     }
 

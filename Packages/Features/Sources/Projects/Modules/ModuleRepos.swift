@@ -60,7 +60,7 @@ struct ModuleRepos: View {
     }
 
     var body: some View {
-        ModulePage(title: "Repos") {
+        ModulePage(title: "Repos", module: .repos) {
             Button("Fetch All") { model.fetchAll(project) }
                 .buttonStyle(CoreButtonStyle(.secondary, size: .medium)).disabled(
                     model.readOnly || project.repos.isEmpty
@@ -109,8 +109,8 @@ struct ModuleRepos: View {
             if r.primary, project.repos.count > 1 {
                 StateBadge("Primary", tone: .queue, symbol: "star").help("Sessions and runs start in the primary repo")
             }
-            if RepoWords.broken(r) { ModuleDot(tone: .fail) }
-            if model.isCopying(r) { ModuleDot(tone: .warn) }
+            if RepoWords.broken(r) { StateBadge("Failed", tone: .fail, symbol: "exclamationmark.triangle") }
+            if model.isCopying(r) { StateBadge("Fetching", tone: .warn, symbol: "arrow.triangle.2.circlepath") }
         }
     }
 
@@ -209,15 +209,19 @@ struct ModuleRepos: View {
     private func more(_ r: RepoItem) -> some View {
         let only = project.repos.count <= 1
         let lastPrimary = r.primary && !only
-        return Menu {
-            Button("Make Primary") { Task { await model.makePrimary(project, r) } }
-                .disabled(model.readOnly || model.busy || r.primary || only)
-            Button("Remove…") { model.confirmRemove(project, r) }
-                .disabled(model.readOnly || model.busy || lastPrimary)
-        } label: {
-            Image(systemName: "ellipsis").accessibilityLabel("More for \(r.name)")
+        let items = [
+            CoreDropdownItem("Make Primary", symbol: "star", enabled: !(model.readOnly || model.busy || r.primary || only)) {
+                Task { await model.makePrimary(project, r) }
+            },
+            CoreDropdownItem("Remove…", symbol: "trash", destructive: true, enabled: !(model.readOnly || model.busy || lastPrimary)) {
+                model.confirmRemove(project, r)
+            },
+        ]
+        return CoreDropdown(items: items) {
+            Image(systemName: "ellipsis").frame(width: MacSize.controlMd, height: MacSize.controlMd)
+                .background(GlassInk.well, in: coreShape(Radius.control))
+                .accessibilityLabel("More for \(r.name)")
         }
-        .menuStyle(.button).buttonStyle(CoreButtonStyle(.secondary)).fixedSize()
         .help(
             lastPrimary
                 ? "Make another repo primary before removing this one."
