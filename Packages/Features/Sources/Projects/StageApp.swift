@@ -127,9 +127,7 @@ private struct BuildCard: View {
                 Text("No build yet. Build and Run makes the first one.").foregroundStyle(GlassInk.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                VStack(spacing: Space.s1) {
-                    ForEach(Array(steps.enumerated()), id: \.offset) { _, s in BuildStep(step: s) }
-                }
+                StartStepsList(steps: steps)
             }
             // Reveal .app and Download appear once the Core reports the build file; until then there is nothing to press.
         }
@@ -148,45 +146,6 @@ private struct BuildCard: View {
                 Text(k).foregroundStyle(GlassInk.secondary).lineLimit(1).frame(width: Space.s8 * 2, alignment: .leading)
                 Text(v).lineLimit(1)
             }
-        }
-    }
-}
-
-/// One step of a build: a small square with a check, a cross or nothing; the one under way breathes and shows a bar.
-private struct BuildStep: View {
-    let step: StartStep
-    var body: some View {
-        HStack(spacing: Space.s2 + 2) {
-            coreShape(5).fill(fill).frame(width: 18, height: 18)
-                .overlay {
-                    switch step.state {
-                    case .done: Image(systemName: "checkmark").coreFont(size: 10, weight: .bold).foregroundStyle(.white)
-                    case .failed: Text("!").coreFont(size: 11, weight: .bold).foregroundStyle(.white)
-                    default: EmptyView()
-                    }
-                }
-                .coreBreathing(step.state == .active)
-            Text(step.title).lineLimit(1)
-            if step.state == .active { CoreWorkingBar(width: 90) }
-            Spacer(minLength: 0)
-            if step.state == .failed, let d = step.detail {
-                Text(d).foregroundStyle(GlassInk.redInk).lineLimit(1)
-            } else if step.state == .done, let d = step.detail {
-                Text(d).foregroundStyle(GlassInk.secondary).lineLimit(1)
-            }
-        }
-        .padding(.horizontal, Space.s2 + 2).frame(height: 30)
-        .coreCard(GlassInk.well, radius: Radius.control)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(step.title), \(step.state.rawValue)\(step.detail.map { ", \($0)" } ?? "")")
-    }
-
-    private var fill: Color {
-        switch step.state {
-        case .done: GlassInk.green
-        case .active: GlassInk.blue
-        case .failed: GlassInk.red
-        case .pending: GlassInk.lift(0.13)
         }
     }
 }

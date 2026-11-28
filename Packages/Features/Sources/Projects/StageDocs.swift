@@ -13,6 +13,7 @@ struct DocsStageView: View {
         _docs = State(initialValue: ProjectDocs(model: model, project: project))
     }
 
+    @State private var newHover = false
     private let columns = Array(repeating: GridItem(.flexible(), spacing: Space.s3 + 2), count: 3)
 
     var body: some View {
@@ -60,9 +61,11 @@ struct DocsStageView: View {
                 Text("New Doc")
             }
             .foregroundStyle(GlassInk.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
-            .coreCard(GlassInk.well, radius: Radius.cardMac)
+            .coreWell(radius: Radius.cardMac, active: newHover)
         }
-        .buttonStyle(.plain).frame(height: 150)
+        .buttonStyle(CoreQuietPressStyle()).frame(height: 150)
+        .onHover { newHover = $0 }
+        .animation(Motion.out(Motion.hover), value: newHover)
         .disabled(model.readOnly || model.lore == nil || model.creatingDoc.contains(project.id))
         .help(model.lore == nil ? "Docs are not available on this Core" : "Write a new doc in \(project.name)")
     }

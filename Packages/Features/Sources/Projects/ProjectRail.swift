@@ -35,6 +35,7 @@ struct ProjectRail: View {
     }
 }
 
+/// A rail tile at the approved 40 pt (CoreIconButton is 28 pt only: gap G7). Fills, hover and press are CoreUI's.
 private struct RailTile: View {
     let module: ProjectModule
     let key: Int?
@@ -43,25 +44,26 @@ private struct RailTile: View {
     let marked: Bool
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.corePalette) private var palette
 
     var body: some View {
         Button(action: action) {
             Image(systemName: module.symbol).coreFont(size: MacTextSize.title, weight: .medium)
-                .foregroundStyle(selected || hovering ? GlassInk.primary : GlassInk.secondary)
+                .foregroundStyle(selected ? palette.navActiveInk : hovering ? palette.text : palette.text2)
+                .coreEnterBounce(hovering)
                 .frame(width: Space.s8 + Space.s2, height: Space.s8 + Space.s2)
                 .background(
-                    selected ? GlassInk.lift(0.13) : hovering ? GlassInk.lift(0.07) : .clear,
-                    in: coreShape(Radius.cardMac - 2)
+                    selected ? palette.navActive : hovering ? palette.uDimHover : .clear,
+                    in: coreShape(Radius.control)
                 )
                 .overlay(alignment: .topTrailing) {
                     if marked {
-                        coreShape(2).fill(GlassInk.amber).frame(width: Space.s2, height: Space.s2)
-                            .padding(Space.s1 + 1).transition(.opacity)
+                        CountBadge(1, tone: .needsYou, label: "needs you").padding(Space.s1).transition(.opacity)
                     }
                 }
-                .contentShape(coreShape(Radius.cardMac - 2))
+                .contentShape(coreShape(Radius.control))
         }
-        .buttonStyle(RailPress())
+        .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.95))
         .onHover { hovering = $0 }
         .animation(Motion.out(Motion.hover), value: hovering)
         .animation(Motion.out(Motion.ui), value: selected)
@@ -72,13 +74,5 @@ private struct RailTile: View {
         .accessibilityLabel(module.title + (marked ? ", needs you" : ""))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("project-rail-\(module.title)")
-    }
-}
-
-private struct RailPress: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduce
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(configuration.isPressed && !reduce ? 0.95 : 1)
-            .animation(Motion.press(Motion.press), value: configuration.isPressed)
     }
 }
