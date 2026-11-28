@@ -74,7 +74,7 @@ struct WizardReview<Panel: View>: View {
                     }
                 }
                 .padding(Space.s1)
-                .background(GlassInk.well, in: coreShape(Radius.cardMac))
+                .coreWell(radius: Radius.cardMac)
                 .transition(.opacity)
             }
         }
@@ -191,35 +191,24 @@ struct WizardReview<Panel: View>: View {
     }
 }
 
-/// One summary row: glyph, label, the value (and a line under it), Change. Hover lifts the row.
+/// One summary row: glyph, the value (and the label and line under it), Change. Hover fill comes from `CoreRow`.
 private struct WizardReviewRow: View {
     let row: WizardReviewItem
     let open: Bool
     let change: () -> Void
-    @State private var hovering = false
     @Environment(\.corePalette) private var palette
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
-            Image(systemName: row.symbol).foregroundStyle(palette.text2).frame(width: Space.s5)
-            Text(row.label).foregroundStyle(palette.text2).frame(width: Space.s8 * 3, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.value).coreFont(size: MacTextSize.body, weight: .semibold).lineLimit(1)
-                if let sub = row.sub {
-                    Text(sub).coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2).lineLimit(2)
-                }
-            }
-            Spacer(minLength: Space.s2)
+        CoreRow(
+            row.value, subtitle: [row.label, row.sub].compactMap { $0 }.joined(separator: " · "), symbol: row.symbol,
+            selected: open, action: row.changeable ? change : nil
+        ) {
             if row.changeable {
-                Button(open ? "Done" : "Change", action: change)
-                    .buttonStyle(CoreButtonStyle(.plain, size: .small))
-                    .help(open ? "Keep this choice" : "Change \(row.label)")
-                    .accessibilityIdentifier("project-new-change-\(row.id.rawValue)")
+                Text(open ? "Done" : "Change").coreFont(size: MacTextSize.meta, weight: .medium)
+                    .foregroundStyle(palette.text2)
             }
         }
-        .padding(.horizontal, Space.s3).padding(.vertical, Space.s2)
-        .background(hovering && !open ? GlassInk.wellHover : .clear, in: coreShape(Radius.control))
-        .onHover { hovering = $0 }
-        .animation(Motion.out(Motion.hover), value: hovering)
+        .accessibilityIdentifier("project-new-change-\(row.id.rawValue)")
+        .help(row.changeable ? (open ? "Keep this choice" : "Change \(row.label)") : "")
     }
 }
