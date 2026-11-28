@@ -162,6 +162,11 @@ extension Overview {
         if project.repos.isEmpty { return "No setup yet. Add repos first." }
         if let d = project.draft {
             let n = ProjectItem.count(d.services.count, "service")
+            if project.tag == .failed {
+                let rest = max(d.services.count - (project.crash == nil ? 0 : 1), 0)
+                let who = project.crash.map { "\($0.service) failed to start" } ?? "The last start failed"
+                return "\(who) · \(rest) not started"
+            }
             return project.tag == .running || project.tag == .starting
                 ? "\(n), waiting for the Core to list them" : "\(n), not started"
         }
