@@ -22,9 +22,7 @@ struct OverviewStage: View {
                 layer.id(view).transition(.opacity)
                     .blur(radius: covered ? 6 : 0).opacity(covered ? 0.9 : project.stale ? 0.6 : 1)
                 if project.stale, !covered {
-                    Text("Last known \(model.listAge() ?? "a while ago")").foregroundStyle(GlassInk.secondary)
-                        .padding(.horizontal, Space.s3).padding(.vertical, Space.s1 + 1)
-                        .coreCard(GlassInk.card, radius: Radius.control)
+                    CoreChip("Last known \(model.listAge() ?? "a while ago")", symbol: "clock", minWidth: 0)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         // Centred and lifted: the preview's frame is inset, and a corner chip straddled its edge.
                         .padding(.bottom, Space.s6).allowsHitTesting(false)

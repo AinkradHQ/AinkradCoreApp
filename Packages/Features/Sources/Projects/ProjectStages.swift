@@ -30,8 +30,7 @@ struct SettingUp: View {
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: Space.s1) {
                 ForEach(Array(steps.enumerated()), id: \.offset) { _, s in
-                    CoreRow(s.0) { badge(s.1).coreBreathing(s.1 == .active) }
-                        .coreCard(s.1 == .active ? GlassInk.wellHover : .clear, radius: Radius.row)
+                    CoreRow(s.0, selected: s.1 == .active) { badge(s.1).coreBreathing(s.1 == .active) }
                 }
             }
             .frame(width: Space.s8 * 13)
@@ -64,23 +63,17 @@ struct NeedsSetup: View {
         _run = State(initialValue: RunPageModel(model: model, projectID: project.id))
     }
 
+    @Environment(\.coreAccent) private var paneAccent
+
     var body: some View {
-        VStack(spacing: Space.s3) {
-            Text("\(project.name) has no setup yet").coreFont(size: MacTextSize.large, weight: .semibold)
-                .accessibilityAddTraits(.isHeader)
-            Text(
-                "The Core can draft how to run it from a compose file, run.sh, Makefile or package.json in the primary repo. Nothing is run to do it."
-            )
-            .foregroundStyle(GlassInk.secondary).multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: Space.s8 * 14)
-            Button {
-                RunDialogs.openSetup(run, project: project)
-            } label: {
-                Label("Set Up…", systemImage: "wand.and.stars")
-            }
-            .buttonStyle(CoreButtonStyle(.secondary)).disabled(model.readOnly)
-            .help("Draft the setup from the repo, or write it by hand")
-        }
+        ModalCard(
+            title: "\(project.name) has no setup yet",
+            message:
+                "The Core can draft how to run it from a compose file, run.sh, Makefile or package.json in the primary repo. Nothing is run to do it.",
+            symbol: "wand.and.stars", hue: GlassInk.accent(paneAccent),
+            choices: [(ConfirmChoice("Set Up…", symbol: "wand.and.stars") { RunDialogs.openSetup(run, project: project) }, true)]
+        )
+        .disabled(model.readOnly)
         .task { await run.load() }
     }
 }
@@ -123,7 +116,7 @@ struct ReadyToStart: View {
                 }
             }
             .padding(Space.s3).frame(maxWidth: Space.s8 * 14, alignment: .leading)
-            .coreCard(GlassInk.well, radius: Radius.cardMac)
+            .coreWell(radius: Radius.cardMac)
             if !draft.secrets.isEmpty {
                 Text(secretsLine).foregroundStyle(GlassInk.secondary).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: Space.s8 * 14)
