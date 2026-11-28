@@ -332,16 +332,21 @@ public struct SurfaceModeTabs: View {
 public struct SettingRow<Content: View>: View {
     let title: String
     let symbol: String
+    let labelWidth: CGFloat
     let content: Content
-    public init(_ title: String, symbol: String, @ViewBuilder content: () -> Content) {
+    /// `labelWidth` is 96 pt unless a longer name needs more room.
+    public init(
+        _ title: String, symbol: String, labelWidth: CGFloat = 96, @ViewBuilder content: () -> Content
+    ) {
         self.title = title
         self.symbol = symbol
+        self.labelWidth = labelWidth
         self.content = content()
     }
     public var body: some View {
         HStack(spacing: Space.s3) {
             Label(title, systemImage: symbol).coreFont(size: MacTextSize.body, weight: .semibold)
-                .frame(width: 96, alignment: .leading)
+                .frame(width: labelWidth, alignment: .leading)
             content
         }
     }

@@ -146,7 +146,7 @@ struct ProjectWizard: View {
                 onSubmit: { if d.nameReady { go(d.next(.what)) } })
             VStack(alignment: .leading, spacing: Space.s1) {
                 CoreFieldLabel("Colour")
-                ColourSwatches(
+                AccentPicker(
                     selection: Binding(
                         get: { d.colour },
                         set: {
