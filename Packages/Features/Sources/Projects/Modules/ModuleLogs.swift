@@ -79,7 +79,7 @@ struct ModuleLogs: View {
             } label: {
                 Label("Follow", systemImage: "arrow.down.to.line")
             }
-            .buttonStyle(CoreButtonStyle(following && running ? .prominent : .secondary, size: .small))
+            .buttonStyle(CoreButtonStyle(following && running ? .prominent : .secondary, size: .medium))
             .disabled(!running)
             .help(!running ? "The run has stopped" : !live ? "Connecting…" : following ? "Stop following the newest line" : "Follow the newest line").accessibilityValue(
                 following ? "On" : "Off")

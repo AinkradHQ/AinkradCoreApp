@@ -140,7 +140,7 @@ struct ModuleBrain: View {
                 } label: {
                     Label("Open Brain", systemImage: "arrow.up.forward.square")
                 }
-                .buttonStyle(CoreButtonStyle(.secondary, size: .small)).help("Opens the Brain. It does not pick this room for you.")
+                .buttonStyle(CoreButtonStyle(.secondary, size: .medium)).help("Opens the Brain. It does not pick this room for you.")
             }
         } content: {
             if linked, let why = insights.failures["knowledge"] ?? model.liveFailures[project.id]?["room"] {

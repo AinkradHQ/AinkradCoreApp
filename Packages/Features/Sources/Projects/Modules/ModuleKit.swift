@@ -218,7 +218,7 @@ struct ModuleSearch: View {
     let placeholder: String
     @Binding var text: String
     var body: some View {
-        CoreTextField("", placeholder: placeholder, text: $text).frame(width: Space.s8 * 6)
+        CoreTextField("", placeholder: placeholder, text: $text, compact: true).frame(width: Space.s8 * 6)
             .accessibilityLabel(placeholder)
     }
 }
