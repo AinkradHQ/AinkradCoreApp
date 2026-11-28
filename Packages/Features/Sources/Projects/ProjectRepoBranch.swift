@@ -36,7 +36,7 @@ struct BranchSheet: View {
     }
 
     var body: some View {
-        CoreDialogPanel("", width: Space.s8 * 14) {
+        CoreDialogPanel("", width: Space.s8 * 20) {
             VStack(alignment: .leading, spacing: Space.s4) {
                 VStack(alignment: .leading, spacing: Space.s2) {
                     ModalHeader("Change the branch of \(repo.name)", symbol: "arrow.triangle.branch")
