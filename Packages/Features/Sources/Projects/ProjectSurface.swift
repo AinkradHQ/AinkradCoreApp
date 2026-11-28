@@ -2,12 +2,9 @@ import CoreUI
 import SwiftUI
 
 extension View {
-    /// A gallery card's surface: a plain well inside the pane (which follows Settings › Appearance), with a hover tint.
+    /// A gallery card's surface: CoreUI's well inside the pane, lit while `lit` (hover) as Accounts' cards are.
     func projectCardSurface(radius: CGFloat = Radius.pane, lit: Bool = false) -> some View {
-        // An inner surface of the pane (the pane carries the Look): a plain well, as Design's cards are.
-        coreWell(radius: radius)
-            .overlay { coreShape(radius).fill(GlassInk.wellHover).opacity(lit ? 1 : 0).allowsHitTesting(false) }
-            .clipShape(coreShape(radius))
+        coreWell(radius: radius, active: lit)
     }
 }
 

@@ -12,7 +12,7 @@ struct PgSplit<List: View, Detail: View>: View {
 
     var body: some View {
         ModuleSplit(pickID: "\(key)") {
-            ScrollView { VStack(alignment: .leading, spacing: Space.s1) { list }.frame(maxWidth: .infinity, alignment: .leading) }
+            GlassScroll { VStack(alignment: .leading, spacing: Space.s1) { list }.frame(maxWidth: .infinity, alignment: .leading) }
         } detail: {
             VStack(alignment: .leading, spacing: 0) { detail }
         }
@@ -113,7 +113,7 @@ struct PgChart: View {
         }
         .padding(Space.s3)
         .frame(maxWidth: .infinity)
-        .coreCard(GlassInk.well, radius: Radius.row)
+        .coreWell(radius: Radius.row)
         .accessibilityElement(children: .combine)
     }
 }

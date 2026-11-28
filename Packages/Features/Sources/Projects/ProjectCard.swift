@@ -7,11 +7,12 @@ struct ProjectMark: View {
     let colour: ProjectColour
     var size: CGFloat = MacSize.controlLg
     var body: some View {
+        // IconTile's recipe (G2 has no letter tile yet): the letter in the colour's ink on a quiet well, same corners.
         Text(String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased())
-            .coreFont(size: MacTextSize.title, weight: .semibold)
-            .foregroundStyle(.white)
+            .coreFont(size: size * 0.46, weight: .semibold)
+            .foregroundStyle(GlassInk.ink(colour.fill))
             .frame(width: size, height: size)
-            .coreCard(colour.fill, radius: Radius.control)
+            .background(GlassInk.well, in: coreShape(size > 40 ? Radius.cardMac : Radius.control))
             .accessibilityHidden(true)
     }
 }

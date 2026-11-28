@@ -212,7 +212,7 @@ extension Overview {
                 HStack(spacing: Space.s2) {
                     Text(s.health == "unhealthy" ? "Up · not healthy" : "Up").coreFont(size: MacTextSize.meta)
                         .foregroundStyle(GlassInk.secondary).lineLimit(1)
-                    Sparkline(values: m.memory, label: "\(s.name) memory, recent minutes", tint: GlassInk.blue)
+                    Sparkline(values: m.memory, label: "\(s.name) memory, recent minutes", tone: .run)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
