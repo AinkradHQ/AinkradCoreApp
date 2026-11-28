@@ -85,6 +85,7 @@ struct InfraStage: View {
     private struct NodeView: View {
         let node: Node
         let beat: Bool
+        @State private var hovered = false
         var body: some View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: Space.s2 - 2) {
@@ -98,8 +99,9 @@ struct InfraStage: View {
             .padding(.horizontal, Space.s3 - 1).frame(
                 width: InfraStage.nodeSize.width, height: InfraStage.nodeSize.height, alignment: .leading
             )
-            .coreCard(GlassInk.card, radius: Radius.cardMac)
-            .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+            .coreWell(radius: Radius.cardMac, active: hovered)
+            .onHover { hovered = $0 }
+            .animation(Motion.out(Motion.hover), value: hovered)
             .help("\(node.name): \(node.line)")
             .accessibilityElement(children: .combine)
         }

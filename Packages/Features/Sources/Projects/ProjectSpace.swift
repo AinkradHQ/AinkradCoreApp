@@ -79,7 +79,6 @@ struct ProjectSpaceView: View {
 struct ProjectPaneView: View {
     let model: ProjectsModel
     let id: Int64
-    @FocusState private var paneFocus: Bool
 
     private func close() { model.leaveSpace(id) { model.host.shell.closePane(ProjectsModel.paneID(id)) } }
 
@@ -96,14 +95,10 @@ struct ProjectPaneView: View {
         .paneLook(AppLookPrefs.shared("projects").look)
         .appLookTheme(AppLookPrefs.shared("projects"))
         .clipShape(coreShape(Radius.cardMac))
-        // Esc goes back here as it does in the Projects pane.
-        .focusable()
-        .focused($paneFocus)
-        .focusEffectDisabled()
-        .onAppear { paneFocus = true }
-        .onKeyPress(.escape) {
+        // Esc goes back here as it does in the Projects pane, and stacks with dialogs above it (CoreEscape).
+        .coreEscape(active: model.host.shell.activePane.map { $0 == ProjectsModel.paneID(id) } ?? true) {
             close()
-            return .handled
+            return true
         }
     }
 }

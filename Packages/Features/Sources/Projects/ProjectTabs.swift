@@ -74,6 +74,6 @@ struct KnownRow: View {
             StateBadge(r.kind.isEmpty ? "Note" : r.kind.capitalized, tone: .queue, symbol: "square")
         }
         .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-        .coreCard(GlassInk.well, radius: Radius.row)
+        .coreWell(radius: Radius.row)
     }
 }

@@ -49,7 +49,7 @@ struct Overview: View {
     }
 
     var body: some View {
-        ScrollView {
+        GlassScroll {
             VStack(spacing: Space.s4) {
                 OverviewStage(model: model, project: project, kind: $stageKind).frame(height: 440)
                     .coreRise(settled, 0)
@@ -60,7 +60,7 @@ struct Overview: View {
                     ForEach(Array(rows.enumerated()), id: \.offset) { r, row in
                         GridRow {
                             ForEach(row, id: \.1.module) { c, cell in
-                                cell.view.coreRise(settled, 1 + r * Self.columns + c)
+                                cell.view.environment(\.moduleIndex, 1 + r * Self.columns + c)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                                     // A last row of one card spans the grid instead of leaving a hole.
                                     .gridCellColumns(row.count == 1 && rows.count > 1 ? Self.columns : 1)
@@ -75,7 +75,6 @@ struct Overview: View {
             }
             .padding(.bottom, Space.s1)
         }
-        .scrollIndicators(.never)
         // The tail of the log while it runs (the Core's stream, else a page every 3 s), and the last run's log after it ends,
         // so a failed project keeps the lines that say why.
         // One reader per run state (not per tick of the Core's events), so the lines already read stay.

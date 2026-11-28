@@ -1,7 +1,7 @@
 import CoreUI
 import SwiftUI
 
-/// A doc as a large tile: a plain well that lights on hover, lifts 3 pt (not with Reduce Motion) and sinks a little on press.
+/// A doc as a large tile: a plain well that lights on hover and sinks a little on press (CoreUI's press).
 struct DocTile: View {
     let title: String
     let symbol: String
@@ -9,7 +9,6 @@ struct DocTile: View {
     var excerpt = ""
     let action: () -> Void
     @State private var hovering = false
-    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
         Button(action: action) {
@@ -28,19 +27,11 @@ struct DocTile: View {
                 }
             }
             .padding(Space.s3).frame(maxWidth: .infinity, minHeight: Space.s8 * 3, alignment: .topLeading)
-            .coreCard(hovering ? GlassInk.wellHover : GlassInk.well, radius: Radius.cardMac)
-            .offset(y: hovering && !reduce ? -3 : 0)
+            .coreWell(radius: Radius.cardMac, active: hovering)
             .animation(Motion.out(Motion.hover), value: hovering)
         }
-        .buttonStyle(PressStyle())
+        .buttonStyle(CoreQuietPressStyle())
         .onHover { hovering = $0 }
         .help("Open “\(title)”")
-    }
-}
-
-private struct PressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(configuration.isPressed ? 0.99 : 1)
-            .animation(Motion.out(Motion.press), value: configuration.isPressed)
     }
 }

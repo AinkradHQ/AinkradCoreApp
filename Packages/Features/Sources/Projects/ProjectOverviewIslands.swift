@@ -1,7 +1,16 @@
 import CoreUI
 import SwiftUI
 
-/// A module of the Overview: a plain well whose header (icon, name, a count, an arrow) opens the module's focused page.
+private struct ModuleIndexKey: EnvironmentKey { static let defaultValue = 0 }
+extension EnvironmentValues {
+    /// The island's place in the Overview grid: its `GlassSection` rises after the ones before it.
+    var moduleIndex: Int {
+        get { self[ModuleIndexKey.self] }
+        set { self[ModuleIndexKey.self] = newValue }
+    }
+}
+
+/// A module of the Overview: CoreUI's `GlassSection` (icon tile, name, a line, "Open" at the end) over the module's rows.
 struct ModuleCard<Content: View>: View {
     let model: ProjectsModel
     let module: ProjectModule
@@ -10,68 +19,36 @@ struct ModuleCard<Content: View>: View {
     /// A "+" in the header (Repos: Add Repos…).
     var add: (label: String, run: () -> Void)? = nil
     @ViewBuilder let content: Content
-    @State private var hovering = false
     @Environment(\.spaceProject) private var space
+    @Environment(\.moduleIndex) private var index
+    @Environment(\.coreAccent) private var paneAccent
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s2) {
-            Button {
-                model.go(module, in: space)
-            } label: {
-                HStack(spacing: Space.s2) {
-                    Image(systemName: module.symbol).foregroundStyle(GlassInk.secondary).accessibilityHidden(true)
-                    Text(title ?? module.title).coreFont(size: MacTextSize.headline, weight: .semibold)
-                    if let sub { Text(sub).foregroundStyle(GlassInk.secondary).lineLimit(1) }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, Space.s2).frame(height: Space.s8 + Space.s2)
-                .background(hovering ? GlassInk.lift(0.07) : .clear, in: coreShape(Radius.control))
-                .contentShape(coreShape(Radius.control))
-            }
-            .buttonStyle(.plain).onHover { hovering = $0 }
-            .overlay(alignment: .trailing) {
+        GlassSection(
+            title ?? module.title, sub: sub, symbol: module.symbol, hue: GlassInk.accent(paneAccent), index: index
+        ) {
+            HStack(spacing: Space.s2) {
                 if let add { CoreIconButton(symbol: "plus", label: add.label, action: add.run) }
+                SectionAction("Open", symbol: "arrow.right") { model.go(module, in: space) }
+                    .help(module.help).accessibilityLabel("Open \(module.title)")
             }
-            .animation(Motion.out(Motion.hover), value: hovering)
-            .help(module.help).accessibilityLabel("Open \(module.title)")
-            content.padding(.horizontal, Space.s2)
-            Spacer(minLength: 0)
+        } content: {
+            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .padding(Space.s2).padding(.bottom, Space.s1)
-        .frame(maxWidth: .infinity, minHeight: Space.s8 * 7, maxHeight: .infinity, alignment: .topLeading)
-        .coreWell(radius: Radius.pane)
+        .frame(minHeight: Space.s8 * 7, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("project-module-\(module.title)")
     }
 }
 
-/// A row of a module: its words, an optional second line, and what sits at the end.
+/// A row of a module: CoreUI's `CoreRow`.
 private struct OverviewRow<Trailing: View>: View {
     let title: String
     var subtitle: String? = nil
     var action: (() -> Void)? = nil
     @ViewBuilder let trailing: Trailing
-    @State private var hovering = false
 
-    var body: some View {
-        let row = HStack(spacing: Space.s2) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title).lineLimit(1)
-                if let subtitle { Text(subtitle).foregroundStyle(GlassInk.secondary).lineLimit(1) }
-            }
-            Spacer(minLength: Space.s2)
-            trailing
-        }
-        .padding(.horizontal, Space.s2).padding(.vertical, Space.s1 + 1).frame(minHeight: Space.s8 + Space.s2)
-        .background(hovering && action != nil ? GlassInk.lift(0.07) : .clear, in: coreShape(Radius.control))
-        .contentShape(coreShape(Radius.control))
-        if let action {
-            Button(action: action) { row }.buttonStyle(.plain).onHover { hovering = $0 }
-                .animation(Motion.out(Motion.hover), value: hovering)
-        } else {
-            row
-        }
-    }
+    var body: some View { CoreRow(title, subtitle: subtitle, action: action) { trailing } }
 }
 
 /// A button under a module's rows: quiet, small.
@@ -150,7 +127,7 @@ extension Overview {
     private func fact(_ s: String) -> some View {
         Text(s).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, Space.s3).padding(.vertical, Space.s2).frame(maxWidth: .infinity, alignment: .leading)
-            .coreCard(GlassInk.well, radius: Radius.cardMac - 2)
+            .coreWell(radius: Radius.cardMac)
     }
 
     // MARK: Services
@@ -224,7 +201,7 @@ extension Overview {
             }
         }
         .padding(.horizontal, Space.s3).padding(.vertical, Space.s2 + 2).frame(maxWidth: .infinity, alignment: .leading)
-        .coreCard(GlassInk.well, radius: Radius.cardMac - 2)
+        .coreWell(radius: Radius.cardMac)
         .accessibilityElement(children: .combine)
     }
 
@@ -357,28 +334,11 @@ extension Overview {
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(lines) { l in
-                        HStack(alignment: .top, spacing: Space.s3) {
-                            coreShape(3).fill(tint(l)).frame(width: 10, height: 10).padding(.top, 4)
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(l.title).coreFont(size: MacTextSize.body, weight: .medium).lineLimit(1)
-                                Text(runsAgo(l.at, now: model.now())).foregroundStyle(GlassInk.secondary)
-                                    .coreFont(size: MacTextSize.meta)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .frame(height: Space.s8 + Space.s2, alignment: .top)
+                        CoreRow(l.title, subtitle: runsAgo(l.at, now: model.now()), symbol: l.symbol)
                     }
                 }
-                .background(alignment: .topLeading) {
-                    coreShape(1).fill(GlassInk.lift(0.13)).frame(width: 2).padding(.leading, 4).padding(.vertical, 8)
-                }
-                .accessibilityElement(children: .combine)
             }
         }
-    }
-
-    private func tint(_ l: ActivityLine) -> Color {
-        l.symbol == "exclamationmark.triangle" ? GlassInk.red : l.symbol == "bolt" ? GlassInk.blue : GlassInk.green
     }
 
     // MARK: Logs
@@ -415,15 +375,11 @@ extension Overview {
     }
 }
 
-/// A word on a small quiet chip ("Primary").
+/// A word on CoreUI's chip ("Primary").
 struct KindChipText: View {
     let text: String
     init(_ text: String) { self.text = text }
-    var body: some View {
-        Text(text).coreFont(size: MacTextSize.meta + 1, weight: .medium)
-            .padding(.horizontal, Space.s2).frame(height: MacSize.controlSm)
-            .coreCard(GlassInk.well, radius: Radius.chip).fixedSize()
-    }
+    var body: some View { CoreChip(text, minWidth: 0).fixedSize() }
 }
 
 /// The badge of one AI session state, shared by the Overview and the Sessions page.

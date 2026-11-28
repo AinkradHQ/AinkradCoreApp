@@ -18,6 +18,8 @@ struct ModuleSettings: View {
     @State private var errors: [SettingsSave: String] = [:]
     /// A type was tapped here: only then is the model's write error this block's to show (the others keep their own).
     @State private var kindTapped = false
+    @Environment(\.coreAccent) private var accent
+    private var hue: Color { GlassInk.accent(accent) }
 
     init(model: ProjectsModel, project: ProjectItem) {
         self.model = model
@@ -51,15 +53,15 @@ struct ModuleSettings: View {
     private var kinds: [ProjectKind] { project.allKinds }
 
     var body: some View {
-        ModulePage(title: "Settings", tools: { EmptyView() }) {
-            ScrollView {
-                HStack(alignment: .top, spacing: Space.s6) {
-                    VStack(alignment: .leading, spacing: 0) {
+        ModulePage(title: "Settings", module: .settings, tools: { EmptyView() }) {
+            GlassScroll {
+                HStack(alignment: .top, spacing: Space.s4) {
+                    VStack(alignment: .leading, spacing: Space.s4) {
                         nameAndLook
                         if kinds.contains(where: \.runs) { running }
-                        ArchiveDeleteBlock(model: model, project: project)
+                        ArchiveDeleteBlock(model: model, project: project, index: 4)
                     }
-                    VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: Space.s4) {
                         whatItIs
                         if insights.supported { fetching }
                         link
@@ -91,14 +93,13 @@ struct ModuleSettings: View {
     // MARK: Name and look
 
     private var nameAndLook: some View {
-        PgBlock("Name and look") {
+        GlassSection("Name and look", sub: "What it is called, and its colour.", symbol: "pencil", hue: hue, index: 0) {
             VStack(alignment: .leading, spacing: Space.s3) {
                 CoreTextField(
                     "Name", placeholder: "Project name", text: $name, error: changed ? nameProblem : nil,
                     onSubmit: saveName)
                 CoreTextField("Description", placeholder: "What it is, in a line", text: $description, onSubmit: saveName)
-                VStack(alignment: .leading, spacing: Space.s1) {
-                    CoreFieldLabel("Colour")
+                SettingRow("Colour", symbol: "paintpalette") {
                     ColourSwatches(
                         selection: Binding(get: { model.colour(project) }, set: { model.setColour($0, for: project) }),
                         compact: true)
@@ -157,19 +158,28 @@ struct ModuleSettings: View {
     // MARK: What it is
 
     private var whatItIs: some View {
-        PgBlock("What it is") {
+        GlassSection(
+            "What it is",
+            sub: model.core112
+                ? "Pick every type that fits. The pages follow what each needs."
+                : "One type only on this Core. Update the Core to pick several.",
+            symbol: "square.grid.2x2", hue: hue, index: 1
+        ) {
             VStack(alignment: .leading, spacing: Space.s2) {
-                Text(
-                    model.core112
-                        ? "Pick every type that fits. The pages follow what each needs."
-                        : "One type only on this Core. Update the Core to pick several."
-                )
-                .foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: Space.s2), GridItem(.flexible())], spacing: Space.s2) {
                     ForEach(ProjectKind.allCases) { k in
-                        SettingsKindTile(kind: k, on: kinds.contains(k), single: !model.core112) { kindTapped = true; model.tapKind(k, for: project) }
-                            // The chosen tile keeps its look when nothing can change: it reads as selected, not as disabled.
-                            .disabled((model.readOnly || model.busy) && !kinds.contains(k))
+                        GlassToggleTile(
+                            SettingsKindWords.name(k), sub: SettingsKindWords.adds(k), symbol: k.symbol,
+                            isOn: Binding(
+                                get: { kinds.contains(k) },
+                                set: { _ in
+                                    kindTapped = true
+                                    model.tapKind(k, for: project)
+                                }),
+                            fill: true
+                        )
+                        // The chosen tile keeps its look when nothing can change: it reads as selected, not as disabled.
+                        .disabled((model.readOnly || model.busy) && !kinds.contains(k))
                     }
                 }
                 if kindTapped, let e = model.writeError { CoreFieldError(e) }
@@ -181,16 +191,21 @@ struct ModuleSettings: View {
 
     /// How often the Core fetches the repos by itself (the Core's own setting, per project).
     private var fetching: some View {
-        PgBlock("Fetch interval") {
+        GlassSection(
+            "Fetch interval", sub: "How often the Core copies the repos.", symbol: "arrow.triangle.2.circlepath",
+            hue: hue, index: 2
+        ) {
             VStack(alignment: .leading, spacing: Space.s2) {
-                CoreSelect(
-                    nil,
-                    selection: Binding(
-                        get: { insights.tuning.fetchInterval },
-                        set: { v in Task { await insights.set(fetchInterval: v) } }),
-                    options: FetchInterval.options.map { CoreSelectOption($0.minutes, $0.title) }
-                )
-                .disabled(model.readOnly || !insights.tuningLoaded).frame(width: Space.s8 * 5)
+                SettingRow("Every", symbol: "clock") {
+                    CoreSelect(
+                        nil,
+                        selection: Binding(
+                            get: { insights.tuning.fetchInterval },
+                            set: { v in Task { await insights.set(fetchInterval: v) } }),
+                        options: FetchInterval.options.map { CoreSelectOption($0.minutes, $0.title) }
+                    )
+                    .disabled(model.readOnly || !insights.tuningLoaded).frame(width: Space.s8 * 6)
+                }
                 PgQuiet("The Core copies each repo by itself. Fetch Now on the Code page does it at once.")
             }
         }
@@ -199,54 +214,47 @@ struct ModuleSettings: View {
     // MARK: Running
 
     private var running: some View {
-        PgBlock("Running") {
+        GlassSection(
+            "Running", sub: "Where it runs and how much it may use.", symbol: "play.circle", hue: hue, index: 3
+        ) {
             VStack(alignment: .leading, spacing: Space.s3) {
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Space.s5, verticalSpacing: Space.s3) {
-                    GridRow {
-                        label("Runs on")
-                        runnerChoice
+                SettingRow("Runs on", symbol: "server.rack") { runnerChoice }
+                SettingRow("CPU", symbol: "cpu") {
+                    pick(
+                        ProjectsOptions.coreChoice(limitsNow),
+                        ProjectsOptions.cores.map { CoreSelectOption($0, $0 == 1 ? "1 core" : "\($0) cores") }
+                    ) { n in
+                        var l = limitsNow
+                        l.cpus = Double(n)
+                        return l
                     }
-                    GridRow {
-                        label("CPU")
-                        pick(
-                            ProjectsOptions.coreChoice(limitsNow),
-                            ProjectsOptions.cores.map { CoreSelectOption($0, $0 == 1 ? "1 core" : "\($0) cores") }
-                        ) { n in
-                            var l = limitsNow
-                            l.cpus = Double(n)
-                            return l
-                        }
+                }
+                SettingRow("Memory", symbol: "memorychip") {
+                    pick(
+                        ProjectsOptions.memoryChoice(limitsNow),
+                        ProjectsOptions.memoryGB.map { CoreSelectOption($0, "\($0) GB") }
+                    ) { g in
+                        var l = limitsNow
+                        l.memoryMb = Int64(g) * 1024
+                        return l
                     }
-                    GridRow {
-                        label("Memory")
-                        pick(
-                            ProjectsOptions.memoryChoice(limitsNow),
-                            ProjectsOptions.memoryGB.map { CoreSelectOption($0, "\($0) GB") }
-                        ) { g in
-                            var l = limitsNow
-                            l.memoryMb = Int64(g) * 1024
-                            return l
-                        }
-                    }
-                    GridRow {
-                        label("Idle stop")
-                        pick(
-                            ProjectsOptions.idleChoice(limitsNow),
-                            ProjectsOptions.idleChoices.map { CoreSelectOption($0.minutes, $0.title) }
-                        ) { m in ProjectsOptions.setIdle(limitsNow, minutes: m) }
-                    }
-                    if insights.supported, !insights.environments.isEmpty {
-                        GridRow {
-                            label("Environment")
-                            CoreSelect(
-                                nil,
-                                selection: Binding(
-                                    get: { insights.tuning.defaultEnvironment ?? insights.environments[0] },
-                                    set: { v in Task { await insights.set(defaultEnvironment: v) } }),
-                                options: insights.environments.map { CoreSelectOption($0, $0) }
-                            )
-                            .disabled(model.readOnly).frame(width: Space.s8 * 5)
-                        }
+                }
+                SettingRow("Idle stop", symbol: "moon.zzz") {
+                    pick(
+                        ProjectsOptions.idleChoice(limitsNow),
+                        ProjectsOptions.idleChoices.map { CoreSelectOption($0.minutes, $0.title) }
+                    ) { m in ProjectsOptions.setIdle(limitsNow, minutes: m) }
+                }
+                if insights.supported, !insights.environments.isEmpty {
+                    SettingRow("Env", symbol: "leaf") {
+                        CoreSelect(
+                            nil,
+                            selection: Binding(
+                                get: { insights.tuning.defaultEnvironment ?? insights.environments[0] },
+                                set: { v in Task { await insights.set(defaultEnvironment: v) } }),
+                            options: insights.environments.map { CoreSelectOption($0, $0) }
+                        )
+                        .disabled(model.readOnly).frame(width: Space.s8 * 5)
                     }
                 }
                 saveBar(.running, show: !runningPatch.isEmpty, disabled: false) {
@@ -264,8 +272,6 @@ struct ModuleSettings: View {
             }
         }
     }
-
-    private func label(_ s: String) -> some View { Text(s).foregroundStyle(GlassInk.secondary).gridColumnAlignment(.leading) }
 
     private func pick(_ current: Int, _ options: [CoreSelectOption<Int>], _ make: @escaping (Int) -> ProjectLimits) -> some View {
         CoreSelect(nil, selection: Binding(get: { current }, set: { limitsDraft = make($0) }), options: options)
@@ -290,22 +296,16 @@ struct ModuleSettings: View {
     // MARK: Link
 
     private var link: some View {
-        PgBlock("Link") {
+        GlassSection("Link", sub: "Its address, and who can open it.", symbol: "link", hue: hue, index: 5) {
             VStack(alignment: .leading, spacing: Space.s3) {
                 if kinds.contains(.web) {
-                    HStack(alignment: .center, spacing: Space.s3) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Public link")
-                            Text("Anyone with it can see the site, not your code")
-                                .foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 0)
-                        CoreSwitch(
-                            "",
-                            isOn: Binding(get: { project.expose }, set: { on in Task { await model.setExpose(project, on) } })
-                        )
-                        .disabled(model.readOnly || model.exposing.contains(project.id)).accessibilityLabel("Public link")
-                    }
+                    GlassToggleTile(
+                        "Public link", sub: "Anyone with it can see the site, not your code", symbol: "lock",
+                        onSymbol: "globe",
+                        isOn: Binding(get: { project.expose }, set: { on in Task { await model.setExpose(project, on) } }),
+                        fill: true
+                    )
+                    .disabled(model.readOnly || model.exposing.contains(project.id))
                 }
                 VStack(alignment: .leading, spacing: Space.s1) {
                     CoreTextField(

@@ -116,9 +116,12 @@ struct ModuleActivity: View {
 
     var body: some View {
         let shown = ActivityFeed.filter(all, kind)
-        ModulePage(title: "Activity") {
-            CoreSegmented(
-                "Show", segments: ActivityKind.allCases.map { CoreSegment($0, $0.rawValue) }, selection: $kind)
+        ModulePage(title: "Activity", module: .activity) {
+            ForEach(ActivityKind.allCases) { k in
+                AppFilterTile(title: k.rawValue, count: ActivityFeed.filter(all, k).count, on: kind == k, key: "") {
+                    kind = k
+                }
+            }
         } content: {
             ModuleWell {
                 if let why = insights.failures["changes"] ?? runsFailure {
@@ -131,14 +134,14 @@ struct ModuleActivity: View {
                             ? "Starts, repo copies and AI sessions show here as they happen."
                             : "Nothing from \(kind.rawValue) in this project yet.")
                 } else {
-                    ScrollView {
+                    GlassScroll {
                         VStack(alignment: .leading, spacing: Space.s2) {
                             ForEach(ActivityFeed.days(shown, now: model.now()), id: \.title) { day in
-                                ModuleGroup(day.title).padding(.leading, 0)
+                                ModuleGroup(day.title, count: day.items.count).padding(.leading, 0)
                                 ForEach(day.items) { event($0) }
                             }
                         }
-                        .frame(maxWidth: Space.s8 * 22, alignment: .leading).padding(.horizontal, Space.s5).padding(
+                        .padding(.horizontal, Space.s5).padding(
                             .vertical, Space.s3
                         )
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -165,7 +168,6 @@ struct ModuleActivity: View {
 
     private func event(_ e: ActivityEvent) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
-            ModuleDot(tone: e.tone)
             VStack(alignment: .leading, spacing: 0) {
                 Text(e.title).coreFont(size: MacTextSize.body, weight: .medium)
                 Text(
@@ -174,6 +176,8 @@ struct ModuleActivity: View {
                 )
                 .coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary)
             }
+            Spacer(minLength: Space.s2)
+            StateBadge(e.kind.rawValue, tone: e.tone, symbol: "circle")
         }
         .padding(.vertical, Space.s1).padding(.horizontal, Space.s3)
         .frame(maxWidth: .infinity, alignment: .leading).transition(.opacity)

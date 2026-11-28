@@ -32,18 +32,14 @@ struct ProjectHeader: View {
 
     private func row(compact: Bool, can: Bool, block: String?, main: MainAction) -> some View {
         HStack(spacing: Space.s3) {
-            Button {
+            BackButton("Projects") {
                 if let onBack { onBack() } else { model.leaveSpace(project.id) { model.closeProject() } }
-            } label: {
-                Label("Projects", systemImage: "chevron.left")
             }
-            .buttonStyle(CoreButtonStyle(.plain, size: .small))
             .help("Back to Projects (Esc)")
-            .accessibilityLabel("Back to Projects")
             ProjectMark(name: project.name, colour: model.colour(project), size: Space.s8 + Space.s1)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: Space.s2) {
-                    Text(project.name).coreFont(size: MacTextSize.title + 2, weight: .semibold).lineLimit(1)
+                    Text(project.name).coreFont(size: MacTextSize.large, weight: .semibold).lineLimit(1)
                     ForEach(project.allKinds) { KindChip(kind: $0) }
                     SpaceStateBadge(project: project, now: model.now())
                 }
@@ -56,15 +52,20 @@ struct ProjectHeader: View {
             if !project.archived, project.kind.runs, project.tag == .running || project.tag == .starting {
                 quiet("Stop", "stop", .stop, block: block, compact: compact)
             }
-            Button {
-                model.newSession(in: project)
-            } label: {
-                if compact { Image(systemName: "sparkles") } else { Label("New AI Session", systemImage: "sparkles") }
+            Group {
+                if compact {
+                    CoreIconButton(symbol: "sparkles", label: "New AI Session") { model.newSession(in: project) }
+                } else {
+                    Button {
+                        model.newSession(in: project)
+                    } label: {
+                        Label("New AI Session", systemImage: "sparkles")
+                    }
+                    .buttonStyle(CoreButtonStyle(.secondary))
+                }
             }
-            .buttonStyle(CoreButtonStyle(.secondary)).disabled(!sessionReady)
-            .help(
-                sessionReady ? "Start an AI session in \(project.name)" : sessionWhy
-            )
+            .disabled(!sessionReady)
+            .help(sessionReady ? "Start an AI session in \(project.name)" : sessionWhy)
             .accessibilityLabel("New AI Session").accessibilityIdentifier("project-new-session")
             Button {
                 perform(main)
@@ -173,28 +174,27 @@ struct ProjectHeader: View {
     private func quiet(_ title: String, _ symbol: String, _ action: RunAction, block: String?, compact: Bool)
         -> some View
     {
-        Button {
-            model.control(action, project)
-        } label: {
-            if compact { Image(systemName: symbol) } else { Label(title, systemImage: symbol) }
+        Group {
+            if compact {
+                CoreIconButton(symbol: symbol, label: title) { model.control(action, project) }
+            } else {
+                Button {
+                    model.control(action, project)
+                } label: {
+                    Label(title, systemImage: symbol)
+                }
+                .buttonStyle(CoreButtonStyle(.secondary))
+            }
         }
-        .buttonStyle(CoreButtonStyle(.secondary)).disabled(block != nil)
+        .disabled(block != nil)
         .help(block ?? "\(title) \(project.name)").accessibilityLabel(title)
     }
 }
 
-/// A kind as a small chip: its symbol and short name on a quiet well.
+/// A kind as CoreUI's chip: its symbol and short name.
 struct KindChip: View {
     let kind: ProjectKind
-    var body: some View {
-        HStack(spacing: Space.s1 + 1) {
-            Image(systemName: kind.symbol).coreFont(size: MacTextSize.meta, weight: .medium).accessibilityHidden(true)
-            Text(kind.chipName).coreFont(size: MacTextSize.meta + 1, weight: .medium)
-        }
-        .padding(.horizontal, Space.s2).frame(height: MacSize.controlSm)
-        .coreCard(GlassInk.well, radius: Radius.chip).fixedSize()
-        .accessibilityElement(children: .combine)
-    }
+    var body: some View { CoreChip(kind.chipName, symbol: kind.symbol, minWidth: 0).fixedSize() }
 }
 
 extension ProjectKind {
