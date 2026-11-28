@@ -19,6 +19,8 @@ struct ActivityEvent: Identifiable, Equatable {
     let title: String
     let detail: String
     let at: Date
+    /// What came of it, in a word: Failed, Started, Stopped, Fetched, Changed, Done.
+    var outcome = ""
 }
 
 /// The full timeline: what the app knows (runs, repo copies, who changed what), by day, newest first.
@@ -36,13 +38,15 @@ struct ActivityEvent: Identifiable, Equatable {
                     ActivityEvent(
                         id: "run\(r.id)", kind: .runs, tone: failed ? .fail : .run,
                         title: failed ? (name.isEmpty ? "Start failed" : "\(name.dropFirst()) failed to start") : "Started\(name)",
-                        detail: failed ? (r.error ?? ProjectsModel.reason(r.stopReason)) : "on \(r.runner)", at: at))
+                        detail: failed ? (r.error ?? ProjectsModel.reason(r.stopReason)) : "on \(r.runner)", at: at,
+                        outcome: failed ? "Failed" : "Started"))
             }
             if let at = r.stoppedAt, r.state == "stopped" {
                 out.append(
                     ActivityEvent(
                         id: "stop\(r.id)", kind: .runs, tone: .queue, title: "Stopped\(name)",
-                        detail: r.stopReason.map { ProjectsModel.reason($0) } ?? "", at: at))
+                        detail: r.stopReason.map { ProjectsModel.reason($0) } ?? "", at: at,
+                        outcome: "Stopped"))
             }
         }
         for r in repos {
@@ -52,7 +56,8 @@ struct ActivityEvent: Identifiable, Equatable {
                 ActivityEvent(
                     id: "repo\(r.id)", kind: .code, tone: failed ? .fail : .run,
                     title: failed ? "\(r.name) could not be fetched" : "\(r.name) fetched",
-                    detail: r.head.map { String($0.prefix(7)) } ?? "", at: at))
+                    detail: r.head.map { String($0.prefix(7)) } ?? "", at: at,
+                    outcome: failed ? "Failed" : "Fetched"))
         }
         for c in changes?.recent ?? [] {
             guard let at = c.at else { continue }
@@ -60,7 +65,8 @@ struct ActivityEvent: Identifiable, Equatable {
             out.append(
                 ActivityEvent(
                     id: "chg\(c.id)", kind: session ? .ai : .code, tone: session ? .done : .run, title: c.summary,
-                    detail: "by \(c.who)", at: at))
+                    detail: "by \(c.who)", at: at,
+                    outcome: session ? "Done" : "Changed"))
         }
         return out.sorted { $0.at > $1.at }
     }
@@ -171,13 +177,13 @@ struct ModuleActivity: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(e.title).coreFont(size: MacTextSize.body, weight: .medium)
                 Text(
-                    e.detail.isEmpty
-                        ? runsAgo(e.at, now: model.now()) : "\(e.detail) · \(runsAgo(e.at, now: model.now()))"
+                    [e.kind.rawValue, e.detail, runsAgo(e.at, now: model.now())].filter { !$0.isEmpty }
+                        .joined(separator: " · ")
                 )
                 .coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary)
             }
             Spacer(minLength: Space.s2)
-            StateBadge(e.kind.rawValue, tone: e.tone, symbol: "circle")
+            if !e.outcome.isEmpty { StateBadge(e.outcome, tone: e.tone, symbol: "circle") }
         }
         .padding(.vertical, Space.s1).padding(.horizontal, Space.s3)
         .frame(maxWidth: .infinity, alignment: .leading).transition(.opacity)

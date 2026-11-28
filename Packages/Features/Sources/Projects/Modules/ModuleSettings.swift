@@ -99,10 +99,10 @@ struct ModuleSettings: View {
                     "Name", placeholder: "Project name", text: $name, error: changed ? nameProblem : nil,
                     onSubmit: saveName)
                 CoreTextField("Description", placeholder: "What it is, in a line", text: $description, onSubmit: saveName)
-                SettingRow("Colour", symbol: "paintpalette") {
-                    ColourSwatches(
-                        selection: Binding(get: { model.colour(project) }, set: { model.setColour($0, for: project) }),
-                        compact: true)
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    CoreFieldLabel("Colour")
+                    AccentPicker(
+                        selection: Binding(get: { model.colour(project) }, set: { model.setColour($0, for: project) }))
                 }
                 if let e = errors[.name] { CoreFieldError(e) }
                 saveBar(.name, show: changed, disabled: nameProblem != nil) {
@@ -218,8 +218,8 @@ struct ModuleSettings: View {
             "Running", sub: "Where it runs and how much it may use.", symbol: "play.circle", hue: hue, index: 3
         ) {
             VStack(alignment: .leading, spacing: Space.s3) {
-                SettingRow("Runs on", symbol: "server.rack") { runnerChoice }
-                SettingRow("CPU", symbol: "cpu") {
+                SettingRow("Runs on", symbol: "server.rack", labelWidth: 128) { runnerChoice }
+                SettingRow("CPU", symbol: "cpu", labelWidth: 128) {
                     pick(
                         ProjectsOptions.coreChoice(limitsNow),
                         ProjectsOptions.cores.map { CoreSelectOption($0, $0 == 1 ? "1 core" : "\($0) cores") }
@@ -229,7 +229,7 @@ struct ModuleSettings: View {
                         return l
                     }
                 }
-                SettingRow("Memory", symbol: "memorychip") {
+                SettingRow("Memory", symbol: "memorychip", labelWidth: 128) {
                     pick(
                         ProjectsOptions.memoryChoice(limitsNow),
                         ProjectsOptions.memoryGB.map { CoreSelectOption($0, "\($0) GB") }
@@ -239,14 +239,14 @@ struct ModuleSettings: View {
                         return l
                     }
                 }
-                SettingRow("Idle stop", symbol: "moon.zzz") {
+                SettingRow("Idle stop", symbol: "moon.zzz", labelWidth: 128) {
                     pick(
                         ProjectsOptions.idleChoice(limitsNow),
                         ProjectsOptions.idleChoices.map { CoreSelectOption($0.minutes, $0.title) }
                     ) { m in ProjectsOptions.setIdle(limitsNow, minutes: m) }
                 }
                 if insights.supported, !insights.environments.isEmpty {
-                    SettingRow("Env", symbol: "leaf") {
+                    SettingRow("Environment", symbol: "leaf", labelWidth: 128) {
                         CoreSelect(
                             nil,
                             selection: Binding(
