@@ -48,6 +48,7 @@ struct ModuleLogs: View {
     @State private var query = ""
     @State private var following = true
     @Environment(\.corePalette) private var palette
+    @Environment(\.coreAccent) private var paneAccent
 
     init(model: ProjectsModel, project: ProjectItem) {
         self.model = model
@@ -63,26 +64,19 @@ struct ModuleLogs: View {
 
     var body: some View {
         let rows = shownLog.map { LogView.rows($0.entries, service: service, query: query) } ?? []
-        ModulePage(title: "Logs", sub: live ? nil : LogWords.caption(project)) {
-            if !names.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    CoreSegmented(
-                        "Log service", segments: [CoreSegment<String?>(nil, "All")] + names.map { CoreSegment($0, $0) },
-                        selection: $service)
-                }
-                .frame(maxWidth: Space.s8 * 14)
-            }
-            ModuleSearch(placeholder: "Search the log", text: $query)
-            Button {
+        ModulePage(title: "Logs", sub: live ? nil : LogWords.caption(project), module: .logs) {
+            if !names.isEmpty { serviceFilter }
+            FilterField(text: $query, label: "Search the log")
+            AppActionTile(
+                title: "Follow", symbol: "arrow.down.to.line", key: "", hue: GlassInk.accent(paneAccent),
+                prominent: following && running,
+                help: !running ? "The run has stopped" : !live ? "Connecting…" : following ? "Stop following the newest line" : "Follow the newest line"
+            ) {
                 following.toggle()
                 if following { shownLog?.jumpToLatest() }
-            } label: {
-                Label("Follow", systemImage: "arrow.down.to.line")
             }
-            .buttonStyle(CoreButtonStyle(following && running ? .prominent : .secondary, size: .medium))
             .disabled(!running)
-            .help(!running ? "The run has stopped" : !live ? "Connecting…" : following ? "Stop following the newest line" : "Follow the newest line").accessibilityValue(
-                following ? "On" : "Off")
+            .accessibilityValue(following ? "On" : "Off")
             CoreIconButton(symbol: "doc.on.doc", label: "Copy the visible lines") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(LogView.text(rows), forType: .string)
@@ -131,9 +125,26 @@ struct ModuleLogs: View {
         }
     }
 
+    /// The services as header filters, each with the lines it has written (the Terminals header's tiles).
+    private var serviceFilter: some View {
+        let lines = (shownLog?.entries ?? []).compactMap { e -> String? in
+            if case .line(let l) = e.kind { l.service } else { nil }
+        }
+        return ScrollView(.horizontal) {
+            HStack(spacing: Space.s2) {
+                AppFilterTile(title: "All", count: lines.count, on: service == nil, key: "") { service = nil }
+                ForEach(names, id: \.self) { n in
+                    AppFilterTile(title: n, count: lines.filter { $0 == n }.count, on: service == n, key: "") { service = n }
+                }
+            }
+            .fixedSize()
+        }
+        .scrollIndicators(.never).frame(maxWidth: Space.s8 * 14)
+    }
+
     private func list(_ m: RunLogsModel, _ rows: [LogEntry]) -> some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            GlassScroll {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if rows.isEmpty {
                         Text("No line matches \(query.isEmpty ? "this filter" : "“\(query)”").")
