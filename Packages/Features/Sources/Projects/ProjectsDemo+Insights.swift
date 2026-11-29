@@ -6,6 +6,8 @@ import Foundation
 struct DemoInsightsService: ProjectInsightsService {
     /// The kind of each demo project, so a docs project reports edits and imports where a web one reports commits.
     var kinds: [Int64: ProjectKind] = [:]
+    /// The "mod-brain-locked" scene: a linked room whose lease is closed.
+    var lockedRoom = false
 
     func code(project: Int64) async throws -> [CodeInfo] { [] }
     func usage(project: Int64) async throws -> UsageInfo { UsageInfo() }
@@ -35,8 +37,9 @@ struct DemoInsightsService: ProjectInsightsService {
     func area(_ area: String, room: String?) async throws -> [KnownRecord] { [] }
     func sessionDocs() async throws -> [SessionDocItem] { [] }
     func tuning(project: Int64) async throws -> ProjectTuning {
-        ProjectTuning(fetchInterval: 15, defaultEnvironment: "Development")
+        ProjectTuning(fetchInterval: 15, defaultEnvironment: "Development", roomID: lockedRoom ? "demo-room" : nil)
     }
+    func roomState(room: String) async throws -> RoomState? { lockedRoom ? RoomState(open: false, sources: 412) : nil }
     func setTuning(project: Int64, fetchInterval: Int?, defaultEnvironment: String?) async throws {}
     func unarchive(project: Int64) async throws {}
 }

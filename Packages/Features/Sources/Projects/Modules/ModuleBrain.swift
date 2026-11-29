@@ -39,10 +39,16 @@ struct BrainContent: Equatable {
     var sources: [BrainItem] = []
     /// Items in the room, of which `sources` lists the ones a rule cites.
     var sourceCount = 0
+    /// The room's lease is closed: the Core gives no records of it, so its empty lists mean "not read", never "nothing".
+    var locked = false
 
     init() {}
 
-    init(room: ProjectLive.Room?, rules records: [KnownRecord]?, knowledge known: [KnownRecord]?) {
+    init(
+        room: ProjectLive.Room?, rules records: [KnownRecord]?, knowledge known: [KnownRecord]?,
+        state: RoomState? = nil
+    ) {
+        locked = state.map { !$0.open } ?? false
         if let room {
             summary = room.summary
             stack = room.overview.overview?.facts.stack
@@ -64,6 +70,8 @@ struct BrainContent: Equatable {
             }
             sourceCount = max(room.items, sources.count)
         }
+        // The room's size comes from the Brain's room list, so it shows even while the overview is not written.
+        sourceCount = max(sourceCount, state?.sources ?? 0)
         let have = Set(rules.map(\.text))
         rules += (records ?? []).filter { !have.contains($0.body) }.map {
             BrainItem(id: "k\($0.id)", text: $0.body, source: "A Brain record")
@@ -122,7 +130,8 @@ struct ModuleBrain: View {
 
     private var linked: Bool { project.live?.roomID != nil || project.roomID != nil || project.live?.room != nil }
     private var content: BrainContent {
-        BrainContent(room: project.live?.room, rules: insights.rules, knowledge: insights.knowledge)
+        BrainContent(
+            room: project.live?.room, rules: insights.rules, knowledge: insights.knowledge, state: insights.roomState)
     }
     private var ids: [String] { BrainSection.allCases.map(\.rawValue) }
     /// The one picked, else the first section that holds something (the Overview of the room when it is all empty).
@@ -159,7 +168,8 @@ struct ModuleBrain: View {
                             ModuleRow(
                                 id: s.rawValue, title: s.rawValue, selected: s == section, action: { pick = s.rawValue }
                             ) {
-                                Text(c.count(s).formatted()).foregroundStyle(GlassInk.secondary).monospacedDigit()
+                                Text(c.locked && s != .about && s != .sources ? "Locked" : c.count(s).formatted())
+                                    .foregroundStyle(GlassInk.secondary).monospacedDigit()
                             }
                         }
                     }
@@ -203,7 +213,22 @@ struct ModuleBrain: View {
             default: EmptyView()
             }
         }
+        if c.locked { lockedNote }
         if section == .about { about(c) } else { list(c) }
+    }
+
+    /// Why the lists are empty: the Core reads a room's records only while the room is open.
+    private var lockedNote: some View {
+        HStack(spacing: Space.s3) {
+            Text("This room is locked, so its rules and knowledge cannot be read. Open it to see them.")
+                .foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Space.s2)
+            Button("Open Room") { Task { await insights.openRoom() } }
+                .buttonStyle(CoreButtonStyle(.prominent)).disabled(insights.opening || model.readOnly)
+                .help("Opens this room for a while. Asks for Touch ID.")
+        }
+        .padding(.horizontal, Space.s3).padding(.vertical, Space.s2 + 2)
+        .coreWell(radius: Radius.control)
     }
 
     @ViewBuilder private func about(_ c: BrainContent) -> some View {
@@ -212,6 +237,10 @@ struct ModuleBrain: View {
                 "The room has no written summary yet. It fills from the repos' instruction files, AI sessions and docs you add."
             )
             .foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
+            Button("Write Summary") { Task { await model.rewriteRoom(project) } }
+                .buttonStyle(CoreButtonStyle(.secondary)).disabled(model.readOnly)
+                .help("Asks the Brain to write this room's summary now. Asks for Touch ID.")
+                .padding(.top, Space.s2)
         } else {
             Text(c.summary).fixedSize(horizontal: false, vertical: true)
             if let stack = c.stack, !stack.isEmpty { ModuleFacts(facts: [("Stack", stack)]).padding(.top, Space.s3) }
@@ -229,7 +258,9 @@ struct ModuleBrain: View {
     @ViewBuilder private func list(_ c: BrainContent) -> some View {
         let items = c.items(section, matching: query)
         if items.isEmpty {
-            Text(query.isEmpty ? "Nothing here yet. The Brain learns as you work." : "Nothing matches “\(query)”.")
+            Text(
+                c.locked ? "Not read: the room is locked."
+                    : query.isEmpty ? "Nothing here yet. The Brain learns as you work." : "Nothing matches “\(query)”.")
                 .foregroundStyle(GlassInk.secondary)
         } else {
             VStack(spacing: Space.s2) {

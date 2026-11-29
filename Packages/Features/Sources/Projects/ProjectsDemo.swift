@@ -145,7 +145,7 @@ public final class ProjectsDemo {
         "page-settings-kind", "v2b-settings", "v2b-settings-error",
     ]
     /// The scenes whose Core serves the insights routes (the Activity page reads who changed what from them).
-    static let insightsScenes = settingsScenes.union(["mod-activity", "mod-activity-docs"])
+    static let insightsScenes = settingsScenes.union(["mod-activity", "mod-activity-docs", "mod-brain-locked"])
 
     let model: ProjectsModel
     public init(model: ProjectsModel) { self.model = model }
@@ -398,7 +398,7 @@ public final class ProjectsDemo {
         let configs = DemoConfigsService()
         configs.kinds = Dictionary(uniqueKeysWithValues: list.map { ($0.id, DemoData.kinds($0)[0]) })
         configs.repoNames = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0.repos.map(\.name)) })
-        model.insightsService = Self.insightsScenes.contains(scene) ? DemoInsightsService(kinds: configs.kinds) : nil
+        model.insightsService = Self.insightsScenes.contains(scene) ? DemoInsightsService(kinds: configs.kinds, lockedRoom: scene == "mod-brain-locked") : nil
         model.configsService = scene == "page-run-old-core" ? nil : configs
         let byProject = Dictionary(uniqueKeysWithValues: list.map { ($0.id, DemoLogSource(lines: DemoData.source($0))) })
         model.logSources = { id, _ in byProject[id] ?? DemoLogSource() }
