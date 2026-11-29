@@ -46,7 +46,7 @@ struct InboxPage: View {
                         Text("Nothing is waiting on you.").foregroundStyle(palette.text2).padding(.vertical, Space.s3)
                     }
                 }
-                .frame(maxWidth: Space.s8 * 12).frame(maxWidth: .infinity)
+                .readingColumn()
                 .padding(.horizontal, Space.s5).padding(.vertical, Space.s4)
                 .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: sections.map(\.requests.count))
             }
