@@ -12,77 +12,63 @@ struct ProjectHeader: View {
     let stageKind: ProjectKind?
     let onBack: (() -> Void)?
     @State private var run: RunPageModel?
+    @Environment(\.coreAccent) private var paneAccent
 
     private var view: ProjectKind {
         stageKind.flatMap { project.allKinds.contains($0) ? $0 : nil } ?? project.allKinds[0]
     }
 
+    /// The same app header as the Design app's open document (AppHeader): the way back (Esc), the name, its kinds, state and
+    /// facts at the left; the actions as the shared action tiles at the right.
     var body: some View {
         let can = model.canControl(project)
         let block = project.controlBlock(canControl: can, busy: model.controlling.contains(project.id))
         let main = project.mainAction(starting: model.controlling.contains(project.id), view: view)
-        ViewThatFits(in: .horizontal) {
-            row(compact: false, can: can, block: block, main: main)
-            row(compact: true, can: can, block: block, main: main)
-        }
-        .padding(.horizontal, Space.s3).frame(height: Space.s8 * 2).frame(maxWidth: .infinity)
-        .coreWell(radius: Radius.pane)
-        .accessibilityElement(children: .contain)
-    }
-
-    private func row(compact: Bool, can: Bool, block: String?, main: MainAction) -> some View {
-        HStack(spacing: Space.s3) {
-            BackButton("Projects") {
+        let hue = GlassInk.accent(paneAccent)
+        AppHeader {
+            Button {
                 if let onBack { onBack() } else { model.leaveSpace(project.id) { model.closeProject() } }
+            } label: {
+                Label("Projects", systemImage: "chevron.left")
             }
-            .environment(\.coreKeycap, "esc").help("Back to Projects (Esc)")
-            ProjectMark(name: project.name, colour: model.colour(project), size: Space.s8 + Space.s1)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: Space.s2) {
-                    Text(project.name).coreFont(size: MacTextSize.large, weight: .semibold).lineLimit(1)
-                    ForEach(project.allKinds) { KindChip(kind: $0) }
-                    SpaceStateBadge(project: project, now: model.now())
-                }
-                Text(dimReason ?? facts).foregroundStyle(GlassInk.secondary).lineLimit(1)
-            }
-            Spacer(minLength: Space.s2)
+            .buttonStyle(CoreButtonStyle(.plain, size: .small))
+            .environment(\.coreKeycap, "esc")
+            .help("Back to Projects  Esc")
+            .accessibilityIdentifier("project-back")
+            Text(project.name).coreFont(size: MacTextSize.title, weight: .semibold).lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(project.allKinds) { KindChip(kind: $0) }
+            SpaceStateBadge(project: project, now: model.now())
+            Text(dimReason ?? facts).foregroundStyle(GlassInk.secondary).lineLimit(1)
+        } actions: {
             if !project.archived, project.kind.runs, project.tag == .running {
-                quiet("Restart", "arrow.clockwise", .restart, block: block, compact: compact)
+                quiet("Restart", "arrow.clockwise", .restart, block: block, hue: hue)
             }
             if !project.archived, project.kind.runs, project.tag == .running || project.tag == .starting {
-                quiet("Stop", "stop", .stop, block: block, compact: compact)
+                quiet("Stop", "stop", .stop, block: block, hue: hue)
             }
-            Group {
-                if compact {
-                    CoreIconButton(symbol: "sparkles", label: "New AI Session") { model.newSession(in: project) }
-                } else {
-                    Button {
-                        model.newSession(in: project)
-                    } label: {
-                        Label("New AI Session", systemImage: "sparkles")
-                    }
-                    .buttonStyle(CoreButtonStyle(.secondary))
-                }
-            }
+            AppActionTile(
+                title: "New AI Session", symbol: "sparkles", key: "", hue: hue,
+                help: sessionReady ? "Start an AI session in \(project.name)" : sessionWhy
+            ) { model.newSession(in: project) }
             .disabled(!sessionReady)
-            .help(sessionReady ? "Start an AI session in \(project.name)" : sessionWhy)
-            .accessibilityLabel("New AI Session").accessibilityIdentifier("project-new-session")
-            Button {
-                perform(main)
-            } label: {
-                Label(main.title, systemImage: main.symbol)
-            }
-            .buttonStyle(CoreButtonStyle(.prominent, busy: main.busy))
+            .accessibilityIdentifier("project-new-session")
+            AppActionTile(
+                title: main.title, symbol: main.symbol, key: "", hue: hue, prominent: true, pulse: main.busy,
+                help: why(main, can: can, block: block)
+            ) { perform(main) }
             .disabled(!enabled(main, can: can, block: block))
-            .help(why(main, can: can, block: block)).accessibilityIdentifier("project-main-action")
+            .accessibilityIdentifier("project-main-action")
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .contain)
     }
 
     /// A docs project with no Core has nowhere to write or start a session, whatever the repos say.
     private var coreMissing: Bool { project.allKinds == [.other] && model.lore == nil }
     private var sessionReady: Bool { model.canStartSession(project) && !coreMissing }
-    private var sessionWhy: String { coreMissing ? "Not connected to a Core. Connect this Mac first." : model.sessionBlock(project) }
+    private var sessionWhy: String {
+        coreMissing ? "Not connected to a Core. Connect this Mac first." : model.sessionBlock(project)
+    }
 
     /// Why a docs-only project's New Doc or New AI Session is dim, said in words under the name (not only in a tooltip).
     private var dimReason: String? {
@@ -126,7 +112,9 @@ struct ProjectHeader: View {
 
     private func why(_ a: MainAction, can: Bool, block: String?) -> String {
         if !enabled(a, can: can, block: block) {
-            if a.kind == .newDoc { return model.lore == nil ? "Docs need this Mac to be connected to a Core." : Self.cannot }
+            if a.kind == .newDoc {
+                return model.lore == nil ? "Docs need this Mac to be connected to a Core." : Self.cannot
+            }
             return block ?? project.startBlock ?? Self.cannot
         }
         switch a.kind {
@@ -137,7 +125,8 @@ struct ProjectHeader: View {
         case .setUp: return "Draft the setup from the repo, or write it by hand"
         case .setSecrets: return "Set the secrets the setup needs before the first start"
         case .newDoc: return "Write a new doc in \(project.name)"
-        case .open: return project.expose ? "Open \(project.link) in the browser" : "Open the live site of \(project.name)"
+        case .open:
+            return project.expose ? "Open \(project.link) in the browser" : "Open the live site of \(project.name)"
         case .unarchive: return "Bring \(project.name) back to the Projects list"
         case .reviewRepos: return "A repo could not be copied. See why in Repos."
         case .starting, .waiting: return a.title
@@ -171,23 +160,13 @@ struct ProjectHeader: View {
         }
     }
 
-    private func quiet(_ title: String, _ symbol: String, _ action: RunAction, block: String?, compact: Bool)
-        -> some View
+    private func quiet(_ title: String, _ symbol: String, _ action: RunAction, block: String?, hue: Color) -> some View
     {
-        Group {
-            if compact {
-                CoreIconButton(symbol: symbol, label: title) { model.control(action, project) }
-            } else {
-                Button {
-                    model.control(action, project)
-                } label: {
-                    Label(title, systemImage: symbol)
-                }
-                .buttonStyle(CoreButtonStyle(.secondary))
-            }
+        AppActionTile(title: title, symbol: symbol, key: "", hue: hue, help: block ?? "\(title) \(project.name)") {
+            model.control(action, project)
         }
         .disabled(block != nil)
-        .help(block ?? "\(title) \(project.name)").accessibilityLabel(title)
+        .accessibilityLabel(title)
     }
 }
 

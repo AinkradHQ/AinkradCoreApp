@@ -155,6 +155,7 @@ public final class ProjectsModel {
     internal(set) var core111 = false
     /// The Core speaks API minor 112: room and kinds at create, 50-repo from-github, delete, several kinds.
     internal(set) var core112 = false
+    @ObservationIgnored private var minorsConnection: CoreConnection?
     @ObservationIgnored let kinds: ProjectKinds
     /// Sends one signed request to the project preview route, and the Core's host (for redirects). Set with the connection.
     @ObservationIgnored var previewFetch: PreviewFetch?
@@ -230,19 +231,30 @@ public final class ProjectsModel {
         service = LiveProjectsService(connection: connection)
         load = .loading
         epoch += 1
+        minorsConnection = connection
         Task { [weak self] in
-            let new = await connection.serverSupports(minor: coreMinorProjects)
-            let has111 = await connection.serverSupports(minor: coreMinorKinds)
-            let has112 = await connection.serverSupports(minor: 112)
-            let ok = await connection.serverSupports(minor: coreMinorV010)
             guard let self else { return }
-            self.core110 = new
-            self.core111 = has111
-            self.core112 = has112
-            self.runnerSupported = ok
-            self.configsService = ok ? LiveRunConfigsService(connection: connection) : nil
-            self.insightsService = ok ? LiveProjectInsightsService(connection: connection) : nil
+            await self.readMinors(connection)
             await self.reload()
+        }
+    }
+
+    /// What the Core speaks, from the last handshake. Read at attach and again after each list read: at attach the first
+    /// handshake may not have happened yet, and every minor then read as missing (the wizard showed a single kind choice on
+    /// a Core that keeps several).
+    func readMinors(_ connection: CoreConnection) async {
+        let new = await connection.serverSupports(minor: coreMinorProjects)
+        let has111 = await connection.serverSupports(minor: coreMinorKinds)
+        let has112 = await connection.serverSupports(minor: 112)
+        let ok = await connection.serverSupports(minor: coreMinorV010)
+        guard minorsConnection === connection else { return }
+        if core110 != new { core110 = new }
+        if core111 != has111 { core111 = has111 }
+        if core112 != has112 { core112 = has112 }
+        if runnerSupported != ok || (ok && configsService == nil) {
+            runnerSupported = ok
+            configsService = ok ? LiveRunConfigsService(connection: connection) : nil
+            insightsService = ok ? LiveProjectInsightsService(connection: connection) : nil
         }
     }
 
@@ -255,6 +267,7 @@ public final class ProjectsModel {
 
     public func detach() {
         epoch += 1
+        minorsConnection = nil
         service = nil
         lore = nil
         runService = nil
@@ -391,7 +404,9 @@ public final class ProjectsModel {
             guard epoch == self.epoch else { return }
             runStates = runs
             // The setup of a project that never ran (and of the open one): spec present means ready to start.
-            let wanted = list.filter { !$0.repos.isEmpty && !$0.archived && (runs[$0.id] == nil || openProjectIDs.contains($0.id)) }
+            let wanted = list.filter {
+                !$0.repos.isEmpty && !$0.archived && (runs[$0.id] == nil || openProjectIDs.contains($0.id))
+            }
             let rs = runService
             let reads = await withTaskGroup(of: (Int64, SetupRead?).self) { group in
                 for p in wanted { group.addTask { (p.id, await Self.readSetup(rs, p.id)) } }
@@ -406,6 +421,7 @@ public final class ProjectsModel {
             archivedList = archived.map(applying)
             loadedAt = Date()
             load = .ready
+            if let c = minorsConnection { await readMinors(c) }
             stale = nil
             syncLauncherProjects()
             pollWhileCopying()
@@ -629,7 +645,8 @@ public final class ProjectsModel {
         if case .ready(let r) = catalogState { all += r.filter { n in !all.contains { $0.id == n.id } } }
         // One repo once, however its link was written (https, ssh, .git, case): the listed one wins over a pasted copy.
         var out: [PickRepo] = []
-        for r in (all + pasted) where picked.contains(r.id) && !out.contains(where: { ProjectRules.same($0.url, r.url) }) {
+        for r in (all + pasted)
+        where picked.contains(r.id) && !out.contains(where: { ProjectRules.same($0.url, r.url) }) {
             out.append(r)
         }
         return out

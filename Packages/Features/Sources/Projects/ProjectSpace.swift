@@ -16,7 +16,7 @@ struct ProjectSpaceView: View {
     var paneID = "projects"
 
     var body: some View {
-        VStack(spacing: Space.s4) {
+        VStack(spacing: 0) {
             ProjectHeader(model: model, project: project, stageKind: stageKind, onBack: onBack).coreRise(settled, 0)
             HStack(alignment: .top, spacing: Space.s4) {
                 ProjectRail(model: model, project: project).coreRise(settled, 1)
@@ -29,10 +29,10 @@ struct ProjectSpaceView: View {
                 }
                 .animation(Motion.out(Motion.ui), value: current)
             }
+            .padding(.horizontal, Space.s4).padding(.bottom, Space.s4)
         }
         .onAppear { settled = true }
         .environment(\.spaceSettled, settled)
-        .padding(Space.s4)
         .foregroundStyle(GlassInk.primary)
         .coreFont(size: MacTextSize.body)
         .accessibilityElement(children: .contain)
