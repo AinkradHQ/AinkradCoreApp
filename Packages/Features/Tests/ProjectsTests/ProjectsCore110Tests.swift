@@ -338,6 +338,10 @@ struct Core110ModelTests {
         m.colours.set(.violet, for: "quill")
         m.core110 = true
         await m.reload()
+        // A plain reload never asks for Touch ID; the migration rides a write the person gave it for.
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(!m.colours.migrated && s.patches.isEmpty)
+        await m.migrateColours()
         #expect(await until { m.colours.migrated })
         #expect(s.patches.map(\.colour) == ["copper"])
         #expect(host.reasons.last?.contains("colours you picked") == true)
@@ -394,12 +398,12 @@ struct Core110ModelTests {
         ]
         m.serviceCrashed(fields)
         let t = host.shell.toast
-        #expect(t?.actionTitle == "Open logs" && t?.kind == .warn && t?.undo != nil)
-        #expect(t?.message == "Tidepool: api crashed (exit code 137, restarted 3 times)")
+        #expect(t?.actionTitle == "Open Logs" && t?.kind == .warn && t?.undo != nil)
+        #expect(t?.message == "Tidepool: api kept crashing and was stopped")
         let p = m.project(1)!
-        #expect(p.crash?.service == "api" && p.badge.label == "Crashed" && p.subtitle.hasPrefix("api crashed"))
+        #expect(p.crash?.service == "api" && p.badge.label == "Crashed" && p.subtitle.hasPrefix("api kept crashing"))
         t?.undo?()
-        #expect(m.section == .run)
+        #expect(m.moduleOf(1) == .logs)
         // It ran again after the crash: the badge goes.
         m.runStates[1] = ProjectRunState(summary: RunSummary(state: .running), startedAt: Date().addingTimeInterval(60))
         m.reapply(1)

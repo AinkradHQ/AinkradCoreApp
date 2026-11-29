@@ -36,7 +36,7 @@ struct RunPage: View {
         .onAppear { settled = true }
         .task(id: project.id) { await run.watch() }
         // The Core says a run or its setup changed: read it now, not at the next minute.
-        .task(id: model.runTick) {
+        .task(id: model.tick(project.id)) {
             if run.loaded {
                 await run.load()
                 await run.refreshRun()
@@ -58,20 +58,20 @@ private struct ServicesIsland: View {
     }
 
     var body: some View {
-        Island(
-            title: "Services", sub: sub,
+        RunSection(
+            title: "Services", sub: sub, symbol: "server.rack",
             accessory: {
                 HStack(spacing: Space.s2) {
                     // Where the project's latest heavy job ran (E15); nothing for a Core run or before hardware.
                     RanOnChip(model.host.shell.hardwareDeck.jobByProject[Int(project.id)])
                     Button("History…") { RunDialogs.openHistory(run, project: project) }
-                        .buttonStyle(CoreButtonStyle(.plain, size: .small))
+                        .buttonStyle(CoreButtonStyle(.plain))
                         .disabled(run.versions.count < 2)
                         .help(
                             run.versions.count < 2
                                 ? "There is one version of the setup so far" : "Every saved version of the setup")
                     Button("Edit Setup…") { RunDialogs.openSetup(run, project: project) }
-                        .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                        .buttonStyle(CoreButtonStyle(.secondary))
                         .disabled(model.readOnly || !run.loaded || run.loadError != nil)
                         .help("Change what this project runs")
                         .accessibilityIdentifier("project-edit-setup")
@@ -114,7 +114,7 @@ struct SetupContent: View {
             Text("Not set up yet. It is drafted from your repos once you add them.")
                 .foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
         } else {
-            ScrollView { ServicesTable(project: project, run: run, showLogs: showLogs) }
+            GlassScroll { ServicesTable(project: project, run: run, showLogs: showLogs) }
         }
     }
 }
@@ -154,7 +154,7 @@ struct DraftLine: View {
             }
         }
         .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-        .coreCard(GlassInk.well, radius: Radius.cardMac)
+        .coreWell(radius: Radius.cardMac)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("project-draft-line")
     }
@@ -168,8 +168,8 @@ private struct PublicLinkIsland: View {
     let run: RunPageModel
 
     var body: some View {
-        Island(
-            title: "Public link",
+        RunSection(
+            title: "Public link", symbol: "globe",
             accessory: {
                 CoreSwitch(
                     "",
@@ -198,10 +198,10 @@ private struct PublicLinkIsland: View {
     private var words: String {
         guard project.expose else { return "Only your devices can open it." }
         var s =
-            "Anyone with the link can open it while it runs. It stops \(ProjectRules.idleWords(minutes: project.idleMinutes, never: project.idleNever))."
+            "Anyone with the link can open it while it runs. \(ProjectRules.idleSentence(minutes: project.idleMinutes, never: project.idleNever))"
         if let due = run.status?.idleStopAt, run.status?.state == "running" {
             let min = max(0, Int(due.timeIntervalSince(model.now()) / 60))
-            s += " Stops in about \(min) min unless someone visits."
+            s += " It stops in about \(min) min unless someone visits."
         }
         if let at = run.status?.lastActivityAt {
             s += " Last visited \(runsAgo(at, now: model.now()))."
@@ -224,8 +224,8 @@ private struct LogsIsland: View {
     @State private var fixed: RunLogsModel?
 
     var body: some View {
-        Island(
-            title: "Logs", sub: logs?.service ?? "all services",
+        RunSection(
+            title: "Logs", sub: logs?.service ?? "all services", symbol: "text.alignleft",
             accessory: {
                 if let logs, live {
                     RunLogToolbar(logs: logs, services: names, toast: { model.host.shell.showToast($0) })
@@ -243,7 +243,7 @@ private struct LogsIsland: View {
             }
         }
         // The Core's stream while it runs; it starts again when a run starts or stops.
-        .task(id: "\(project.id) \(live) \(model.runTick)") {
+        .task(id: "\(project.id) \(live) \(model.tick(project.id))") {
             guard live, let m = run.makeLogs() else {
                 logs = nil
                 if fixed == nil, project.live?.logs.isEmpty == false {

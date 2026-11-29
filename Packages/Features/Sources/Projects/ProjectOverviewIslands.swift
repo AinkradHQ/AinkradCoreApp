@@ -1,48 +1,97 @@
 import CoreUI
 import SwiftUI
 
-/// The Overview's islands: AI Sessions, Brain, Notes, Services (or Build history), Repos and Logs, and what a kind adds.
+private struct ModuleIndexKey: EnvironmentKey { static let defaultValue = 0 }
+extension EnvironmentValues {
+    /// The island's place in the Overview grid: its `GlassSection` rises after the ones before it.
+    var moduleIndex: Int {
+        get { self[ModuleIndexKey.self] }
+        set { self[ModuleIndexKey.self] = newValue }
+    }
+}
+
+/// A module of the Overview: CoreUI's `GlassSection` (icon tile, name, a line, "Open" at the end) over the module's rows.
+struct ModuleCard<Content: View>: View {
+    let model: ProjectsModel
+    let module: ProjectModule
+    var title: String? = nil
+    var sub: String? = nil
+    /// A "+" in the header (Repos: Add Repos…).
+    var add: (label: String, run: () -> Void)? = nil
+    @ViewBuilder let content: Content
+    @Environment(\.spaceProject) private var space
+    @Environment(\.moduleIndex) private var index
+    @Environment(\.coreAccent) private var paneAccent
+
+    var body: some View {
+        GlassSection(
+            title ?? module.title, sub: sub, symbol: module.symbol, hue: GlassInk.accent(paneAccent), index: index
+        ) {
+            HStack(spacing: Space.s2) {
+                if let add { CoreIconButton(symbol: "plus", label: add.label, action: add.run) }
+                SectionAction("Open", symbol: "arrow.right") { model.go(module, in: space) }
+                    .help(module.help).accessibilityLabel("Open \(module.title)")
+            }
+        } content: {
+            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .frame(minHeight: Space.s8 * 7, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("project-module-\(module.title)")
+    }
+}
+
+/// A row of a module: CoreUI's `CoreRow`.
+private struct OverviewRow<Trailing: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    var action: (() -> Void)? = nil
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View { CoreRow(title, subtitle: subtitle, action: action) { trailing } }
+}
+
+/// The surface of an Overview row that is not a button (a Brain fact, a service tile): the fill a CoreRow button has at rest.
+private struct OverviewRowSurface: ViewModifier {
+    @Environment(\.corePalette) private var palette
+    func body(content: Content) -> some View { content.background(palette.glassCard, in: coreShape(Radius.row)) }
+}
+
+/// A button under a module's rows: quiet, small.
+private func moreButton(_ title: String, symbol: String? = nil, _ action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+        if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
+    }
+    .buttonStyle(CoreButtonStyle(.plain, size: .small))
+}
+
 extension Overview {
     // MARK: AI Sessions
 
     var sessions: some View {
         let list = live?.sessions ?? []
-        // One source: the list the Overview reads is the number on the card; when only the count is known, say so.
         let counted = project.run?.sessions ?? 0
-        return Island(
-            title: "AI Sessions", sub: list.isEmpty && counted == 0 ? nil : "\(max(list.count, counted))",
-            accessory: {
-                if !list.isEmpty || counted > 0 {
-                    CoreIconButton(symbol: "ellipsis", label: "All AI sessions") { model.section = .sessions }
-                }
-            }
+        let ordered = list.filter { $0.state == .needsYou } + list.filter { $0.state != .needsYou }
+        return ModuleCard(
+            model: model, module: .ai, sub: list.isEmpty && counted == 0 ? nil : "\(max(list.count, counted)) this week"
         ) {
-            VStack(alignment: .leading, spacing: Space.s3) {
-                if list.isEmpty, counted > 0 {
-                    Text("\(ProjectItem.count(counted, "AI session")) in this project.")
-                    Button("Show All") { model.section = .sessions }.buttonStyle(
-                        CoreButtonStyle(.secondary, size: .small))
-                } else if list.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                if list.isEmpty {
                     Text(
-                        project.repos.isEmpty
-                            ? (model.core111
-                                ? "No AI sessions yet. New ones start in their own folder, with this project's Brain place."
-                                : "No AI sessions yet. This Core runs them in a repo, so add a repo to start one.")
-                            : "No AI sessions yet. New ones start in their own clone of this project's repos."
+                        counted > 0
+                            ? "\(ProjectItem.count(counted, "AI session")) in this project."
+                            : "No AI sessions yet. New ones start in their own copy of this project's repos."
                     )
                     .foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
-                } else {
-                    // Sessions that need you come first.
-                    let ordered = list.filter { $0.state == .needsYou } + list.filter { $0.state != .needsYou }
-                    VStack(alignment: .leading, spacing: Space.s1) {
-                        ForEach(Array(ordered.prefix(3).enumerated()), id: \.offset) { _, s in
-                            CoreRow(
-                                s.title, subtitle: "\(s.harness) · \(s.when)",
-                                action: s.id.map { id in { model.sessionOpener?(id) } }
-                            ) { SessionBadge.badge(s.state) }
-                        }
-                    }
                 }
+                ForEach(Array(ordered.prefix(3).enumerated()), id: \.offset) { _, s in
+                    OverviewRow(
+                        title: s.title, subtitle: "\(s.harness) · \(s.when)",
+                        action: s.id.map { id in { model.sessionOpener?(id) } }
+                    ) { SessionBadge.badge(s.state) }
+                }
+                moreButton("New AI Session", symbol: "plus") { model.newSession(in: project) }
+                    .disabled(!model.canStartSession(project)).padding(.top, Space.s1)
             }
         }
     }
@@ -52,25 +101,22 @@ extension Overview {
     var hasRoom: Bool { live?.room != nil || live?.roomID != nil || project.roomID != nil }
 
     var brain: some View {
-        Island(
-            title: "Brain", sub: hasRoom ? "\(project.name) room" : "No room yet",
-            accessory: {
-                if hasRoom {
-                    Button("Open Brain") { model.section = .brain }.buttonStyle(
-                        CoreButtonStyle(.secondary, size: .small))
-                }
-            }
-        ) {
-            VStack(alignment: .leading, spacing: Space.s3) {
+        ModuleCard(model: model, module: .brain, sub: hasRoom ? "\(project.name) room" : "No room yet") {
+            VStack(alignment: .leading, spacing: Space.s2) {
                 if let room = live?.room {
-                    Text(room.summary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                    Text("\(room.rules) rules · from \(room.items.formatted()) items").foregroundStyle(
-                        GlassInk.secondary)
+                    fact(room.summary)
+                    if room.approved.isEmpty == false || room.instructionsInUse {
+                        fact("Instructions in use\(room.approved.isEmpty ? "" : " since \(room.approved)").")
+                    }
+                    Text("\(ProjectItem.count(room.rules, "rule")) · \(room.items.formatted()) items")
+                        .foregroundStyle(GlassInk.secondary)
+                    moreButton("Open Brain") { model.host.shell.launcher.entry("brain")?.run() }
                 } else if let n = insights.knowledge?.count, n > 0 {
-                    Text("Core remembers \(ProjectItem.count(n, "thing")) about this project.")
                     ForEach(insights.knowledge?.prefix(2).map { $0 } ?? []) { KnownRow(r: $0) }
+                    Text("Core remembers \(ProjectItem.count(n, "thing")) about this project.")
+                        .foregroundStyle(GlassInk.secondary)
                 } else if !hasRoom {
-                    Text("This project has no Brain room yet. Link one and it fills from AI sessions and docs.")
+                    Text("No Brain room yet. The Brain makes one by itself; link one that exists to fill it from AI sessions and docs.")
                         .foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
                     NoRoomActions(model: model, project: project)
                 } else {
@@ -85,89 +131,100 @@ extension Overview {
         }
     }
 
-    // MARK: Notes
+    private func fact(_ s: String) -> some View {
+        Text(s).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, Space.s3).padding(.vertical, Space.s2).frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(OverviewRowSurface())
+    }
 
-    var notesCard: some View {
-        let notes = insights.notes ?? []
-        let docs = insights.docs ?? []
-        return Island(
-            title: "Notes", sub: notes.isEmpty && docs.isEmpty ? nil : "\(notes.count + docs.count)",
-            accessory: {
-                Button("Open Notes") { model.section = .docs }.buttonStyle(CoreButtonStyle(.secondary, size: .small))
-            }
+    // MARK: Services
+
+    var servicesCard: some View {
+        let list = live?.services ?? []
+        let up = list.filter { $0.state == .up && !crashedNow($0) }.count
+        let ordered = list.filter { $0.state == .exited || crashedNow($0) } + list.filter { $0.state != .exited && !crashedNow($0) }
+        let shown = Array(ordered.prefix(4))
+        return ModuleCard(
+            model: model, module: .services,
+            sub: list.isEmpty ? nil : project.tag == .running || up > 0 ? "\(up) up" : "not running"
         ) {
-            VStack(spacing: Space.s1) {
-                if notes.isEmpty && docs.isEmpty { Text("No notes yet.").foregroundStyle(GlassInk.secondary) }
-                ForEach(notes.prefix(2)) { n in CoreRow(n.title, symbol: "doc.text") { model.openNote?(n.id) } }
-                ForEach(docs.prefix(2)) { d in
-                    CoreRow(
-                        d.title.isEmpty ? d.path : d.title, subtitle: d.sessionTitle.map { "From “\($0)”" },
-                        symbol: "sparkles"
+            if list.isEmpty {
+                Text(servicesWords).foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    LazyVGrid(
+                        columns: [GridItem(.flexible(), spacing: Space.s2), GridItem(.flexible())], spacing: Space.s2
                     ) {
-                        model.openNote?(d.note)
+                        ForEach(Array(shown.enumerated()), id: \.offset) { _, s in serviceTile(s) }
+                    }
+                    if ordered.count > shown.count {
+                        moreButton("+\(ordered.count - shown.count) more · Open Services") { model.go(.services, in: project.id) }
                     }
                 }
             }
         }
     }
 
-    // MARK: Services
-
-    var servicesIsland: some View {
-        Island(
-            title: "Services", sub: live?.runner ?? model.coreName,
-            accessory: {
-                if let l = live, !l.services.isEmpty {
-                    Button {
-                        model.section = .run
-                    } label: {
-                        Label("Secrets", systemImage: "key")
-                    }
-                    .buttonStyle(CoreButtonStyle(.secondary, size: .small))
-                }
+    private var servicesWords: String {
+        if project.repos.isEmpty { return "No setup yet. Add repos first." }
+        if let d = project.draft {
+            let n = ProjectItem.count(d.services.count, "service")
+            if project.tag == .failed {
+                let rest = max(d.services.count - (project.crash == nil ? 0 : 1), 0)
+                let who = project.crash.map { "\($0.service) failed to start" } ?? "The last start failed"
+                return "\(who) · \(rest) not started"
             }
-        ) { services }
+            return project.tag == .running || project.tag == .starting
+                ? "\(n), waiting for the Core to list them" : "\(n), not started"
+        }
+        return project.repos.isEmpty
+            ? "Drafted once you add repos."
+            : project.setup == .needsSetup ? "No setup yet. Use Set Up… at the top." : "Reading the setup…"
     }
 
-    @ViewBuilder private var services: some View {
-        if let l = live, !l.services.isEmpty {
-            // State, health and memory of each; a row opens the Runs page.
-            // Two rows fit with a way to the rest; a service that needs a look (exited) comes first. Nothing is clipped.
-            let ordered = l.services.filter { $0.state == .exited } + l.services.filter { $0.state != .exited }
-            let shown = ordered.count > 2 ? Array(ordered.prefix(2)) : ordered
-            VStack(alignment: .leading, spacing: Space.s1) {
-                ForEach(Array(shown.enumerated()), id: \.offset) { _, s in
-                    CoreRow(s.name, subtitle: Self.serviceLine(s), action: { model.section = .run }) {
-                        if s.state == .up, let m = live?.metrics[s.name], m.memory.count > 1 {
-                            Sparkline(values: m.memory, label: "\(s.name) memory, recent minutes")
-                        }
-                        if s.state == .exited {
-                            StateBadge("Exited", tone: .fail, symbol: "exclamationmark.triangle")
-                        } else if s.state == .up {
-                            Text(s.memory).foregroundStyle(GlassInk.secondary).monospacedDigit()
-                        }
-                    }
-                    .help("Open the runs of \(project.name)")
-                }
-                if ordered.count > shown.count {
-                    Button("+\(ordered.count - shown.count) more") { model.section = .run }
-                        .buttonStyle(CoreButtonStyle(.plain, size: .small))
-                }
+    /// The Core says this service crashed: it is down whatever its last sample said.
+    private func crashedNow(_ s: ProjectLive.Service) -> Bool { project.crash?.service == s.name && !project.stale }
+
+    private func serviceTile(_ s: ProjectLive.Service) -> some View {
+        let s = crashedNow(s) && s.state == .up ? ProjectLive.Service(name: s.name, memory: s.memory, state: .exited, restarts: project.crash?.restarts ?? s.restarts) : s
+        return VStack(alignment: .leading, spacing: Space.s1 + 2) {
+            HStack(spacing: Space.s2) {
+                StatusDot(colour: tileColour(s))
+                Text(s.name).coreFont(size: MacTextSize.meta + 1, weight: .semibold).lineLimit(1)
+                Spacer(minLength: 0)
+                if s.state == .up, !project.stale { Text(s.memory).foregroundStyle(GlassInk.secondary).monospacedDigit() }
             }
-        } else if !project.repos.isEmpty, let draft = project.draft {
-            let live = project.tag == .running || project.tag == .starting
-            Text(
-                live
-                    ? "\(ProjectItem.count(draft.services.count, "service")), waiting for the Core to list them"
-                    : "\(ProjectItem.count(draft.services.count, "service")), not started"
-            )
-            .foregroundStyle(GlassInk.secondary)
-        } else {
-            Text(
-                project.repos.isEmpty
-                    ? "Drafted once you add repos."
-                    : project.setup == .needsSetup ? "No setup yet. Use Set Up… at the top." : "Reading the setup…"
-            ).foregroundStyle(GlassInk.secondary)
+            if project.stale {
+                Text("–").coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary)
+            } else
+            if s.state == .up, let m = live?.metrics[s.name], m.memory.count > 1 {
+                HStack(spacing: Space.s2) {
+                    Text(s.health == "unhealthy" ? "Up · not healthy" : "Up").coreFont(size: MacTextSize.meta)
+                        .foregroundStyle(GlassInk.secondary).lineLimit(1)
+                    Sparkline(values: m.memory, label: "\(s.name) memory, recent minutes", tone: .run)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Text(s.state == .up ? Self.serviceLine(s) : s.state == .exited ? Self.serviceLine(s) : "Not started")
+                    .coreFont(size: MacTextSize.meta).foregroundStyle(
+                        s.state == .exited ? GlassInk.redInk : GlassInk.secondary
+                    )
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, Space.s3).padding(.vertical, Space.s2 + 2).frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(OverviewRowSurface())
+        .accessibilityElement(children: .combine)
+    }
+
+    /// A service tile's square: green up, orange up but not healthy, red down or crashed, grey when nothing is known.
+    private func tileColour(_ s: ProjectLive.Service) -> Color {
+        if project.stale { return GlassInk.secondary }
+        if project.crash?.service == s.name { return GlassInk.red }
+        switch s.state {
+        case .up: return s.health == "unhealthy" ? GlassInk.amber : GlassInk.green
+        case .exited: return GlassInk.red
+        case .down: return GlassInk.secondary
         }
     }
 
@@ -186,54 +243,76 @@ extension Overview {
         }
     }
 
-    // MARK: Repos
+    // MARK: Builds
 
-    var reposIsland: some View {
-        Island(
-            title: "Repos", sub: project.repos.isEmpty ? nil : "\(project.repos.count)",
-            accessory: {
-                CoreIconButton(symbol: "plus", label: "Add repos to \(project.name)") {
-                    NewProjectDialogs.openAddRepos(model, project)
+    /// Each run is a build: the passed and failed counts in words, then the last one.
+    var buildsCard: some View {
+        let list = runs.sorted { ($0.startedAt ?? .distantPast) < ($1.startedAt ?? .distantPast) }.suffix(12)
+        return ModuleCard(model: model, module: .builds, sub: list.isEmpty ? nil : "last \(list.count)") {
+            if let last = list.last {
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    HStack(spacing: Space.s2) {
+                        let failed = list.filter { $0.state == "failed" }.count
+                        StateBadge("Passed \(list.filter { $0.state != "failed" && !$0.live }.count)", tone: .run, symbol: "checkmark.circle")
+                        StateBadge("Failed \(failed)", tone: failed > 0 ? .fail : .queue, symbol: "exclamationmark.triangle")
+                    }
+                    OverviewRow(
+                        title: last.live ? "Building…" : "Built \(runsAgo(last.stoppedAt ?? last.startedAt, now: model.now()))",
+                        subtitle: [last.runner, last.environment].compactMap { $0 }.joined(separator: " · "),
+                        action: { model.go(.builds, in: project.id) }
+                    ) { Self.runBadge(last.state) }
                 }
-                .disabled(model.readOnly)
+            } else {
+                Text("No builds yet. Build and Run makes the first one.").foregroundStyle(GlassInk.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-        ) { repos }
+        }
     }
+
+    static func runBadge(_ state: String) -> StateBadge {
+        switch state {
+        case "running", "starting": StateBadge("Building", tone: .warn, symbol: "gearshape")
+        case "failed": StateBadge("Failed", tone: .fail, symbol: "exclamationmark.triangle")
+        default: StateBadge("Passed", tone: .run, symbol: "checkmark.circle")
+        }
+    }
+
+    // MARK: Repos
 
     /// Three rows at most, the ones that need a look first; the rest are one click away.
     static let repoRows = 3
 
-    @ViewBuilder private var repos: some View {
-        if project.repos.isEmpty {
-            Text(project.kind == .other ? "No code attached. Add a repo if the docs live in one." : "No repos yet.")
-                .foregroundStyle(GlassInk.secondary)
-        } else {
-            let ordered = project.repos.filter { $0.copy.isFailed } + project.repos.filter { !$0.copy.isFailed }
-            VStack(alignment: .leading, spacing: Space.s1) {
-                // Up to three rows fit; more than three show two and a way to the rest, so the island never grows.
-                ForEach(ordered.prefix(ordered.count > Self.repoRows ? Self.repoRows - 1 : Self.repoRows)) { r in
-                    CoreRow(
-                        r.name, subtitle: repoLine(r), symbol: "arrow.triangle.branch",
-                        action: { model.section = .repos }
-                    ) {
-                        if r.fetchError != nil {
-                            StateBadge("Copy failed", tone: .fail, symbol: "exclamationmark.triangle")
-                        } else if r.primary, project.repos.count > 1 {
-                            StateBadge("Primary", tone: .queue, symbol: "star")
+    var reposCard: some View {
+        let ordered = project.repos.filter { $0.copy.isFailed } + project.repos.filter { !$0.copy.isFailed }
+        return ModuleCard(
+            model: model, module: .repos, sub: project.repos.isEmpty ? nil : "\(project.repos.count)",
+            add: model.readOnly || project.archived
+                ? nil : ("Add Repos…", { NewProjectDialogs.openAddRepos(model, project) })
+        ) {
+            if project.repos.isEmpty {
+                Text(project.kind == .other ? "No code attached. Add a repo if the docs live in one." : "No repos yet.")
+                    .foregroundStyle(GlassInk.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(ordered.prefix(ordered.count > Self.repoRows ? Self.repoRows - 1 : Self.repoRows)) { r in
+                        OverviewRow(title: r.name, subtitle: repoLine(r), action: { model.go(.repos, in: project.id) }) {
+                            if r.fetchError != nil {
+                                StateBadge("Copy failed", tone: .fail, symbol: "exclamationmark.triangle")
+                            } else if r.primary, project.repos.count > 1 {
+                                KindChipText("Primary")
+                            }
                         }
+                        .help(r.remoteURL)
                     }
-                    .help(r.remoteURL)
-                }
-                if ordered.count > Self.repoRows {
-                    Button("Show all \(ordered.count)") { model.section = .repos }
-                        .buttonStyle(CoreButtonStyle(.plain, size: .small))
+                    if ordered.count > Self.repoRows {
+                        moreButton("Show All \(ordered.count)") { model.go(.repos, in: project.id) }
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private func repoLine(_ r: RepoItem) -> String {
+    func repoLine(_ r: RepoItem) -> String {
         switch r.copy {
         case .failed(_, let e): return "\(r.branch) · \(e)"
         case .fetching(let since): return "\(r.branch) · \(RepoCopy.elapsed(since: since, now: model.now()))"
@@ -242,31 +321,50 @@ extension Overview {
         }
     }
 
-    // MARK: Logs
+    // MARK: Activity
 
-    var logsIsland: some View {
-        let real = logs.map { $0.lineCount > 0 } ?? false
-        let demo = live?.logs ?? []
-        return Island(
-            title: "Logs", sub: real || !demo.isEmpty ? LogWords.caption(project) : nil,
-            accessory: {
-                if real || !demo.isEmpty {
-                    CoreIconButton(symbol: "arrow.up.right.square", label: "Show Log in Runs") { model.section = .run }
+    var activityCard: some View {
+        // The same source as the Activity page (runs, repo copies, edits, links, imports), newest four.
+        let lines = ActivityFeed.events(repos: project.repos, runs: runs, names: names, changes: insights.changes)
+            .sorted { $0.at > $1.at }.prefix(4).map { e in
+                ActivityLine(
+                    title: e.title,
+                    symbol: e.tone == .fail ? "exclamationmark.triangle" : e.kind == .runs && e.tone == .run ? "bolt" : "checkmark",
+                    at: e.at)
+            }
+        return ModuleCard(model: model, module: .activity) {
+            if lines.isEmpty {
+                Text("Nothing yet.").foregroundStyle(GlassInk.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(lines) { l in
+                        CoreRow(l.title, subtitle: runsAgo(l.at, now: model.now()), symbol: l.symbol)
+                    }
                 }
             }
+        }
+    }
+
+    // MARK: Logs
+
+    var logsCard: some View {
+        let real = logs.map { $0.lineCount > 0 } ?? false
+        let demo = live?.logs ?? []
+        return ModuleCard(
+            model: model, module: .logs, sub: real || !demo.isEmpty ? LogWords.caption(project) : nil
         ) {
             if let logs, real {
-                RunLogView(logs: logs, compact: true)
+                RunLogView(logs: logs, compact: true).frame(height: Space.s8 * 4)
             } else if !demo.isEmpty {
-                VStack(alignment: .leading, spacing: Space.s1) {
-                    ForEach(Array(demo.enumerated()), id: \.offset) { _, l in
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(Array(demo.suffix(6).enumerated()), id: \.offset) { _, l in
                         HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
                             Text(l.service).foregroundStyle(GlassInk.secondary).frame(
-                                width: Space.s8 * 2, alignment: .leading)
+                                width: Space.s8 + Space.s6, alignment: .leading)
                             Text(LogText.plain(l.text)).lineLimit(1)
-                                .foregroundStyle(LogWords.isError(l.text) ? GlassInk.redInk : GlassInk.primary)
+                                .foregroundStyle(LogWords.isError(l.text) ? GlassInk.redInk : GlassInk.secondary)
                         }
-                        .font(.system(size: MacTextSize.body, design: .monospaced))
+                        .font(.system(size: MacTextSize.body - 1, design: .monospaced))
                     }
                 }
             } else {
@@ -281,12 +379,19 @@ extension Overview {
     }
 }
 
+/// A word on CoreUI's chip ("Primary").
+struct KindChipText: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { CoreChip(text, minWidth: 0).fixedSize() }
+}
+
 /// The badge of one AI session state, shared by the Overview and the Sessions page.
 enum SessionBadge {
     static func badge(_ s: ProjectLive.Session.State) -> StateBadge {
         switch s {
         case .needsYou: StateBadge("Needs you", tone: .warn, symbol: "hand.raised")
-        case .running: StateBadge("Running", tone: .run, symbol: "play.circle")
+        case .running: StateBadge("Working", tone: .run, symbol: "play.circle")
         case .done: StateBadge("Done", tone: .queue, symbol: "checkmark.circle")
         }
     }

@@ -141,6 +141,10 @@ extension ProjectsModel {
         guard let service else { return }
         let answer: ProjectRunState?
         do { answer = try await service.run(project: id) } catch {
+            // Only a Core that cannot be reached is "not answering"; a cancelled read or a refusal says nothing of the Core.
+            guard !(error is CancellationError), !Task.isCancelled, let net = LiveProjectsService.network(error),
+                net.code != .cancelled
+            else { return }
             // A Core that cannot be asked is not "running": what is shown is marked as how it last looked.
             markSilent(true)
             return
@@ -153,7 +157,7 @@ extension ProjectsModel {
 
     /// Keeps the open project's run fresh while it starts (every 2 s) or runs (every minute; while its Overview or Run page is
     /// up that also tells the Core a viewer is there, which pushes the idle stop back). Returns once it is neither.
-    func watch(_ id: Int64) async {
+    func watch(_ id: Int64, viewing: @MainActor () -> Bool = { true }) async {
         while !Task.isCancelled, let service {
             await refreshRun(id)
             await refreshLive(id)
@@ -161,7 +165,7 @@ extension ProjectsModel {
             case .some(.starting):
                 try? await Task.sleep(for: .seconds(2))
             case .some(.running):
-                if section == .overview || section == .run, let r = try? await service.touch(project: id) {
+                if viewing(), let r = try? await service.touch(project: id) {
                     runStates[id] = r
                     if let i = projects.firstIndex(where: { $0.id == id }) { projects[i] = applying(projects[i]) }
                 }
@@ -181,7 +185,7 @@ extension ProjectsModel {
     @discardableResult
     func saveGeneral(_ project: ProjectItem, name: String, description: String, slug: String? = nil) async -> Bool {
         let name = name.trimmingCharacters(in: .whitespaces)
-        guard let service, !busy, mayWrite() else { return false }
+        guard let service, mayWrite(), writeFree() else { return false }
         let newSlug = slug.flatMap { $0 == project.slug ? nil : $0 }
         if let problem = ProjectRules.nameProblem(name) ?? newSlug.flatMap(ProjectRules.slugProblem) {
             writeError = problem
@@ -232,18 +236,23 @@ extension ProjectsModel {
     }
 
     func archive(_ project: ProjectItem) async {
-        guard let service, !busy, mayWrite() else { return }
+        guard let service, mayWrite(), writeFree() else { return }
         busy = true
         defer { busy = false }
+        // The Core does not stop a run on archive (it refuses a running project): stop it first, behind the same Touch ID.
+        let running = isRunningOrStarting(project)
         do {
             try await host.elevated(
                 "Archive \(project.name). Its run stops and it leaves the Projects list.", done: "archived",
                 keepsEdit: false
-            ) { try await service.archive(project: project.id) }
+            ) {
+                if running { _ = try? await service.control(project: project.id, .stop) }
+                try await service.archive(project: project.id)
+            }
         } catch is AdminDeclined {
             return
         } catch {
-            host.shell.showToast(runWords(error), kind: .warn)
+            host.shell.showToast(words(error), kind: .warn)
             return
         }
         closeProject()
@@ -269,7 +278,7 @@ extension ProjectsModel {
         } catch is AdminDeclined {
             return
         } catch {
-            host.shell.showToast(runWords(error), kind: .warn)
+            host.shell.showToast(words(error), kind: .warn)
             return
         }
         await reload()

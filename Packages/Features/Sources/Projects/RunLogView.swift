@@ -39,7 +39,7 @@ struct RunLogView: View {
     private var list: some View {
         let rows = compact ? Array(logs.shown.suffix(6)) : logs.shown
         return ScrollViewReader { proxy in
-            ScrollView {
+            GlassScroll {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if rows.isEmpty { Text(empty).foregroundStyle(GlassInk.secondary) }
                     ForEach(rows) { row($0) }
@@ -70,6 +70,7 @@ struct RunLogView: View {
                 Text(l.service).foregroundStyle(GlassInk.secondary).lineLimit(1)
                     .frame(width: Space.s8 * 2, alignment: .leading)
                 Text(l.text).textSelection(.enabled).lineLimit(compact ? 1 : nil)
+                    .foregroundStyle(LogLevel.of(l.text) == .error ? GlassInk.redInk : GlassInk.primary)
             }
             .font(.system(size: MacTextSize.meta, design: .monospaced))
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -92,22 +93,20 @@ struct RunLogToolbar: View {
     var body: some View {
         HStack(spacing: Space.s2) {
             if !services.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    CoreSegmented(
-                        "Log service", segments: [CoreSegment("", "All")] + services.map { CoreSegment($0, $0) },
-                        selection: Binding(
-                            get: { logs.service ?? "" }, set: { logs.setService($0.isEmpty ? nil : $0) })
-                    )
+                ScrollView(.horizontal) {
+                    HStack(spacing: Space.s2) {
+                        AppFilterTile(title: "All", count: -1, on: logs.service == nil, key: "") { logs.setService(nil) }
+                        ForEach(services, id: \.self) { n in
+                            AppFilterTile(title: n, count: -1, on: logs.service == n, key: "") { logs.setService(n) }
+                        }
+                    }
+                    .fixedSize()
                 }
-                .frame(maxWidth: Space.s8 * 14)
+                .scrollIndicators(.never).frame(maxWidth: Space.s8 * 14)
             }
             Spacer(minLength: 0)
             if let m = logs.matchLine { Text(m).foregroundStyle(GlassInk.secondary).monospacedDigit() }
-            CoreTextField(
-                "", placeholder: "Search the log", text: Binding(get: { logs.search }, set: { logs.search = $0 })
-            )
-            .frame(width: Space.s8 * 6)
-            .accessibilityLabel("Search the log")
+            FilterField(text: Binding(get: { logs.search }, set: { logs.search = $0 }), label: "Search the log", placeholder: "Search the log")
             CoreIconButton(
                 symbol: "clock", label: logs.showTimes ? "Hide the time of each line" : "Show the time of each line",
                 selected: logs.showTimes

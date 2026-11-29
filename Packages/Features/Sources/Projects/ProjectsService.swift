@@ -39,6 +39,13 @@ protocol ProjectsService: Sendable {
     func create(slug: String, name: String, description: String, runner: String?) async throws -> ProjectItem
     /// A project made from GitHub repos (`owner/name`) in one step: the Core reads each repo's real default branch.
     func createFromGithub(slug: String, name: String, repos: [String]) async throws -> ProjectItem
+    /// API 112: the Brain room to link, every kind and the colour, in the create itself (no room race, no second write).
+    func create(
+        slug: String, name: String, description: String, runner: String?, room: String?, kinds: [String]?,
+        color: String?
+    ) async throws -> ProjectItem
+    func createFromGithub(slug: String, name: String, repos: [String], room: String?, kinds: [String]?) async throws
+        -> ProjectItem
     /// The Brain's places; nil when this Core has no Brain.
     func places() async throws -> [BrainPlace]?
     /// Links the project to an existing place, so the Brain makes no new one for it.
@@ -74,6 +81,10 @@ struct ProjectPatch: Equatable, Sendable {
     var colour: String?
     /// One of `web`, `app`, `infra`, `other` (API 111).
     var kind: String?
+    /// Every kind of the project, first one first (API 112).
+    var kinds: [String]?
+    /// The environment a Run starts in when none is picked; the Core keeps it as `default_environment`.
+    var defaultEnvironment: String?
 
     var isEmpty: Bool { self == ProjectPatch() }
 }
@@ -109,6 +120,17 @@ extension ProjectsService {
     func setRunner(project: Int64, _ runner: String) async throws {}
     func create(slug: String, name: String, description: String, runner: String?) async throws -> ProjectItem {
         try await create(slug: slug, name: name)
+    }
+    func create(
+        slug: String, name: String, description: String, runner: String?, room: String?, kinds: [String]?,
+        color: String?
+    ) async throws -> ProjectItem {
+        try await create(slug: slug, name: name, description: description, runner: runner)
+    }
+    func createFromGithub(slug: String, name: String, repos: [String], room: String?, kinds: [String]?) async throws
+        -> ProjectItem
+    {
+        try await createFromGithub(slug: slug, name: name, repos: repos)
     }
     /// Stand-ins and tests: a project, then its repos (the live service makes them in one call).
     func createFromGithub(slug: String, name: String, repos: [String]) async throws -> ProjectItem {
@@ -165,10 +187,32 @@ struct LiveProjectsService: ProjectsService {
     }
 
     func createFromGithub(slug: String, name: String, repos: [String]) async throws -> ProjectItem {
+        try await createFromGithub(slug: slug, name: name, repos: repos, room: nil, kinds: nil)
+    }
+
+    func createFromGithub(slug: String, name: String, repos: [String], room: String?, kinds: [String]?) async throws
+        -> ProjectItem
+    {
         try await run {
             Self.item(
-                try await client.createProjectFromGithub(body: .json(.init(name: name, repos: repos, slug: slug))).ok
-                    .body.json)
+                try await client.createProjectFromGithub(
+                    body: .json(.init(kinds: kinds, name: name, repos: repos, room: room, slug: slug))
+                ).ok.body.json)
+        }
+    }
+
+    func create(
+        slug: String, name: String, description: String, runner: String?, room: String?, kinds: [String]?,
+        color: String?
+    ) async throws -> ProjectItem {
+        try await run {
+            Self.item(
+                try await client.createProject(
+                    body: .json(
+                        .init(
+                            color: color, description: description.isEmpty ? nil : description, kinds: kinds,
+                            name: name, room: room, runner: runner == "auto" ? nil : runner, slug: slug))
+                ).ok.body.json)
         }
     }
 
@@ -187,7 +231,7 @@ struct LiveProjectsService: ProjectsService {
 
     func update(project: Int64, patch p: ProjectPatch) async throws {
         // `color` is not in the synced client: a patch that sets it goes as raw JSON.
-        if p.colour != nil || p.kind != nil {
+        if p.colour != nil || p.kind != nil || p.kinds != nil || p.defaultEnvironment != nil {
             _ = try await signed("PATCH", "/api/v1/projects/\(project)", body: Self.patchBody(p))
             return
         }
@@ -239,6 +283,8 @@ struct LiveProjectsService: ProjectsService {
         if let v = p.idleNever { o["idle_never"] = v }
         if let v = p.colour { o["color"] = v }
         if let v = p.kind { o["kind"] = v }
+        if let v = p.kinds { o["kinds"] = v }
+        if let v = p.defaultEnvironment { o["default_environment"] = v }
         return try JSONSerialization.data(withJSONObject: o)
     }
 
@@ -453,7 +499,7 @@ struct LiveProjectsService: ProjectsService {
     }
 
     static func item(_ p: Components.Schemas.ProjectInfo) -> ProjectItem {
-        ProjectItem(
+        var it = ProjectItem(
             id: p.id, slug: p.slug, name: p.name, description: p.description, expose: p.expose,
             repos: p.repos.map {
                 RepoItem(
@@ -464,6 +510,10 @@ struct LiveProjectsService: ProjectsService {
             }, updatedAt: p.updatedAt, cpuLimit: p.cpuLimit, memLimitMb: p.memLimitMb,
             idleMinutes: Int(p.idleMinutes), idleNever: p.idleNever ?? false, runner: p.runner ?? "auto",
             source: p.source, createdAt: p.createdAt, roomID: p.room?.roomId, archived: p.state == "archived")
+        // The Core's kinds (API 111 one, 112 several), read straight from the answer.
+        if let k = p.kind, !k.isEmpty { it.kindName = k }
+        it.kinds = (p.kinds ?? []).compactMap(ProjectKind.init(rawValue:))
+        return it
     }
 
     /// The decoder for the Core's JSON: dates read as the client reads them.
@@ -482,11 +532,17 @@ struct LiveProjectsService: ProjectsService {
         let json = try? JSONSerialization.jsonObject(with: data)
         var colours: [Int64: String] = [:]
         var kinds: [Int64: String] = [:]
+        var kindLists: [Int64: [ProjectKind]] = [:]
+        var slugLocks: [Int64: String] = [:]
         for o in (json as? [[String: Any]]) ?? (json as? [String: Any]).map({ [$0] }) ?? [] {
             if let id = (o["id"] as? NSNumber)?.int64Value, let c = o["color"] as? String, !c.isEmpty {
                 colours[id] = c
             }
             if let id = (o["id"] as? NSNumber)?.int64Value, let k = o["kind"] as? String, !k.isEmpty { kinds[id] = k }
+            if let id = (o["id"] as? NSNumber)?.int64Value, let l = o["slug_locked"] as? String { slugLocks[id] = l }
+            if let id = (o["id"] as? NSNumber)?.int64Value, let ks = o["kinds"] as? [String] {
+                kindLists[id] = ks.compactMap(ProjectKind.init(rawValue:))
+            }
         }
         let infos: [Components.Schemas.ProjectInfo] =
             json is [Any]
@@ -496,6 +552,8 @@ struct LiveProjectsService: ProjectsService {
             var p = item($0)
             p.colourName = colours[$0.id]
             p.kindName = kinds[$0.id]
+            p.kinds = kindLists[$0.id] ?? []
+            p.slugLocked = slugLocks[$0.id]
             return p
         }
     }

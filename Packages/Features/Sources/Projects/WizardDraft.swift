@@ -47,7 +47,12 @@ struct WizardDraft {
     var place: BrainPlace?
     var existingPlace = false
     var publicLink = false
-    var kind = ProjectKind.web
+    /// Every kind picked (API 112); the first is the main one. An older Core keeps just that one.
+    var kinds: [ProjectKind] = [.web]
+    var kind: ProjectKind {
+        get { kinds.first ?? .web }
+        set { kinds = [newValue] }
+    }
     /// The person chose the kind: the repos stop correcting it.
     var kindPicked = false
     var corrected: KindCorrection?
@@ -81,12 +86,14 @@ struct WizardDraft {
     var hasContent: Bool { !name.isEmpty || !picked.isEmpty }
 
     /// The steps on the way: a project that is not software skips the code unless the person asked for it.
-    var steps: [WizardStep] { WizardStep.allCases.filter { $0 != .code || kind != .other || wantsCode } }
+    var steps: [WizardStep] {
+        WizardStep.allCases.filter { $0 != .code || kind != .other || wantsCode || !picked.isEmpty }
+    }
     func next(_ s: WizardStep) -> WizardStep { steps.first { $0.rawValue > s.rawValue } ?? .review }
     func previous(_ s: WizardStep) -> WizardStep { steps.last { $0.rawValue < s.rawValue } ?? .what }
 
-    mutating func pickKind(_ k: ProjectKind) {
-        kind = k
+    mutating func pickKind(_ k: ProjectKind, several: Bool = false) {
+        if several { kinds = ProjectsModel.toggled(kinds, k) } else { kind = k }
         kindPicked = true
         corrected = nil
     }
@@ -125,7 +132,7 @@ extension WizardDraft {
     func reviewItems(repoNames names: [String], brainOn: Bool) -> [WizardReviewItem] {
         let more = names.count > 3 ? " and \(names.count - 3) more" : ""
         var rows: [WizardReviewItem] = [
-            .init(id: .kind, symbol: kind.symbol, label: "Kind", value: kind.title),
+            .init(id: .kind, symbol: kind.symbol, label: "Kind", value: kinds.map(\.short).joined(separator: " · ")),
             .init(
                 id: .code, symbol: "tray.full", label: "Code",
                 value: names.isEmpty ? "No code" : ProjectItem.count(names.count, "repo"),
@@ -134,7 +141,7 @@ extension WizardDraft {
                 id: .brain, symbol: existingPlace ? "square.stack" : "plus.square", label: "Brain",
                 value: !brainOn
                     ? "No Brain on this Core"
-                    : existingPlace ? (place?.name ?? "Existing place") : "New place “\(name)”",
+                    : existingPlace ? (place?.name ?? "Existing room") : "New room “\(name)”",
                 changeable: brainOn),
         ]
         if kind.runs {

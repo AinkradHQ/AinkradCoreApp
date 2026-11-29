@@ -42,13 +42,13 @@ struct EnvironmentTab: View {
             } label: {
                 Label("Environment", systemImage: "plus")
             }
-            .buttonStyle(CoreButtonStyle(.plain, size: .small)).disabled(runs.model.readOnly || runs.busy)
+            .buttonStyle(CoreButtonStyle(.plain)).disabled(runs.model.readOnly || runs.busy)
             Button {
                 removing = true
             } label: {
                 Label("Remove", systemImage: "minus")
             }
-            .buttonStyle(CoreButtonStyle(.plain, size: .small))
+            .buttonStyle(CoreButtonStyle(.plain))
             .disabled(runs.model.readOnly || runs.busy || runs.envs.count < 2)
             .help(
                 runs.envs.count < 2
@@ -57,12 +57,14 @@ struct EnvironmentTab: View {
                         ? "\(runs.env) is the project's default; pick another default in Project Settings first"
                         : "Remove the \(runs.env) environment")
             Spacer(minLength: 0)
-            if runs.configs.count > 1 {
+            if runs.configs.count > 1 || (runs.model.core112 && !runs.configs.isEmpty) {
                 CoreSelect(
                     nil,
                     selection: Binding(
-                        get: { runs.envConfigItem?.id ?? 0 }, set: { id in Task { await runs.pickConfig(id) } }),
-                    options: runs.configs.map { CoreSelectOption($0.id, $0.name) }
+                        get: { runs.envIsDefault ? RunConfigsModel.defaultID : runs.envConfigItem?.id ?? 0 },
+                        set: { id in Task { await runs.pickConfig(id) } }),
+                    options: (runs.model.core112 ? [CoreSelectOption(RunConfigsModel.defaultID, RunConfigsModel.defaultName)] : [])
+                        + runs.configs.map { CoreSelectOption($0.id, $0.name) }
                 )
                 .frame(width: Space.s8 * 5)
             }
@@ -71,27 +73,32 @@ struct EnvironmentTab: View {
             } label: {
                 Label("Import .env", systemImage: "square.and.arrow.down")
             }
-            .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+            .buttonStyle(CoreButtonStyle(.secondary))
             .disabled(runs.model.readOnly || runs.envConfigItem == nil)
+            .help(runs.envIsDefault ? "Import is for configurations. Add the Default's variables one by one." : "")
             Button {
                 Task { await runs.toggleCompare() }
             } label: {
                 Label("Compare", systemImage: "arrow.left.arrow.right")
             }
-            .buttonStyle(CoreButtonStyle(runs.comparing ? .prominent : .secondary, size: .small))
-            .disabled(runs.envs.count < 2)
+            .buttonStyle(CoreButtonStyle(runs.comparing ? .prominent : .secondary))
+            .disabled(runs.envs.count < 2 || runs.envIsDefault)
+            .help(runs.envIsDefault ? "Compare is for configurations." : "")
         }
     }
 
     private var variables: some View {
-        Island(
-            title: "\(runs.env) variables for \(runs.envConfigItem?.name ?? "")",
+        RunSection(
+            title: "\(runs.env) variables for \(runs.envOwnerName)", symbol: "doc.text",
             accessory: { Text(runs.varsLine).foregroundStyle(GlassInk.secondary) }
         ) {
-            if runs.envConfigItem == nil {
-                Text("Add a configuration first.").foregroundStyle(GlassInk.secondary)
+            if !runs.envReady {
+                Text(runs.envIsDefault ? "Update the Core to give the Default its own variables." : "Add a configuration first.")
+                    .foregroundStyle(GlassInk.secondary)
+            } else if let why = runs.varsError {
+                LoadFailed(what: "the variables", why: why) { Task { await runs.loadVars() } }
             } else {
-                ScrollView {
+                GlassScroll {
                     VStack(spacing: Space.s1) {
                         if runs.vars.isEmpty {
                             Text("No variables in this environment yet.").foregroundStyle(GlassInk.secondary)
@@ -110,7 +117,7 @@ struct EnvironmentTab: View {
             CoreTextField("Name", placeholder: "NAME", text: $newKey, mono: true)
                 .frame(width: Space.s8 * 5)
             CoreSecureField("Value", placeholder: "Value", text: $newValue, onSubmit: add)
-            Button("Add variable", action: add)
+            Button("Add Variable", action: add)
                 .buttonStyle(CoreButtonStyle(.secondary)).disabled(runs.model.readOnly || runs.busy)
         }
         .padding(.top, Space.s2)
@@ -127,8 +134,8 @@ struct EnvironmentTab: View {
     }
 
     private var compare: some View {
-        Island(
-            title: "\(runs.env) compared with",
+        RunSection(
+            title: "\(runs.env) compared with", symbol: "arrow.left.arrow.right",
             accessory: {
                 CoreSelect(
                     nil,
@@ -139,7 +146,7 @@ struct EnvironmentTab: View {
                 Text("\(runs.differences) differences").foregroundStyle(GlassInk.secondary)
             }
         ) {
-            ScrollView {
+            GlassScroll {
                 VStack(spacing: Space.s1) {
                     if runs.diff.isEmpty { Text("Nothing to compare.").foregroundStyle(GlassInk.secondary) }
                     ForEach(runs.diff) { d in
@@ -181,20 +188,10 @@ private struct VarRow: View {
     }
 
     var body: some View {
-        HStack(spacing: Space.s3) {
-            Image(systemName: v.secret == nil ? "doc.text" : "key").foregroundStyle(GlassInk.secondary)
-                .frame(width: MacSize.controlMd).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(v.key).font(.system(size: MacTextSize.body, design: .monospaced)).lineLimit(1)
-                Text(line).font(.system(size: MacTextSize.meta, design: .monospaced)).foregroundStyle(
-                    GlassInk.secondary
-                )
-                .lineLimit(1).textSelection(.enabled)
-            }
-            Spacer(minLength: 0)
+        CoreRow(v.key, subtitle: line, symbol: v.secret == nil ? "doc.text" : "key") {
             Text(v.secret.map { "From Secrets: \($0)" } ?? "Plain value").foregroundStyle(GlassInk.secondary)
                 .coreFont(size: MacTextSize.meta)
-            if v.secret == nil {
+            if v.secret == nil, !runs.envIsDefault {
                 CoreIconButton(
                     symbol: shown == nil ? "eye" : "eye.slash",
                     label: shown == nil ? "Show the value" : "Hide the value"
@@ -207,18 +204,17 @@ private struct VarRow: View {
             }
             .accessibilityLabel("More for \(v.key)")
         }
-        .padding(.horizontal, Space.s3).padding(.vertical, Space.s2)
-        .frame(maxWidth: .infinity, minHeight: MacSize.controlLg)
-        .coreCard(GlassInk.well, radius: Radius.row)
     }
 
     private var items: [CoreDropdownItem] {
         var out: [CoreDropdownItem] = []
         if v.secret == nil {
-            out.append(
-                CoreDropdownItem(shown == nil ? "Show the value" : "Hide the value", symbol: "eye") {
-                    Task { await runs.toggleReveal(v) }
-                })
+            if !runs.envIsDefault {
+                out.append(
+                    CoreDropdownItem(shown == nil ? "Show the value" : "Hide the value", symbol: "eye") {
+                        Task { await runs.toggleReveal(v) }
+                    })
+            }
             out.append(
                 CoreDropdownItem(
                     "Link to a Secret", symbol: "key", enabled: !runs.secretNames.isEmpty && !runs.model.readOnly,
@@ -231,12 +227,12 @@ private struct VarRow: View {
             }
         } else {
             out.append(
-                CoreDropdownItem("Unlink from Secrets", symbol: "link", enabled: !runs.model.readOnly) {
+                CoreDropdownItem("Unlink From Secrets", symbol: "link", enabled: !runs.model.readOnly) {
                     Task { await runs.unlink(v) }
                 })
         }
         out.append(
-            CoreDropdownItem("Delete variable", symbol: "trash", destructive: true, enabled: !runs.model.readOnly) {
+            CoreDropdownItem("Delete Variable", symbol: "trash", destructive: true, enabled: !runs.model.readOnly) {
                 Task { await runs.deleteVar(v) }
             })
         return out
@@ -266,11 +262,10 @@ struct ImportEnvSheet: View {
     }
 
     var body: some View {
-        CoreDialogPanel("", width: Space.s8 * 14) {
+        CoreDialogPanel("Import a .env file", width: Space.s8 * 14) {
             VStack(alignment: .leading, spacing: Space.s4) {
-                DialogHead(
-                    title: "Import a .env file",
-                    line: "Paste the file. Values stay hidden once imported, and go into \(runs.env).")
+                Text("Paste the file. Values stay hidden once imported, and go into \(runs.env).")
+                    .foregroundStyle(GlassInk.secondary)
                 CoreTextArea(
                     nil, placeholder: "API_URL=http://localhost:8080", text: $text, autofocus: true, design: .monospaced
                 )

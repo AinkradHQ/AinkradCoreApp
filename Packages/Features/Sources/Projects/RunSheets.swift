@@ -134,9 +134,11 @@ struct SecretSheet: View {
     var body: some View {
         CoreDialogPanel("", width: Space.s8 * 14) {
             VStack(alignment: .leading, spacing: Space.s4) {
-                DialogHead(
-                    title: replacing ? "Replace Secret" : "Set Secret",
-                    line: "Sealed in the Core and given to the run at start. Never shown again.")
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    ModalHeader(replacing ? "Replace secret" : "Set secret", symbol: "key.horizontal")
+                    Text("Sealed in the Core and given to the run at start. Never shown again.").foregroundStyle(GlassInk.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if nameFixed {
                     VStack(alignment: .leading, spacing: Space.s1) {
                         CoreFieldLabel("Name")
@@ -150,6 +152,10 @@ struct SecretSheet: View {
                 CoreSelect("Kind", selection: $kind, options: Self.kinds)
                 valueField
                 CoreTextField("Note (optional)", placeholder: "What it is for", text: $note)
+                if !ready, nameProblem == nil, fileProblem == nil {
+                    Text(kind == "file" ? "Choose a file first." : value.isEmpty ? "Enter a value first." : "Give it a name first.")
+                        .foregroundStyle(GlassInk.secondary)
+                }
                 CoreDialogFooter(
                     cancel: CoreAction("Cancel", key: .cancel, run: close),
                     primary: CoreAction(replacing ? "Replace" : "Set", key: .primary, run: save), busy: run.busy,
@@ -255,11 +261,11 @@ struct SetupSheet: View {
     var body: some View {
         CoreDialogPanel("", width: Space.s8 * 20) {
             VStack(alignment: .leading, spacing: Space.s4) {
-                DialogHead(
-                    title: "Edit Setup",
-                    line:
-                        "The services this project runs, as JSON. Saving makes a new version; the run uses it at its next start. Secrets are written ${secret:NAME}."
-                )
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    ModalHeader("Edit Setup", symbol: "doc.badge.gearshape")
+                    Text("The services this project runs, as JSON. Saving makes a new version; the run uses it at its next start. Secrets are written ${secret:NAME}.").foregroundStyle(GlassInk.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 CoreTextArea(
                     nil, placeholder: "{ \"services\": { … } }", text: $text, error: run.writeError,
                     minHeight: Space.s8 * 8, maxHeight: Space.s8 * 14, autofocus: true, design: .monospaced)
@@ -270,7 +276,7 @@ struct SetupSheet: View {
                         .disabled(run.versions.count < 2)
                         .help(
                             run.versions.count < 2 ? "There is one version so far" : "Every saved version of the setup")
-                    Button("Draft from Repo") {
+                    Button("Draft From Repo") {
                         let i = image
                         Task { if await run.draftFromRepo(image: i, projectName: project.name) { close() } }
                     }
@@ -330,11 +336,13 @@ struct ChangesSheet: View {
     var body: some View {
         CoreDialogPanel("", width: Space.s8 * 20) {
             VStack(alignment: .leading, spacing: Space.s4) {
-                DialogHead(
-                    title: "Changes in Version \(spec.version)",
-                    line: previous.map { "Compared with version \($0.version)." }
-                        ?? "This is the first version, so everything in it is new.")
-                ScrollView {
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    ModalHeader("Changes in Version \(spec.version)", symbol: "plusminus")
+                    Text(previous.map { "Compared with version \($0.version)." }
+                        ?? "This is the first version, so everything in it is new.").foregroundStyle(GlassInk.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                GlassScroll {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(lines.enumerated()), id: \.offset) { _, l in
                             // The sign carries the meaning; the colour only backs it. Unchanged lines give the context.
@@ -348,7 +356,7 @@ struct ChangesSheet: View {
                     .padding(Space.s3)
                 }
                 .frame(height: Space.s8 * 10)
-                .coreCard(GlassInk.well, radius: Radius.cardMac)
+                .coreWell(radius: Radius.cardMac)
                 CoreDialogFooter(cancel: CoreAction("Close", key: .cancel, run: close), primary: nil)
             }
         }
@@ -366,10 +374,12 @@ struct SetupHistorySheet: View {
     var body: some View {
         CoreDialogPanel("", width: Space.s8 * 18) {
             VStack(alignment: .leading, spacing: Space.s4) {
-                DialogHead(
-                    title: "Setup History",
-                    line: "Each save is a new version. Going back saves the older one again, so nothing is lost.")
-                ScrollView {
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    ModalHeader("Setup History", symbol: "clock.arrow.circlepath")
+                    Text("Each save is a new version. Going back saves the older one again, so nothing is lost.").foregroundStyle(GlassInk.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                GlassScroll {
                     VStack(spacing: Space.s1) {
                         ForEach(run.versions) { v in
                             CoreRow(
@@ -399,7 +409,8 @@ struct SetupHistorySheet: View {
                         }
                     }
                 }
-                .frame(height: Space.s8 * 9)
+                // Fits its rows (about 56 pt each) up to a ceiling, so one version is not a tall empty dialog.
+                .frame(height: min(Space.s8 * 9, CGFloat(max(1, run.versions.count)) * 56 + Space.s2))
                 if let e = run.writeError { CoreFieldError(e) }
                 CoreDialogFooter(cancel: CoreAction("Close", key: .cancel, run: close), primary: nil)
             }

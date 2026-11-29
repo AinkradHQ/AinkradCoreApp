@@ -141,3 +141,33 @@ struct ProjectInsightsModelTests {
         #expect(!i.supported && i.usage == nil)
     }
 }
+
+struct BrainRoomStateTests {
+    private let rooms = Data(
+        #"[{"id":"r1","name":"Ainkrad","kind":"project","state":"active","review_days":30,"sources":412,"open":false},{"id":"r2","name":"Other","kind":"project","state":"active","review_days":30,"sources":3,"open":true}]"#
+            .utf8)
+
+    @Test func roomListGivesLeaseAndSize() {
+        #expect(InsightsWire.roomState(rooms, room: "r1") == RoomState(open: false, sources: 412))
+        #expect(InsightsWire.roomState(rooms, room: "r2") == RoomState(open: true, sources: 3))
+        #expect(InsightsWire.roomState(rooms, room: "gone") == nil)
+        #expect(InsightsWire.roomState(Data("{}".utf8), room: "r1") == nil)
+    }
+
+    @Test func recordsKeepOnlyTheLinkedRoom() throws {
+        let page = Data(
+            #"{"records":[{"id":"a","room":"r1","room_name":"Ainkrad","type":"fact","body":"One"},{"id":"b","room":"r2","room_name":"Other","type":"fact","body":"Two"}],"total":2,"locked_rooms":1}"#
+                .utf8)
+        let all = try InsightsWire.records(page)
+        #expect(ProjectKnowledge.records(all, room: "r1").map(\.id) == ["a"])
+        #expect(ProjectKnowledge.records(all, room: nil).isEmpty)
+    }
+
+    @Test func lockedRoomIsNotShownAsEmpty() {
+        let c = BrainContent(room: nil, rules: [], knowledge: [], state: RoomState(open: false, sources: 412))
+        #expect(c.locked && c.sourceCount == 412 && c.count(.knowledge) == 0)
+        let open = BrainContent(room: nil, rules: [], knowledge: [], state: RoomState(open: true, sources: 5))
+        #expect(!open.locked && open.sourceCount == 5)
+        #expect(!BrainContent(room: nil, rules: nil, knowledge: nil).locked)
+    }
+}

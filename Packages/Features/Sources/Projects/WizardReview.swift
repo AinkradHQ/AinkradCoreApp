@@ -31,6 +31,8 @@ struct WizardReview<Panel: View>: View {
 
     private var creating: CreateProgress? { model.creating }
     private var made: ProjectItem? { model.project(model.wizardProjectID) }
+    /// Repos the Core did not add that need the person; one it already had is not a problem.
+    private var problems: Int { model.wizardMissed.filter { !$0.why.contains("already") }.count }
     private var started: Bool { made != nil || creating != nil }
 
     var body: some View {
@@ -39,7 +41,7 @@ struct WizardReview<Panel: View>: View {
             if started {
                 WizardSetupList(
                     creating: creating, made: made, copy: made.map { WizardProgress($0.repos) },
-                    requested: chosen.count, missed: model.wizardMissed.count
+                    requested: chosen.count, missed: problems
                 )
                 .transition(.opacity.combined(with: .offset(y: coreMove(reduce, 8))))
                 if let now = nowLine {
@@ -48,7 +50,7 @@ struct WizardReview<Panel: View>: View {
                 attention
             } else {
                 // A create that failed comes back here: say why, plainly, above the choices that can fix it.
-                if let e = model.writeError {
+                if let e = model.wizardError {
                     CoreNotice(
                         symbol: "exclamationmark.triangle", title: "\(name) was not created", text: e, tone: .warn
                     )
@@ -72,7 +74,7 @@ struct WizardReview<Panel: View>: View {
                     }
                 }
                 .padding(Space.s1)
-                .background(GlassInk.well, in: coreShape(Radius.cardMac))
+                .coreWell(radius: Radius.cardMac)
                 .transition(.opacity)
             }
         }
@@ -96,7 +98,7 @@ struct WizardReview<Panel: View>: View {
 
     private var title: String {
         if made != nil, creating == nil {
-            return WizardProgress(made?.repos ?? []).title(name: name, missed: model.wizardMissed.count)
+            return WizardProgress(made?.repos ?? []).title(name: name, missed: problems)
         }
         return started ? "Setting up \(name)" : "Ready to create \(name)"
     }
@@ -111,7 +113,7 @@ struct WizardReview<Panel: View>: View {
         switch c.stage {
         case .project: return c.total > 0 ? "Making the project and its first repos…" : "Making the project…"
         case .repos: return "Adding the rest of the repos…"
-        case .finishing: return "Linking the Brain place and saving the settings…"
+        case .finishing: return "Linking the Brain room and saving the settings…"
         }
     }
 
@@ -125,23 +127,26 @@ struct WizardReview<Panel: View>: View {
             if case .fetching = r.copy { return false }
             return true
         }
-        if !bad.isEmpty || !model.wizardMissed.isEmpty || !model.wizardIssues.isEmpty || model.writeError != nil {
+        if !bad.isEmpty || !model.wizardMissed.isEmpty || !model.wizardIssues.isEmpty || model.wizardError != nil {
             VStack(alignment: .leading, spacing: Space.s1) {
                 if let made { ForEach(bad) { r in repoRow(made, r) } }
                 ForEach(model.wizardMissed) { m in missedRow(m) }
                 ForEach(model.wizardIssues, id: \.self) {
                     Text($0).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
                 }
-                if let e = model.writeError { CoreFieldError(e) }
+                if let e = model.wizardError { CoreFieldError(e) }
             }
             .transition(.opacity)
         }
     }
 
     private func missedRow(_ m: MissedRepo) -> some View {
-        CoreRow(m.name, subtitle: m.why, symbol: "exclamationmark.triangle") {
-            if let made, !m.why.contains("already"), let pick = chosen.first(where: { $0.name == m.name }) {
-                Button("Try again") {
+        CoreRow(m.name, subtitle: m.why, symbol: m.why.contains("already") ? "checkmark.circle" : "exclamationmark.triangle") {
+            if m.why.contains("SSH") {
+                // Trying again cannot help a link the Core refuses: go back to paste an https one.
+                Button("Use https…") { go(.code) }.buttonStyle(CoreButtonStyle(.secondary, size: .small))
+            } else if let made, !m.why.contains("already"), let pick = chosen.first(where: { $0.name == m.name }) {
+                Button("Try Again") {
                     Task {
                         if await model.addRepos(to: made, [pick]) { model.wizardMissed.removeAll { $0.id == m.id } }
                     }
@@ -149,7 +154,11 @@ struct WizardReview<Panel: View>: View {
                 .buttonStyle(CoreButtonStyle(.secondary, size: .small)).disabled(model.busy)
                 .help(model.busy ? "Wait for the other change to finish." : "Add \(m.name) again")
             } else {
-                Text("Not added").foregroundStyle(palette.error)
+                if m.why.contains("already") {
+                    Text("Already added").foregroundStyle(palette.text2)
+                } else {
+                    Text("Not added").foregroundStyle(palette.error)
+                }
             }
         }
     }
@@ -160,13 +169,13 @@ struct WizardReview<Panel: View>: View {
             case .ready: EmptyView()
             case .fetching: Text("Copying…").foregroundStyle(palette.text2)
             case .unknown:
-                Button("Fetch now") { model.fetchRepo(p, r) }.buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                Button("Fetch Now") { model.fetchRepo(p, r) }.buttonStyle(CoreButtonStyle(.secondary, size: .small))
             case .failed(let why, _):
                 if why.needsConnection {
                     Button("Connect GitHub") { model.connectGithub() }
                         .buttonStyle(CoreButtonStyle(.secondary, size: .small))
                 } else {
-                    Button("Try again") { model.fetchRepo(p, r) }.buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                    Button("Try Again") { model.fetchRepo(p, r) }.buttonStyle(CoreButtonStyle(.secondary, size: .small))
                 }
             }
         }
@@ -182,35 +191,24 @@ struct WizardReview<Panel: View>: View {
     }
 }
 
-/// One summary row: glyph, label, the value (and a line under it), Change. Hover lifts the row.
+/// One summary row: glyph, the value (and the label and line under it), Change. Hover fill comes from `CoreRow`.
 private struct WizardReviewRow: View {
     let row: WizardReviewItem
     let open: Bool
     let change: () -> Void
-    @State private var hovering = false
     @Environment(\.corePalette) private var palette
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
-            Image(systemName: row.symbol).foregroundStyle(palette.text2).frame(width: Space.s5)
-            Text(row.label).foregroundStyle(palette.text2).frame(width: Space.s8 * 3, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.value).coreFont(size: MacTextSize.body, weight: .semibold).lineLimit(1)
-                if let sub = row.sub {
-                    Text(sub).coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2).lineLimit(2)
-                }
-            }
-            Spacer(minLength: Space.s2)
+        CoreRow(
+            row.value, subtitle: [row.label, row.sub].compactMap { $0 }.joined(separator: " · "), symbol: row.symbol,
+            selected: open, action: row.changeable ? change : nil
+        ) {
             if row.changeable {
-                Button(open ? "Done" : "Change", action: change)
-                    .buttonStyle(CoreButtonStyle(.plain, size: .small))
-                    .help(open ? "Keep this choice" : "Change \(row.label)")
-                    .accessibilityIdentifier("project-new-change-\(row.id.rawValue)")
+                Text(open ? "Done" : "Change").coreFont(size: MacTextSize.meta, weight: .medium)
+                    .foregroundStyle(palette.text2)
             }
         }
-        .padding(.horizontal, Space.s3).padding(.vertical, Space.s2)
-        .background(hovering && !open ? GlassInk.wellHover : .clear, in: coreShape(Radius.control))
-        .onHover { hovering = $0 }
-        .animation(Motion.out(Motion.hover), value: hovering)
+        .accessibilityIdentifier("project-new-change-\(row.id.rawValue)")
+        .help(row.changeable ? (open ? "Keep this choice" : "Change \(row.label)") : "")
     }
 }

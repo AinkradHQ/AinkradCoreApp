@@ -24,22 +24,20 @@ struct SettingUp: View {
         ]
     }
 
+    @Environment(\.coreAccent) private var paneAccent
+
     var body: some View {
-        VStack(spacing: Space.s3) {
-            Text("Setting up \(project.name)").coreFont(size: MacTextSize.large, weight: .semibold)
-                .accessibilityAddTraits(.isHeader)
-            VStack(spacing: Space.s1) {
-                ForEach(Array(steps.enumerated()), id: \.offset) { _, s in
-                    CoreRow(s.0) { badge(s.1).coreBreathing(s.1 == .active) }
-                        .coreCard(s.1 == .active ? GlassInk.wellHover : .clear, radius: Radius.row)
+        ModalCard(
+            title: "Setting up \(project.name)",
+            message: project.repos.compactMap(\.fetchError).first ?? "The Core copies the repos, reads them and drafts how to run them.",
+            symbol: "shippingbox", hue: GlassInk.accent(paneAccent), choices: [],
+            extra: AnyView(
+                VStack(spacing: Space.s1) {
+                    ForEach(Array(steps.enumerated()), id: \.offset) { _, s in
+                        CoreRow(s.0, selected: s.1 == .active) { badge(s.1).coreBreathing(s.1 == .active) }
+                    }
                 }
-            }
-            .frame(width: Space.s8 * 13)
-            if let e = project.repos.compactMap(\.fetchError).first {
-                Text(e).foregroundStyle(GlassInk.redInk).multilineTextAlignment(.center)
-                    .frame(maxWidth: Space.s8 * 13)
-            }
-        }
+                .frame(width: Space.s8 * 13)))
     }
 
     private func badge(_ s: Step) -> StateBadge {
@@ -64,23 +62,17 @@ struct NeedsSetup: View {
         _run = State(initialValue: RunPageModel(model: model, projectID: project.id))
     }
 
+    @Environment(\.coreAccent) private var paneAccent
+
     var body: some View {
-        VStack(spacing: Space.s3) {
-            Text("\(project.name) has no setup yet").coreFont(size: MacTextSize.large, weight: .semibold)
-                .accessibilityAddTraits(.isHeader)
-            Text(
-                "The Core can draft how to run it from a compose file, run.sh, Makefile or package.json in the primary repo. Nothing is run to do it."
-            )
-            .foregroundStyle(GlassInk.secondary).multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: Space.s8 * 14)
-            Button {
-                RunDialogs.openSetup(run, project: project)
-            } label: {
-                Label("Set Up…", systemImage: "wand.and.stars")
-            }
-            .buttonStyle(CoreButtonStyle(.secondary)).disabled(model.readOnly)
-            .help("Draft the setup from the repo, or write it by hand")
-        }
+        ModalCard(
+            title: "\(project.name) has no setup yet",
+            message:
+                "The Core can draft how to run it from a compose file, run.sh, Makefile or package.json in the primary repo. Nothing is run to do it.",
+            symbol: "wand.and.stars", hue: GlassInk.accent(paneAccent),
+            choices: [(ConfirmChoice("Set Up…", symbol: "wand.and.stars") { RunDialogs.openSetup(run, project: project) }, true)]
+        )
+        .disabled(model.readOnly)
         .task { await run.load() }
     }
 }
@@ -99,59 +91,27 @@ struct ReadyToStart: View {
         _run = State(initialValue: RunPageModel(model: model, projectID: project.id))
     }
 
+    @Environment(\.coreAccent) private var paneAccent
+
     var body: some View {
-        VStack(spacing: Space.s4) {
-            Text("\(project.name) is ready to start").coreFont(size: MacTextSize.large, weight: .semibold)
-                .accessibilityAddTraits(.isHeader)
-            HStack(alignment: .top, spacing: Space.s3) {
-                Image(systemName: "sparkle").foregroundStyle(GlassInk.secondary).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: Space.s1) {
-                    Text(summary).fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: Space.s1) {
-                        Button("See Changes") { RunDialogs.openChanges(run) }
-                            .buttonStyle(CoreButtonStyle(.plain, size: .small)).disabled(run.spec == nil)
-                        if !draft.manual {
-                            Button("Undo") { Task { await run.undoDraft(project.name) } }
-                                .buttonStyle(CoreButtonStyle(.plain, size: .small))
-                                .disabled(run.previous == nil || run.busy || model.readOnly)
-                                .help(
-                                    run.previous.map { "Go back to version \($0.version), the setup before this draft" }
-                                        ?? "This is the first version, so nothing came before it. Edit the setup in Runs."
-                                )
-                        }
-                    }
-                }
-            }
-            .padding(Space.s3).frame(maxWidth: Space.s8 * 14, alignment: .leading)
-            .coreCard(GlassInk.well, radius: Radius.cardMac)
-            if !draft.secrets.isEmpty {
-                Text(secretsLine).foregroundStyle(GlassInk.secondary).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: Space.s8 * 14)
-            }
-            HStack(spacing: Space.s2) {
-                if !draft.secrets.isEmpty {
-                    Button {
-                        RunDialogs.openSecret(run, project: project, name: draft.secrets.first, replacing: false)
-                    } label: {
-                        Label(
-                            draft.secrets.count > 1 ? "Set Secrets… (\(draft.secrets.count))" : "Set Secret…",
-                            systemImage: "key")
-                    }
-                    .buttonStyle(CoreButtonStyle(.secondary)).disabled(model.readOnly)
-                    .help(
-                        "Set \(draft.secrets.first ?? "") now\(draft.secrets.count > 1 ? "; the button stays until every secret is set" : "")"
-                    )
-                }
-                Button {
-                    model.control(.start, project)
-                } label: {
-                    Label("Start", systemImage: "play")
-                }
-                .buttonStyle(CoreButtonStyle(.secondary))
-                .disabled(!model.canControl(project) || project.startBlock != nil)
-                .help(project.startBlock ?? "Start \(project.name)")
-            }
+        var choices: [(choice: ConfirmChoice, primary: Bool)] = [
+            (ConfirmChoice("See Changes", symbol: "doc.text.magnifyingglass") { RunDialogs.openChanges(run) }, false)
+        ]
+        if !draft.secrets.isEmpty {
+            choices.append(
+                (
+                    ConfirmChoice(
+                        draft.secrets.count > 1 ? "Set Secrets… (\(draft.secrets.count))" : "Set Secrets…", symbol: "key"
+                    ) { RunDialogs.openSecret(run, project: project, name: draft.secrets.first, replacing: false) }, false
+                ))
         }
+        choices.append((ConfirmChoice("Start", symbol: "play") { model.control(.start, project) }, true))
+        return ModalCard(
+            title: "\(project.name) is ready to start",
+            message: String(summary.characters) + (draft.secrets.isEmpty ? "" : " " + String(secretsLine.characters)),
+            symbol: "play.circle", hue: GlassInk.accent(paneAccent), choices: choices, width: Space.s8 * 22
+        )
+        .disabled(model.readOnly)
         .task { await run.load() }
     }
 

@@ -26,6 +26,7 @@ struct ProjectsView: View {
         ZStack {
             if let project = model.open {
                 ProjectSpaceView(model: model, project: project)
+                    .id(project.id)
                     .transition(.asymmetric(insertion: spaceIn, removal: .opacity.animation(Motion.exit(0.15))))
             } else {
                 GalleryView(model: model)
@@ -43,8 +44,8 @@ struct ProjectsView: View {
         .onAppear { paneFocus = true }
         .retakeFocus(after: model.host.shell, pane: "projects") { paneFocus = true }
         .onKeyPress(.escape) {
-            if model.openID != nil {
-                model.closeProject()
+            if let id = model.openID {
+                model.leaveSpace(id) { model.closeProject() }
                 return .handled
             }
             return model.clearGalleryState() ? .handled : .ignored
@@ -105,13 +106,17 @@ struct GalleryView: View {
         VStack(alignment: .leading, spacing: 0) {
             AppHeader {
                 Text("Projects").coreFont(size: MacTextSize.large, weight: .semibold)
-                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityAddTraits(.isHeader).padding(.trailing, Space.s2)
+                if showActions {
+                    ForEach(Array(GallerySegment.allCases.enumerated()), id: \.element) { i, s in
+                        AppFilterTile(title: label(s), count: model.count(s), on: model.segment == s, key: "⌘\(i + 1)") {
+                            model.segment = s
+                        }
+                        .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+                    }
+                }
             } actions: {
                 if showActions {
-                    CoreSegmented(
-                        "Show", segments: GallerySegment.allCases.map { CoreSegment($0, label($0)) },
-                        selection: Binding(get: { model.segment }, set: { model.segment = $0 })
-                    )
                     FilterField(
                         text: Binding(get: { model.filter }, set: { model.filter = $0 }),
                         focusRequest: model.filterFocus)
@@ -141,11 +146,10 @@ struct GalleryView: View {
     }
 
     private func label(_ s: GallerySegment) -> String {
-        let n = model.count(s)
         return switch s {
-        case .all: "All \(n)"
-        case .running: "Running \(n)"
-        case .archived: "Archived \(n)"
+        case .all: "All"
+        case .running: "Running"
+        case .archived: "Archived"
         }
     }
 
@@ -160,7 +164,7 @@ struct GalleryView: View {
             symbol: "wifi.exclamationmark", title: "Showing the list from \(model.listAge() ?? "a while ago").",
             text: Self.plain(why), tone: .warn
         ) {
-            Button("Try again") { model.resync() }.buttonStyle(CoreButtonStyle(.secondary, size: .small))
+            Button("Try Again") { model.resync() }.buttonStyle(CoreButtonStyle(.secondary, size: .small))
         }
         .padding(.horizontal, Space.s4).padding(.bottom, Space.s3)
         .accessibilityIdentifier("projects-stale")
@@ -169,6 +173,7 @@ struct GalleryView: View {
     @ViewBuilder private var content: some View {
         switch model.load {
         case .loading:
+            CoreBusyBar().padding(.horizontal, Space.s4).padding(.bottom, Space.s3)
             ScrollView {
                 LazyVGrid(columns: Self.columns, spacing: Space.s6) {
                     ForEach(0..<3, id: \.self) { _ in ProjectCardSkeleton() }
@@ -181,12 +186,10 @@ struct GalleryView: View {
                 CoreStateCard(
                     symbol: "wifi.slash", title: "Not connected",
                     line: "Projects live on your Core. They show up here once this Mac is connected.",
-                    primary: CoreAction("Connect this Mac") { model.host.shell.launcher.entry("settings")?.run() }))
+                    primary: CoreAction("Connect This Mac") { model.host.shell.launcher.entry("settings")?.run() }))
         case .failed(let why):
-            centered(
-                CoreStateCard(
-                    symbol: "exclamationmark.triangle", title: "Projects did not load", line: Self.plain(why),
-                    primary: CoreAction("Try again") { model.resync() }))
+            ConnectionBanner(.error(Self.plain(why)), retry: { model.resync() }).padding(.horizontal, Space.s4)
+            Spacer(minLength: 0)
         case .ready where !hasAny:
             ProjectsEmptyHero(model: model)
         case .ready:
@@ -213,9 +216,10 @@ struct GalleryView: View {
                 .onGeometryChange(for: Int.self) { g in
                     max(1, Int((g.size.width - Space.s4 * 2 + Space.s6) / (340 + Space.s6)))
                 } action: { model.galleryColumns = $0 }
-                if model.shown.isEmpty { nothingHere }
             }
             .scrollIndicators(.never)
+            // Nothing to show: the words sit in the middle of the area, not at its top.
+            .overlay { if model.shown.isEmpty { nothingHere.frame(maxWidth: .infinity, maxHeight: .infinity) } }
             // The arrow keys' card scrolls into view.
             .onChange(of: model.cursor) { _, id in
                 guard let id else { return }
@@ -227,20 +231,16 @@ struct GalleryView: View {
     /// Nothing to show for the segment or the Filter: the words, and what can be done about it.
     @ViewBuilder private var nothingHere: some View {
         if !model.filterText.isEmpty {
-            VStack(spacing: Space.s3) {
-                Text("No project matches “\(model.filterText)”.").foregroundStyle(GlassInk.secondary)
-                HStack(spacing: Space.s2) {
-                    Button("Clear filter") { model.filter = "" }.buttonStyle(CoreButtonStyle(.secondary, size: .small))
-                    Button("Create “\(model.filterText)”") { model.newProject(name: model.filterText) }
-                        .buttonStyle(CoreButtonStyle(.prominent, size: .small))
-                        .disabled(model.newProjectBlock != nil)
-                        .help(model.newProjectBlock ?? "Start a project with this name")
-                }
-            }
-            .frame(maxWidth: .infinity).padding(.top, Space.s2)
+            CoreStateCard(
+                symbol: "magnifyingglass", title: "No project matches “\(model.filterText)”",
+                line: "Clear the filter, or start a project with this name.",
+                secondary: CoreAction("Clear Filter") { model.filter = "" },
+                primary: CoreAction("Create “\(model.filterText)”") { model.newProject(name: model.filterText) }
+            )
+            .frame(maxWidth: .infinity)
         } else if model.segment != .all {
             Text(model.segment == .running ? "Nothing is running right now." : "No archived projects.")
-                .foregroundStyle(GlassInk.secondary).frame(maxWidth: .infinity).padding(.top, Space.s6)
+                .foregroundStyle(GlassInk.secondary).frame(maxWidth: .infinity)
         }
     }
 
@@ -258,19 +258,23 @@ struct GalleryView: View {
 public struct FilterField: View {
     @Binding var text: String
     let label: String
+    let placeholder: String
     /// Counts up to ask for focus (⌘F).
     let focusRequest: Int
     @FocusState private var focused: Bool
-    public init(text: Binding<String>, label: String = "Filter projects", focusRequest: Int = 0) {
+    public init(
+        text: Binding<String>, label: String = "Filter projects", placeholder: String = "Filter", focusRequest: Int = 0
+    ) {
         _text = text
         self.label = label
+        self.placeholder = placeholder
         self.focusRequest = focusRequest
     }
     public var body: some View {
         HStack(spacing: Space.s2) {
             Image(systemName: "magnifyingglass").coreFont(size: MacTextSize.body, weight: .medium)
                 .foregroundStyle(GlassInk.secondary).accessibilityHidden(true)
-            TextField("", text: $text, prompt: Text("Filter").foregroundStyle(GlassInk.secondary))
+            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(GlassInk.secondary))
                 .textFieldStyle(.plain).focused($focused).frame(width: Space.s8 * 4)
                 .accessibilityLabel(label)
             if !text.isEmpty {

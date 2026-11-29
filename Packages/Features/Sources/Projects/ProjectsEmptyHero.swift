@@ -12,19 +12,20 @@ struct ProjectsEmptyHero: View {
     var body: some View {
         VStack(spacing: Space.s6) {
             VStack(spacing: Space.s2) {
-                Text("What are you making?").coreFont(size: 28, weight: .bold).tracking(-0.6)
+                IconTile("square.grid.2x2", hue: GlassInk.accent(paneAccent), size: 64).padding(.bottom, Space.s1)
+                Text("What are you making?").coreFont(size: MacTextSize.large + 8, weight: .bold)
                     .accessibilityAddTraits(.isHeader)
                 Text("Pick one. Your code, notes and AI sessions then live together in one project.")
                     .foregroundStyle(palette.text2).multilineTextAlignment(.center)
-                    .frame(maxWidth: Space.s8 * 14).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 520).fixedSize(horizontal: false, vertical: true)
             }
             .coreRise(shown, 0)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 196), spacing: Space.s3, alignment: .top)], spacing: Space.s3) {
-                ForEach(Array(Self.tiles.enumerated()), id: \.element.kind) { i, t in
-                    KindTile(
-                        kind: t.kind, title: t.title, line: t.line, hue: GlassInk.accent(paneAccent)
-                    ) { model.newProject(kind: t.kind) }
-                    .coreRise(shown, i + 1)
+            // An adaptive LazyVGrid ignores its column spacing (it rendered ~2 pt): fixed HStacks keep the gap.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: Space.s4) { tiles(0..<4, rise: 1) }
+                VStack(spacing: Space.s4) {
+                    HStack(alignment: .top, spacing: Space.s4) { tiles(0..<2, rise: 1) }
+                    HStack(alignment: .top, spacing: Space.s4) { tiles(2..<4, rise: 3) }
                 }
             }
             if !model.readOnly {
@@ -35,7 +36,7 @@ struct ProjectsEmptyHero: View {
                     .accessibilityIdentifier("projects-empty-new")
             }
         }
-        .frame(maxWidth: Space.s8 * 28)
+        .frame(maxWidth: Space.s8 * 32)
         .padding(Space.s6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { shown = true }
@@ -43,15 +44,26 @@ struct ProjectsEmptyHero: View {
         .accessibilityIdentifier("projects-empty")
     }
 
+    @ViewBuilder private func tiles(_ r: Range<Int>, rise: Int) -> some View {
+        ForEach(Array(r), id: \.self) { i in
+            let t = Self.tiles[i]
+            KindTile(kind: t.kind, title: t.title, line: t.line, hue: GlassInk.accent(paneAccent)) {
+                model.newProject(kind: t.kind)
+            }
+            .frame(width: Space.s8 * 7, height: Space.s8 * 7)
+            .coreRise(shown, rise + i - r.lowerBound)
+        }
+    }
+
     static let tiles: [(kind: ProjectKind, title: String, line: String)] = [
         (.web, "Web", "A site or web app, with a live preview."),
         (.app, "App", "A Mac, phone or desktop app you build and run."),
         (.infra, "Infra", "Servers, a platform or an operating system."),
-        (.other, "Anything else", "A book, research or a business. No code needed."),
+        (.other, "Docs", "A book, research or a business. No code needed."),
     ]
 }
 
-/// One kind: its picture loops while the pointer is away; the tile lifts on hover and settles on press.
+/// One kind: its picture loops while the pointer is away; the tile lights on hover and settles on press.
 private struct KindTile: View {
     let kind: ProjectKind
     let title: String
@@ -59,35 +71,28 @@ private struct KindTile: View {
     let hue: Color
     let action: () -> Void
     @State private var hovering = false
-    @State private var pressed = false
     @Environment(\.corePalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s3) {
-            KindPicture(kind: kind, hue: hue).frame(maxWidth: .infinity)
-                .padding(.top, Space.s2)
-            VStack(alignment: .leading, spacing: Space.s1) {
-                Text(title).coreFont(size: MacTextSize.title, weight: .semibold)
-                Text(line).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: Space.s3) {
+                KindPicture(kind: kind, hue: hue).frame(maxWidth: .infinity)
+                    .padding(.top, Space.s2)
+                VStack(alignment: .leading, spacing: Space.s1) {
+                    Text(title).coreFont(size: MacTextSize.title, weight: .semibold)
+                    Text(line).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .padding(Space.s3)
+            .frame(maxWidth: .infinity, minHeight: Space.s8 * 7, alignment: .topLeading)
+            .projectCardSurface(lit: hovering)
+            .contentShape(coreShape(Radius.pane))
         }
-        .padding(Space.s3)
-        .frame(maxWidth: .infinity, minHeight: Space.s8 * 7, alignment: .topLeading)
-        .projectCardSurface(lit: hovering)
-        .contentShape(coreShape(Radius.pane))
-        .onTapGesture(perform: action)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 0).onChanged { _ in pressed = true }.onEnded { _ in pressed = false })
-        .coreScaleEffect(pressed ? 0.99 : 1)
-        .offset(y: hovering && !pressed && !reduce ? -3 : 0)
+        .buttonStyle(CoreQuietPressStyle(radius: Radius.pane))
         .animation(Motion.out(Motion.hover), value: hovering)
-        .animation(Motion.out(Motion.press), value: pressed)
         .onHover { hovering = $0 }
-        .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title). \(line)")
-        .coreActivates(action)
         .help("Start a \(title.lowercased()) project")
         .accessibilityIdentifier("projects-empty-\(kind.rawValue)")
     }

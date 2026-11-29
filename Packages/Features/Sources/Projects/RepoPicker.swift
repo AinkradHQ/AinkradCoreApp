@@ -1,3 +1,4 @@
+import AppKit
 import CoreUI
 import SwiftUI
 
@@ -30,6 +31,9 @@ struct RepoPicker: View {
             list
         }
         .task { await model.loadCatalog() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await model.recheckCatalog() }
+        }
         // What is typed filters the list at once; after a pause the Core also searches GitHub, and adds what it finds.
         .task(id: query) {
             try? await Task.sleep(for: .milliseconds(400))
@@ -119,13 +123,13 @@ struct RepoPicker: View {
     /// The search text, when it is a repo link that is not in the list yet.
     private var typedLink: PickRepo? {
         guard let r = ProjectRules.repo(fromLink: query) else { return nil }
-        if pasted.contains(where: { $0.url == r.url }) { return nil }
-        if case .ready(let all) = catalogState, all.contains(where: { $0.url == r.url }) { return nil }
+        if pasted.contains(where: { ProjectRules.same($0.url, r.url) }) { return nil }
+        if case .ready(let all) = catalogState, all.contains(where: { ProjectRules.same($0.url, r.url) }) { return nil }
         return PickRepo(org: "Pasted links", name: r.name, url: r.url)
     }
 
     private var list: some View {
-        ScrollView {
+        GlassScroll {
             VStack(alignment: .leading, spacing: Space.s1) {
                 if let why = linkProblem { CoreFieldError(why).padding(Space.s2) }
                 if let link = typedLink, !has(link) {
@@ -151,7 +155,7 @@ struct RepoPicker: View {
                             Button("Connect GitHub") { model.connectGithub() }
                                 .buttonStyle(CoreButtonStyle(.secondary, size: .small))
                         } else {
-                            Button("Try again") { Task { await model.loadCatalog() } }
+                            Button("Try Again") { Task { await model.loadCatalog() } }
                                 .buttonStyle(CoreButtonStyle(.secondary, size: .small))
                         }
                     }
@@ -172,25 +176,16 @@ struct RepoPicker: View {
             .padding(Space.s1)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .scrollIndicators(.automatic)
-        // Soft edges: a row half out of view fades instead of being cut.
-        .mask(
-            VStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Space.s2)
-                Color.black
-                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Space.s5)
-            }
-        )
         .animation(Motion.out(Motion.ui), value: shownIDs)
         .frame(minHeight: height ?? Space.s8 * 4, maxHeight: height ?? .infinity)
-        .coreCard(GlassInk.well, radius: Radius.cardMac)
+        .coreWell(radius: Radius.cardMac)
         .clipShape(coreShape(Radius.cardMac))
     }
 
-    /// "Show more" for the next page, and the word that GitHub holds more than the Core reads.
+    /// "Show More" for the next page, and the word that GitHub holds more than the Core reads.
     @ViewBuilder private var more: some View {
         if model.catalogHasMore {
-            Button("Show more") { Task { await model.moreCatalog() } }
+            Button("Show More") { Task { await model.moreCatalog() } }
                 .buttonStyle(CoreButtonStyle(.secondary, size: .small)).disabled(model.catalogBusy)
                 .padding(Space.s2)
         }
@@ -220,54 +215,35 @@ struct RepoPicker: View {
     /// Return in the search field: a typed link becomes a picked row.
     private func addTypedLink() {
         guard let link = typedLink else { return }
+        if let listed = model.listed(link.url) {
+            picked.insert(listed.id)
+            query = ""
+            return
+        }
         pasted.append(link)
         picked.insert(link.id)
         query = ""
     }
 }
 
-/// One repo in the picker: one compact line (two when it has a description), the check inside the row, and the whole row
-/// toggles it. Picked rows carry the accent; hover lifts the well.
+/// One repo in the picker: the check at the left (as in Terminals' New terminal), the name and detail beside it, on a row
+/// surface; the whole row toggles it.
 private struct RepoPickRow: View {
     let repo: PickRepo
     let detail: String
     let on: Bool
     let run: (() -> Void)?
-    @State private var hovering = false
-    @Environment(\.coreAccent) private var accent
+    @Environment(\.corePalette) private var palette
 
     var body: some View {
-        Button {
-            run?()
-        } label: {
-            HStack(spacing: Space.s3) {
-                Image(systemName: on ? "checkmark.square.fill" : "square")
-                    .coreFont(size: MacTextSize.title)
-                    .foregroundStyle(on ? GlassInk.accent(accent) : GlassInk.secondary)
-                    .contentTransition(.symbolEffect(.replace))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(repo.name).coreFont(size: MacTextSize.body, weight: .medium).lineLimit(1)
-                    if !detail.isEmpty {
-                        Text(detail).coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary).lineLimit(1)
-                    }
-                }
-                Spacer(minLength: Space.s2)
-            }
-            .padding(.horizontal, Space.s3).padding(.vertical, Space.s2)
-            .frame(maxWidth: .infinity, minHeight: MacSize.controlLg, alignment: .leading)
-            .background(
-                on ? GlassInk.accent(accent).opacity(0.16) : hovering ? GlassInk.wellHover : .clear,
-                in: coreShape(Radius.control)
-            )
-            .contentShape(coreShape(Radius.control))
-        }
-        .buttonStyle(CoreQuietPressStyle())
+        CoreCheckbox(
+            repo.name, detail: detail.isEmpty ? nil : detail, isOn: Binding(get: { on }, set: { _ in run?() }),
+            icon: "shippingbox"
+        )
+        .padding(.horizontal, Space.s3).padding(.vertical, Space.s2)
+        .frame(maxWidth: .infinity, minHeight: MacSize.controlLg + Space.s2, alignment: .leading)
+        .background(on && run != nil ? palette.navActive : palette.glassCard, in: coreShape(Radius.row))
         .disabled(run == nil)
-        .onHover { hovering = $0 }
-        .animation(Motion.out(Motion.hover), value: hovering)
-        .animation(Motion.out(Motion.ui), value: on)
-        .accessibilityLabel(repo.name)
         .accessibilityValue(on ? "selected" : "not selected")
-        .accessibilityAddTraits(.isButton)
     }
 }

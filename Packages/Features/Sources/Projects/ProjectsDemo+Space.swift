@@ -59,7 +59,9 @@ extension ProjectsDemo {
         case "space-infra-starting":
             make(&list[1], .infra, "Tidepool Platform", ["tidepool-infra", "tidepool-os"])
             list[1].run = RunSummary(state: .starting, services: 5)
-            list[1].live = DemoLive.make(.starting, progress: 0.4)
+            var l = DemoLive.make(.starting, progress: 0.6)
+            l.progressLine = "Starting the services · 3 of 5 up"
+            list[1].live = l
         case "space-infra-failed":
             make(&list[2], .infra, "Tidepool Platform", ["tidepool-infra", "tidepool-os"])
             var l = DemoLive.make(.failed)
@@ -88,12 +90,18 @@ extension ProjectsDemo {
                 let up = { (n: String, mem: String) in
                     ProjectLive.Service(name: n, memory: mem, state: .up, health: "healthy")
                 }
+                // Five services in the stack, three of them up: the header, the stage and the card say the same.
                 (model.runService as? DemoRunService)?.services[2] = [
-                    up("network", "42 MB"), up("vault", "118 MB"),
+                    up("network", "42 MB"), up("vault", "118 MB"), up("db", "402 MB"),
                     ProjectLive.Service(name: "queue", memory: "–", state: .down),
+                    ProjectLive.Service(name: "gateway", memory: "–", state: .down),
                 ]
                 await model.refreshLive(2)
             }
+        case "overview-starting-steps":
+            // The Core lists the services it is starting: two of the five are up, as the step says.
+            (model.runService as? DemoRunService)?.services[2] = DemoLive.make(.starting, progress: 0.4).services
+            await model.refreshLive(2)
         case "space-app-failed", "space-infra-failed", "space-web-failed": model.openID = 3
         case "space-other-docs", "space-other-empty":
             model.lore = DemoDocsLore(scene == "space-other-docs" ? DemoDocsLore.harbour : [])
@@ -109,12 +117,16 @@ extension ProjectsDemo {
 /// A Lore service with a few made-up docs of the demo's book project, for the docs-first Overview.
 final class DemoDocsLore: LoreService, @unchecked Sendable {
     let notes: [LoreNote]
+    /// Scenes: a Core that cannot list the docs.
+    var failing = false
     init(_ notes: [LoreNote]) { self.notes = notes }
 
     static let harbour: [LoreNote] = [
-        ("Chapter 1 · The harbour at dawn", "#plan"), ("Chapter 2 · The ferry crossing", "#plan"),
-        ("Research · tide tables", ""), ("Outline of the whole book", "#spec"),
-        ("Interview notes · harbour master", ""),
+        ("Chapter 1 · The harbour at dawn", "#plan\n\nThe fog lifted slowly over the breakwater, and the first ferry slid out of it as if it had been waiting all night. Mira counted the gulls on the rail and stopped at forty."),
+        ("Chapter 2 · The ferry crossing", "#plan\n\nMira counted the gulls as the ferry pulled away from the quay. By the second bell the town was a line of roofs."),
+        ("Research · tide tables", "Spring tides peak two days after the new moon. The harbour floods at the lower quay first."),
+        ("Outline of the whole book", "#spec\n\nPart one: arrival. Part two: the storm. Part three: the long way home."),
+        ("Interview notes · harbour master", "“Forty years on these docks, and I still check the sky before the clock.”"),
         ("How to publish the book", "#runbook"),
     ].enumerated().map { LoreNote(id: "d\($0.offset)", project: "4", title: $0.element.0, text: $0.element.1) }
 
@@ -129,7 +141,10 @@ final class DemoDocsLore: LoreService, @unchecked Sendable {
     }
     func save(_ id: String, baseRev: Int, text: String) async throws -> LoreSaveResult { throw CancellationError() }
     func projectNames() async throws -> [String: String] { [:] }
-    func list(filter: LoreFilter) async throws -> [LoreNote] { notes }
+    func list(filter: LoreFilter) async throws -> [LoreNote] {
+        if failing { throw CancellationError() }
+        return notes
+    }
     func backlinks(_ id: String) async throws -> [LoreBacklink] { [] }
     func versions(_ id: String) async throws -> [LoreVersion] { [] }
     func versionText(_ id: String, version: String) async throws -> String { "" }

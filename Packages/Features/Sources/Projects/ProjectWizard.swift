@@ -2,7 +2,7 @@ import CoreUI
 import SwiftUI
 
 /// Every New Project: the guided wizard, three steps. What & name (the kind, the name, the colour), Code (optional, skipped
-/// for "Anything else"), then Review (Brain place, runner and link as rows that open their choice in place). The project's
+/// for "Anything else"), then Review (Brain room, runner and link as rows that open their choice in place). The project's
 /// card builds on the right the whole way, on every step, so the dialog never changes shape.
 struct ProjectWizard: View {
     let model: ProjectsModel
@@ -56,7 +56,7 @@ struct ProjectWizard: View {
             VStack(alignment: .leading, spacing: Space.s4) {
                 header
                 HStack(alignment: .top, spacing: Space.s6) {
-                    ScrollView {
+                    GlassScroll {
                         Group {
                             switch d.step {
                             case .what: whatStep
@@ -73,14 +73,11 @@ struct ProjectWizard: View {
                         .padding(.vertical, Space.s3)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
-                    .scrollBounceBehavior(.basedOnSize)
-                    .scrollIndicators(.never)
-                    .wizardEdgeFade()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     WizardPreviewCard(
                         name: d.name, colour: d.colour,
                         host: d.name.isEmpty || d.slugProblem != nil || !d.kind.hasPublicLink
-                            ? nil : ProjectRules.host(d.slug),
+                            ? nil : ProjectRules.host(made?.slug ?? d.slug),
                         repos: (made?.repos.map(\.name)) ?? chosen.map(\.name), runner: d.runner,
                         publicLink: d.publicLink, place: d.existingPlace ? d.place?.name : nil, kind: d.kind,
                         step: d.step
@@ -90,14 +87,18 @@ struct ProjectWizard: View {
                 footer
             }
         }
+        .coreEscape(active: canClose) {
+            close()
+            return true
+        }
         .animation(Motion.out(Motion.ui), value: d.step)
         .animation(Motion.out(Motion.ui), value: d.moreOptions)
         .animation(Motion.out(Motion.ui), value: d.corrected)
         .onChange(of: d.name) { _, new in
-            model.clearWriteError()
+            model.clearWizardError()
             if !d.colourPicked { d.colour = .standard(for: ProjectRules.slug(from: new)) }
         }
-        .onChange(of: d.slugText) { _, _ in model.clearWriteError() }
+        .onChange(of: d.slugText) { _, _ in model.clearWizardError() }
         .onChange(of: suggestion) { _, _ in d.follow(suggestion, hasRepos: readable) }
         .onChange(of: d.kind) { _, _ in
             if d.runner.unavailable(
@@ -106,7 +107,7 @@ struct ProjectWizard: View {
                 d.runner = .auto
             }
         }
-        .onDisappear { model.wizardDraft = d.hasContent || made != nil ? d : nil }
+        .onDisappear { model.wizardDraft = model.draftToKeep(d, made: made != nil) }
         .task {
             d.follow(suggestion, hasRepos: readable)
             await model.loadPlaces()
@@ -123,51 +124,31 @@ struct ProjectWizard: View {
 
     // MARK: header
 
-    private var headline: String {
-        if model.creating != nil || model.busy { return "Setting up \(d.name)" }
-        if let made { return WizardProgress(made.repos).settled ? "\(d.name) is ready" : "Setting up \(d.name)" }
-        return "Step \((d.steps.firstIndex(of: d.step) ?? 0) + 1) of \(d.steps.count) · \(d.step.title)"
-    }
+    /// Not while the project is being made: it cannot be taken back, so Esc and the close wait too.
+    private var canClose: Bool { model.creating == nil && !model.busy }
 
     private var header: some View {
-        HStack(spacing: Space.s3) {
-            HStack(spacing: Space.s1) {
-                ForEach(d.steps, id: \.self) { s in
-                    coreShape(Radius.chip / 3).fill(
-                        started || s.rawValue <= d.step.rawValue ? palette.primary : palette.track
-                    )
-                    .frame(width: Space.s8 + Space.s3, height: Space.s1)
-                }
-            }
-            .animation(Motion.out(Motion.move), value: d.step)
-            .accessibilityHidden(true)
-            Text(headline).foregroundStyle(palette.text2).contentTransition(.opacity)
-            Spacer()
-            // Not while the project is being made: it cannot be taken back, so Esc and the close wait too.
-            if model.creating == nil, !model.busy {
-                Button(action: close) { Image(systemName: "xmark") }
-                    .buttonStyle(CoreButtonStyle(.plain, size: .small)).help("Close (Esc). Your draft is kept.")
-                    .coreShortcut(.escape)
-                    .accessibilityLabel("Close")
-            }
+        VStack(alignment: .leading, spacing: Space.s3) {
+            ModalHeader("New Project", symbol: "plus.square.on.square")
+            CoreStepper(d.steps.map(\.title), at: d.steps.firstIndex(of: d.step) ?? 0, showsCount: true)
         }
-        // The close button leaves while the project is made; the header keeps its height so nothing moves.
-        .frame(height: MacSize.controlMd)
-        .animation(Motion.out(Motion.ui), value: model.creating == nil)
+        .animation(Motion.out(Motion.ui), value: canClose)
     }
 
     // MARK: 1 · what and name
 
     private var whatStep: some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            DialogHead(title: "What are you making?", line: "Pick one, then name it. You can change both later.")
-            WizardKindTiles(kind: d.kind) { d.pickKind($0) }
+            WizardStepHead(title: "What are you making?", line: model.core112
+                    ? "Pick every type that fits, then name it. You can change both later."
+                    : "Pick one, then name it. You can change both later.")
+            WizardKindTiles(kinds: d.kinds, several: model.core112) { d.pickKind($0, several: model.core112) }
             CoreTextField(
                 "Name", placeholder: "Atlas notes", text: $d.name, error: d.nameProblem, autofocus: true,
                 onSubmit: { if d.nameReady { go(d.next(.what)) } })
             VStack(alignment: .leading, spacing: Space.s1) {
                 CoreFieldLabel("Colour")
-                ColourSwatches(
+                AccentPicker(
                     selection: Binding(
                         get: { d.colour },
                         set: {
@@ -184,7 +165,7 @@ struct ProjectWizard: View {
                             set: {
                                 d.slugText = $0
                                 d.slugEdited = true
-                            }), error: d.slugProblem ?? model.writeError,
+                            }), error: d.slugProblem ?? model.wizardError,
                         onSubmit: { if d.nameReady { go(d.next(.what)) } }
                     )
                     .accessibilityIdentifier("project-new-link")
@@ -192,7 +173,7 @@ struct ProjectWizard: View {
                 }
                 .transition(.opacity.combined(with: .offset(y: coreMove(reduce, -6))))
             } else {
-                Button("More options…") { d.moreOptions = true }
+                Button("More Options…") { d.moreOptions = true }
                     .buttonStyle(CoreButtonStyle(.plain, size: .small))
                     .help("Change the link name or add a description")
                     .accessibilityIdentifier("project-new-more")
@@ -204,7 +185,7 @@ struct ProjectWizard: View {
 
     @ViewBuilder private var codeStep: some View {
         VStack(alignment: .leading, spacing: Space.s3) {
-            DialogHead(
+            WizardStepHead(
                 title: d.kind == .other ? "Add code, if there is any" : "Pick your repos",
                 line: d.kind == .other
                     ? "Not needed for this kind of project. Add repos that belong to it, or go on."
@@ -226,13 +207,13 @@ struct ProjectWizard: View {
             Text(githubWords).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Space.s2) {
                 if githubFailed, !githubNeedsConnection {
-                    Button("Try again") { Task { await model.loadCatalog() } }
+                    Button("Try Again") { Task { await model.loadCatalog() } }
                         .buttonStyle(CoreButtonStyle(.secondary))
                 } else {
                     Button("Connect GitHub", action: connectGithub).buttonStyle(.coreProminent)
                         .help("Your draft is kept. Come back with New Project.")
                 }
-                Button("Start with no code") {
+                Button("Start With No Code") {
                     d.noCode = true
                     go(.review)
                 }
@@ -245,12 +226,12 @@ struct ProjectWizard: View {
                 onSubmit: addLink
             )
             .accessibilityIdentifier("project-new-paste")
-            Button("Add link", action: addLink).buttonStyle(CoreButtonStyle(.secondary, size: .small))
+            Button("Add Link", action: addLink).buttonStyle(CoreButtonStyle(.secondary, size: .small))
                 .disabled(linkText.trimmingCharacters(in: .whitespaces).isEmpty)
                 .help(linkText.trimmingCharacters(in: .whitespaces).isEmpty ? "Paste a repo link first." : "")
         }
         .padding(Space.s4).frame(maxWidth: .infinity, alignment: .leading)
-        .background(GlassInk.well, in: coreShape(Radius.cardMac))
+        .coreWell(radius: Radius.cardMac)
     }
 
     private var githubFailed: Bool { if case .failed = model.catalogState { true } else { false } }
@@ -282,6 +263,11 @@ struct ProjectWizard: View {
             return
         }
         linkError = nil
+        if let listed = model.listed(r.url) {
+            d.picked.insert(listed.id)
+            linkText = ""
+            return
+        }
         let repo = PickRepo(org: "Pasted links", name: r.name, url: r.url)
         if !d.pasted.contains(where: { ProjectRules.same($0.url, repo.url) }) { d.pasted.append(repo) }
         d.picked.insert(d.pasted.first { ProjectRules.same($0.url, repo.url) }?.id ?? repo.id)
@@ -320,8 +306,8 @@ struct ProjectWizard: View {
         if started {
             if made != nil, model.creating == nil, !model.busy {
                 CoreDialogFooter(
-                    cancel: CoreAction("Start another", run: startAnother),
-                    primary: CoreAction("Open project", key: .primary) { model.openWizardProject() })
+                    cancel: CoreAction("Start Another", run: startAnother),
+                    primary: CoreAction("Open Project", key: .primary) { model.openWizardProject() })
             } else {
                 CoreDialogFooter(cancel: nil, primary: CoreAction("Setting up…") {}, busy: true)
             }
@@ -329,7 +315,7 @@ struct ProjectWizard: View {
             switch d.step {
             case .what:
                 CoreDialogFooter(
-                    cancel: CoreAction("Cancel", run: close),
+                    cancel: CoreAction("Cancel", key: .cancel, run: close),
                     primary: CoreAction("Next", key: .primary) { go(d.next(.what)) }, enabled: d.nameReady,
                     why: whyNotNext)
             case .code:
@@ -340,7 +326,7 @@ struct ProjectWizard: View {
             case .review:
                 CoreDialogFooter(
                     cancel: CoreAction("Back") { go(d.previous(.review)) },
-                    primary: CoreAction("Create project", key: .primary, run: create), busy: model.busy)
+                    primary: CoreAction("Create Project", key: .primary, run: create), busy: model.busy)
             }
         }
     }
@@ -366,7 +352,7 @@ struct ProjectWizard: View {
                 expose: d.kind.hasPublicLink ? d.publicLink : false, runner: d.kind.runs ? d.runner.rawValue : "auto",
                 description: d.description.trimmingCharacters(in: .whitespaces), autoSuffix: !d.slugEdited,
                 wizard: true,
-                place: d.existingPlace ? d.place : nil, kind: d.kind)
+                place: d.existingPlace ? d.place : nil, kind: d.kind, several: model.core112 ? d.kinds : [])
         }
     }
 }

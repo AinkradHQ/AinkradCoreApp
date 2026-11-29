@@ -2,8 +2,8 @@ import CoreUI
 import SwiftUI
 
 /// The Default of the Runs page: the project's own setup (the run spec) as the first configuration. The header Start runs the
-/// same thing; here it has its services, its history of versions and Edit Setup. The Core lays no environment over it (only a
-/// configuration gets variables), which the note says in one line.
+/// same thing; here it has its services, its history of versions and Edit Setup. Its variables are in the Environment tab (API
+/// 112); an older Core keeps variables on configurations only, which the note says in one line.
 struct DefaultDetail: View {
     let runs: RunConfigsModel
     let project: ProjectItem
@@ -12,17 +12,17 @@ struct DefaultDetail: View {
     private var live: RunRecord? { runs.defaultRun }
 
     var body: some View {
-        Island(
-            title: RunConfigsModel.defaultName, sub: "this project's setup",
+        RunSection(
+            title: RunConfigsModel.defaultName, sub: "this project's setup", symbol: "square.stack.3d.up",
             accessory: {
                 Button("History…") { RunDialogs.openHistory(setup, project: project) }
-                    .buttonStyle(CoreButtonStyle(.plain, size: .small))
+                    .buttonStyle(CoreButtonStyle(.plain))
                     .disabled(setup.versions.count < 2)
                     .help(
                         setup.versions.count < 2
                             ? "There is one version of the setup so far" : "Every saved version of the setup")
                 Button("Edit Setup…") { RunDialogs.openSetup(setup, project: project) }
-                    .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                    .buttonStyle(CoreButtonStyle(.secondary))
                     .disabled(runs.model.readOnly || !setup.loaded || setup.loadError != nil)
                     .help("Change what this project runs")
                     .accessibilityIdentifier("project-edit-setup")
@@ -32,20 +32,20 @@ struct DefaultDetail: View {
                     } label: {
                         Label("Restart", systemImage: "arrow.clockwise")
                     }
-                    .buttonStyle(CoreButtonStyle(.secondary, size: .small)).disabled(!enabled)
+                    .buttonStyle(CoreButtonStyle(.secondary)).disabled(!enabled)
                     Button {
                         Task { await runs.stop(live, project: project) }
                     } label: {
                         Label("Stop", systemImage: "power")
                     }
-                    .buttonStyle(CoreButtonStyle(.secondary, size: .small)).disabled(!enabled)
+                    .buttonStyle(CoreButtonStyle(.secondary)).disabled(!enabled)
                 } else {
                     Button {
                         Task { await runs.startDefault(project) }
                     } label: {
                         Label("Start", systemImage: "play")
                     }
-                    .buttonStyle(CoreButtonStyle(.prominent, size: .small, busy: runs.model.controlling.contains(project.id)))
+                    .buttonStyle(CoreButtonStyle(.prominent, busy: runs.model.controlling.contains(project.id)))
                     .disabled(!enabled || setup.spec == nil)
                     .help(setup.spec == nil ? "There is no setup to run yet. Add repos first." : "Start \(project.name)")
                     .accessibilityIdentifier("project-start-default")
@@ -59,7 +59,10 @@ struct DefaultDetail: View {
                         text: s.error ?? ProjectsModel.reason(s.stopReason), tone: .fail)
                 }
                 if setup.drafted, let spec = setup.spec { DraftLine(project: project, run: setup, spec: spec) }
-                SetupContent(project: project, run: setup, showLogs: { _ in runs.tab = .live })
+                SetupContent(project: project, run: setup, showLogs: { name in
+                    runs.model.logService = name
+                    runs.model.go(.logs, in: project.id)
+                })
                 note
             }
         }
@@ -70,11 +73,19 @@ struct DefaultDetail: View {
     private var note: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
             Image(systemName: "info.circle").foregroundStyle(GlassInk.secondary).accessibilityHidden(true)
-            Text("Starts the setup as saved. Variables belong to configurations; the secrets it uses are in Environment.")
-                .foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
-            Button("Secrets") { runs.tab = .environment }.buttonStyle(CoreButtonStyle(.plain, size: .small))
+            Text(
+                runs.model.core112
+                    ? "Starts the setup as saved. Its variables and the secrets they use are in Environment."
+                    : "Starts the setup as saved. This Core keeps variables on configurations only; update it to give the Default its own."
+            )
+            .foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
+            Button(runs.model.core112 ? "Variables" : "Secrets") {
+                runs.tab = .environment
+                if runs.model.core112 { Task { await runs.pickConfig(RunConfigsModel.defaultID) } }
+            }
+            .buttonStyle(CoreButtonStyle(.plain, size: .small))
         }
         .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-        .coreCard(GlassInk.well, radius: Radius.cardMac)
+        .coreWell(radius: Radius.cardMac)
     }
 }

@@ -57,6 +57,10 @@ enum WizardRunner: String, CaseIterable {
         if !runners.isEmpty, !runners.contains(where: { $0.os == os }) {
             return "No \(self == .this_mac ? "Mac" : "Linux") runner is paired yet."
         }
+        // Paired but offline: it cannot take a project now, so it is not offered as a choice.
+        if !runners.isEmpty, !runners.contains(where: { $0.os == os && $0.online }) {
+            return "The \(self == .this_mac ? "Mac" : "Linux") runner is offline."
+        }
         return nil
     }
 }
@@ -114,7 +118,7 @@ struct WizardPreviewCard: View {
 
     private var shownName: String {
         let t = name.trimmingCharacters(in: .whitespaces)
-        return t.isEmpty ? "Your project" : t
+        return t.isEmpty ? "Atlas notes" : t
     }
 
     var body: some View {
@@ -127,8 +131,9 @@ struct WizardPreviewCard: View {
                     tone: kind.hasPublicLink && publicLink ? .run : .queue,
                     symbol: kind.hasPublicLink ? (publicLink ? "link" : "lock") : kind.symbol
                 )
+                .fixedSize()
                 .padding(.horizontal, Space.s2).frame(height: MacSize.controlMd)
-                .coreCard(GlassInk.card, radius: Radius.control)
+                .coreWell(radius: Radius.control, active: true)
                 .padding(Space.s2)
                 .opacity(lit(.review))
             }
@@ -139,13 +144,16 @@ struct WizardPreviewCard: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(shownName).coreFont(size: MacTextSize.title, weight: .semibold).lineLimit(1)
                         .contentTransition(.opacity)
-                    Text(host ?? (kind.hasPublicLink ? "Link made from the name" : kind.title)).font(
+                    Text(host ?? (kind.hasPublicLink ? "Link made from the name" : kind.short)).font(
                         .system(size: MacTextSize.meta, design: host == nil ? .default : .monospaced)
                     )
                     .foregroundStyle(palette.text2).lineLimit(1).truncationMode(.middle)
                 }
             }
             .opacity(lit(.what))
+            section("Kind", lit: lit(.what)) {
+                Label(kind.short, systemImage: kind.symbol).lineLimit(1).contentTransition(.opacity)
+            }
             section("Code", lit: lit(.code)) {
                 if repos.isEmpty {
                     Text("No repos yet").foregroundStyle(palette.text2)
@@ -158,16 +166,19 @@ struct WizardPreviewCard: View {
                     if repos.count > 3 { Text("and \(repos.count - 2) more").foregroundStyle(palette.text2) }
                 }
             }
-            section("Kind", lit: lit(.what)) {
-                Label(kind.title, systemImage: kind.symbol).lineLimit(1).contentTransition(.opacity)
-            }
             section("Brain", lit: lit(.review)) {
-                Label(place ?? "New place “\(shownName)”", systemImage: place == nil ? "plus.square" : "square.stack")
+                Label(place ?? "New room “\(shownName)”", systemImage: place == nil ? "plus.square" : "square.stack")
                     .lineLimit(1).contentTransition(.opacity)
             }
             if kind.runs {
                 section(kind == .app ? "Builds on" : "Runs on", lit: lit(.review)) {
                     Label(runner.title, systemImage: runner.symbol).contentTransition(.opacity)
+                }
+            }
+            if kind.hasPublicLink {
+                section("Link", lit: lit(.review)) {
+                    Label(publicLink ? "Public" : "Private", systemImage: publicLink ? "link" : "lock")
+                        .contentTransition(.opacity)
                 }
             }
             Spacer(minLength: 0)
@@ -198,68 +209,15 @@ struct WizardPreviewCard: View {
     }
 }
 
-/// A big choice: glyph tile, title and one line. The chosen one fills its glyph tile with the accent, shows a check and
-/// takes the nav fill; a hovered one only lifts, so the two never look alike (V-7). `why` disables it and says why.
-struct WizardChoiceTile: View {
-    let symbol: String
+/// The title and one plain line at the top of a wizard step, under the stepper.
+struct WizardStepHead: View {
     let title: String
-    let line: String
-    let selected: Bool
-    var why: String?
-    let pick: () -> Void
-    @Environment(\.coreAccent) private var accent
+    let line: String?
     @Environment(\.corePalette) private var palette
-    @State private var hovering = false
-
     var body: some View {
-        Button(action: pick) {
-            VStack(alignment: .leading, spacing: Space.s2) {
-                HStack(alignment: .top) {
-                    Image(systemName: symbol).coreFont(size: MacTextSize.title, weight: .semibold)
-                        .foregroundStyle(selected ? .white : palette.text)
-                        .frame(width: Space.s8 + Space.s1, height: Space.s8 + Space.s1)
-                        .background(selected ? GlassInk.accent(accent) : GlassInk.well, in: coreShape(Radius.control))
-                        .coreEnterBounce(hovering && why == nil)
-                    Spacer()
-                    if selected {
-                        Image(systemName: "checkmark").coreFont(size: MacTextSize.body, weight: .bold)
-                            .foregroundStyle(palette.text).frame(width: Space.s5, height: Space.s5)
-                            .transition(.scale.combined(with: .opacity))
-                    }
-                }
-                Text(title).coreFont(size: MacTextSize.body, weight: .semibold)
-                Text(why ?? line).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            .padding(Space.s3)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(
-                selected ? palette.navActive : hovering && why == nil ? GlassInk.wellHover : GlassInk.well,
-                in: coreShape(Radius.cardMac)
-            )
-            .opacity(why == nil ? 1 : 0.55)
-            .contentShape(coreShape(Radius.cardMac))
-        }
-        .buttonStyle(CoreQuietPressStyle())
-        .disabled(why != nil)
-        .help(why ?? "")
-        .onHover { hovering = $0 }
-        .animation(Motion.out(Motion.hover), value: hovering)
-        .animation(Motion.out(Motion.ui), value: selected)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-extension View {
-    /// Scrolling content fades out at the top and bottom edge instead of being cut (V-30). The content keeps `Space.s3`
-    /// of its own padding at both ends, so a list at rest is not dimmed.
-    func wizardEdgeFade() -> some View {
-        mask {
-            VStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Space.s3)
-                Rectangle().fill(.black)
-                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Space.s3)
-            }
+        VStack(alignment: .leading, spacing: Space.s1) {
+            Text(title).coreFont(size: MacTextSize.headline, weight: .semibold).accessibilityAddTraits(.isHeader)
+            if let line { Text(line).foregroundStyle(palette.text2) }
         }
     }
 }
