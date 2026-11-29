@@ -161,7 +161,7 @@ struct FilesTab: View {
 
     var body: some View {
         let touched = model.filesTouched(session.id)
-        let changed = Set(touched.map { ($0.path as NSString).lastPathComponent })
+        let changed = touched.map(\.path)
         VStack(alignment: .leading, spacing: Space.s1) {
             HStack {
                 Text(session.project ?? "Fresh folder").coreFont(size: MacTextSize.meta).foregroundStyle(
@@ -180,10 +180,21 @@ struct FilesTab: View {
                 let tree = Self.lines(model.folders[session.id] ?? [:], open: open)
                 if model.folders[session.id]?[""] == nil {
                     Text("Loading the folder…").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
+                } else if let why = model.folders[session.id]?[""]?.failure {
+                    // A folder that could not be read is not an empty one (U-15).
+                    CoreNotice(
+                        symbol: "exclamationmark.triangle", title: "The folder could not be listed.", text: why,
+                        tone: .warn)
+                    Button("Try Again") { Task { await model.listFolder(session.id, force: true) } }
+                        .buttonStyle(CoreButtonStyle(.secondary, size: .small))
                 } else if tree.isEmpty {
                     Text("This folder is empty.").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
                 }
-                ForEach(tree) { l in row(l, changed: l.entry.dir ? false : changed.contains(l.entry.name)) }
+                ForEach(tree) { l in
+                    row(
+                        l,
+                        changed: l.entry.dir ? false : changed.contains { $0 == l.path || $0.hasSuffix("/" + l.path) })
+                }
                 if model.folders[session.id]?[""]?.truncated == true {
                     Text("Only the first 500 entries of a folder are listed.").coreFont(size: MacTextSize.meta)
                         .foregroundStyle(SessionInk.text2)

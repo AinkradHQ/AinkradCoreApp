@@ -315,6 +315,8 @@ public struct ApprovalRequest: Identifiable, Equatable, Sendable {
     public var decision: Bool?
     /// When the answer was recorded.
     public var decidedAt: Date?
+    /// The Core said it is closed and nobody answered it here: it reads as expired, with no buttons.
+    public var closed = false
 
     /// One approval, everywhere it is keyed (bell, macOS notification, "already announced"). The request id is only unique within
     /// its session (a stand-in agent always says `req1`), so the session is part of it.
@@ -325,7 +327,7 @@ public struct ApprovalRequest: Identifiable, Equatable, Sendable {
     /// `sessionOver`: an agent that ended is no longer waiting. Expiry follows the runner's clock, as reported.
     public func status(now: Date, sessionOver: Bool) -> Status {
         if let decision { return decision ? .approved : .denied }
-        if sessionOver { return .expired }
+        if sessionOver || closed { return .expired }
         if let expiresAt, now >= expiresAt { return .expired }
         return .pending
     }

@@ -97,6 +97,7 @@ extension AgentsModel {
     }
 
     public func debugNotice(_ request: String, title: String, detail: String, symbol: String, tone: String = "warn") {
+        let request = transcripts.values.compactMap { $0.approvals[request]?.key }.first ?? request
         if title.isEmpty {
             approvalNotices[request] = nil
             return

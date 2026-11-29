@@ -7,7 +7,7 @@ extension AgentsModel {
         guard let api, let s = sessions.session(id), canStopTurn(s), canSend(id) else { return }
         note(id, nil)
         do {
-            let stopped = try await api.stopTurn(id)
+            let stopped = try await elevated("Stop the AI's turn.") { try await api.stopTurn(id) }
             sessions.upsert(stopped)
             syncDerived()
         } catch {

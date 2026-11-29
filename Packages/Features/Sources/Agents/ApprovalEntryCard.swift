@@ -28,7 +28,7 @@ struct ApprovalEntryCard: View {
     private func card(_ state: ApprovalCardState) -> some View {
         var waiting = false
         if case .waiting = state { waiting = true }
-        let busy = model.deciding.contains(request.id)
+        let busy = model.deciding.contains(request.key)
         return VStack(alignment: .leading, spacing: Space.s2) {
             HStack(spacing: Space.s2) {
                 IconTile(ask.symbol, hue: waiting ? GlassInk.amber : GlassInk.slate, size: MacSize.controlMd)
@@ -49,7 +49,7 @@ struct ApprovalEntryCard: View {
                     .help(request.input).agentCopyMenu(request.input)
             }
             if waiting {
-                if let n = model.approvalNotices[request.id] { NoticeBanner(notice: n) }
+                if let n = model.approvalNotices[request.key] { NoticeBanner(notice: n) }
                 HStack(spacing: Space.s2) {
                     button(approve: true, busy: busy)
                     button(approve: false, busy: busy)

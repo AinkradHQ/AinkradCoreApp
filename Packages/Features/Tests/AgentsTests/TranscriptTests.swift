@@ -237,7 +237,11 @@ struct SessionsStoreTests {
 
     @Test func pagesLoadOlderOnesAndStopWhenShort() async {
         let api = FakeAgentsAPI()
-        for i in 1...60 { api.add(s("s\(i)", Double(1000 - i), index: Int64(i))) }
+        for i in 1...60 {
+            var x = s("s\(i)", Double(1000 - i), index: Int64(i))
+            x.state = .ended  // a page that holds a live session makes the reload read on (F-7)
+            api.add(x)
+        }
         let st = SessionsStore()
         await st.reload(api)
         #expect(st.items.count == 50 && st.hasMore)

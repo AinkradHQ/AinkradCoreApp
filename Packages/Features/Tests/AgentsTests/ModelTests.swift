@@ -10,8 +10,11 @@ import Testing
 final class FakeHost: AgentsHost {
     var notice: InlineNotice?
     private(set) var asked: [(String, Bool)] = []
+    /// Runs while Touch ID is "open": what the person does meanwhile.
+    var during: (() -> Void)?
     func elevate(reason: String, force: Bool) async -> InlineNotice? {
         asked.append((reason, force))
+        during?()
         return notice
     }
 }
@@ -88,7 +91,7 @@ struct ModelTests {
         await m.decide(r, approved: true)
         #expect(!api.calls.contains { $0.hasPrefix("decide") })
         #expect(m.pending.count == 3)
-        #expect(m.approvalNotices[r.id]?.title == "Cancelled, nothing was done.")
+        #expect(m.approvalNotices[r.key]?.title == "Cancelled, nothing was done.")
     }
 
     @Test func theCoreSayingStepUpRequiredElevatesAndRetriesOnce() async throws {
@@ -108,7 +111,7 @@ struct ModelTests {
         let r = try #require(m.pending.first)
         await m.decide(r, approved: true)
         #expect(m.pending.count == 3)
-        #expect(m.approvalNotices[r.id]?.detail.contains("No such request") == true)
+        #expect(m.approvalNotices[r.key]?.detail.contains("No such request") == true)
     }
 
     @Test func aNewApprovalOnTheFeedReachesTheBellAndMacOS() async {
@@ -282,7 +285,7 @@ struct ModelTests {
         m.confirmEnd(id)
         let sheet = try #require(m.shell.sheet)
         #expect(sheet.title == "End this session?" && !api.calls.contains("end"))
-        sheet.actions.first { $0.label == "Keep running" }?.run()
+        sheet.actions.first { $0.label == "Keep Running" }?.run()
         #expect(!api.calls.contains("end"))
         m.confirmEnd(id)
         m.shell.sheet?.actions.first { $0.primary }?.run()

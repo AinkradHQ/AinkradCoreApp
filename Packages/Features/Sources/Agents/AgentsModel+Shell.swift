@@ -34,6 +34,7 @@ extension AgentsModel {
         guard current != id, let s = sessions.session(id) else { return }
         selected = id
         _ = transcript(id)
+        retryTranscript(id)
         loadTitle(id)
         let head = head(s)
         shell.replacePane(
@@ -46,16 +47,23 @@ extension AgentsModel {
 
     public func openSession(_ id: String) {
         selected = id
-        _ = transcript(id)
         shell.closeDialog()
         guard let s = sessions.session(id) else {
-            // Not in the loaded page (an old one from a notification): fetch it, then open.
+            // Not in the loaded page (an old one from a notification): fetch it first, so its transcript starts from its end
+            // and not from seq 0, then open. A session that cannot be read says so.
             Task { [weak self] in
-                await self?.refreshSession(id)
-                if self?.sessions.session(id) != nil { self?.openSession(id) }
+                guard let self, let api = self.api else { return }
+                do {
+                    self.sessions.upsert(try await api.session(id))
+                    self.openSession(id)
+                } catch {
+                    self.shell.showToast("That AI session could not be opened. \(Self.sentence(Self.plain(error)))")
+                }
             }
             return
         }
+        _ = transcript(id)
+        retryTranscript(id)
         loadTitle(id)
         let head = head(s)
         shell.openPane(
@@ -89,8 +97,11 @@ extension AgentsModel {
 
     /// Reads the first prompt of a session that has no name yet (once), so a tile can show it.
     func loadTitle(_ id: String) {
-        guard let api, titles[id] == nil, !titleLoading.contains(id) else { return }
+        guard let api, titles[id] == nil, sessions.session(id)?.title?.isEmpty != false, !titleTried.contains(id),
+            !titleLoading.contains(id)
+        else { return }
         titleLoading.insert(id)
+        titleTried.insert(id)
         Task { [weak self] in
             let page = try? await api.transcript(id, after: 0, limit: 12)
             guard let self else { return }
@@ -252,6 +263,9 @@ extension AgentsModel {
         for old in launcherIDs.subtracting(ids) { shell.launcher.unregister(old) }
         for s in items {
             let st = AgentWords.status(s, waiting: false).label
+            let sig = "\(title(s))|\(s.harness)|\(runnerName(s.runner))|\(st)"
+            if launcherSig["agents.s-\(s.id)"] == sig, launcherIDs.contains("agents.s-\(s.id)") { continue }
+            launcherSig["agents.s-\(s.id)"] = sig
             shell.launcher.register(
                 LauncherEntry(
                     id: "agents.s-\(s.id)", title: title(s),
@@ -267,11 +281,15 @@ extension AgentsModel {
 
     /// After anything changed: panes' heads, launcher entries, the bell, macOS notifications for new approvals.
     func syncDerived() {
+        let list = computePending()
+        pendingPass = list  // one pass works the approvals out once, however many readers it has
+        defer { pendingPass = nil }
+        // A session that is no longer live is not being stopped any more (F-25, U-2).
+        for id in stopping.keys where sessions.session(id)?.live != true { stopping[id] = nil }
         flushQueues()
         refreshHeads()
         syncLauncher()
         let now = Date()
-        let list = pending
         let live = Set(list.map { $0.key })
         for gone in registered.subtracting(live) {
             shell.bell.remove(gone)

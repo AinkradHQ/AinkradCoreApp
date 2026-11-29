@@ -37,7 +37,7 @@ struct TranscriptView: View {
                         header(store)
                         // Everything the rows need, worked out once per pass (the scroll stuttered when each row
                         // rescanned the transcript: n × n work on every redraw, Ahmed 2026-11-16).
-                        let turns = ConversationWords.turns(store.entries)
+                        let turns = ConversationWords.turns(store.entries, counted: !store.hasEarlier)
                         let latest = Self.latest(store.entries)
                         ForEach(columnRows(store)) { c in
                             Group {
@@ -65,7 +65,7 @@ struct TranscriptView: View {
                                 .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
                         }
                         if session.live && !session.idle && store.load == .ready && !model.waiting(session.id) {
-                            Thinking(since: session.updatedAt)
+                            Thinking(since: ConversationWords.turnStart(store.entries) ?? session.updatedAt)
                         }
                         // While an approval waits, say so where the work would show (the turn is not running).
                         if session.live, store.load == .ready,
@@ -220,7 +220,11 @@ struct TranscriptView: View {
         case .idle, .loading:
             Text("Loading the transcript…").meta(palette).frame(maxWidth: .infinity)
         case .failed(let why):
-            NoticeBanner(notice: InlineNotice(title: "Could not load the transcript", detail: why, tone: .fail))
+            VStack(alignment: .leading, spacing: Space.s2) {
+                NoticeBanner(notice: InlineNotice(title: "Could not load the transcript", detail: why, tone: .fail))
+                Button("Try Again") { model.retryTranscript(session.id) }
+                    .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+            }
         case .ready:
             if store.hasEarlier {
                 Text("Earlier entries load as you scroll up")

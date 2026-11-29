@@ -31,13 +31,28 @@ enum ConversationWords {
     }
 
     /// One finished turn: its number and how long it took, from your message to the turn's end (nil without a message).
+    /// `counted` is false when earlier turns are not loaded: the number is then only a place in the window, so it is not shown.
     struct Turn: Equatable {
         let number: Int
         let seconds: Int?
+        var counted = true
+    }
+
+    /// When the turn in flight began: your message after the last finished turn (F-30/U-30). Nil when it is not in the window.
+    static func turnStart(_ entries: [TranscriptEntry]) -> Date? {
+        var start: Date?
+        for e in entries.reversed() {
+            switch e.kind {
+            case .turnEnded: return start
+            case .user: start = e.at
+            default: break
+            }
+        }
+        return start
     }
 
     /// Every `turnEnded` entry's turn, by seq, in one pass. The time is worked out from the entries' own timestamps.
-    static func turns(_ entries: [TranscriptEntry]) -> [Int64: Turn] {
+    static func turns(_ entries: [TranscriptEntry], counted: Bool = true) -> [Int64: Turn] {
         var out: [Int64: Turn] = [:]
         var n = 0
         var asked: Date?
@@ -46,7 +61,9 @@ enum ConversationWords {
             case .user: if asked == nil { asked = e.at }
             case .turnEnded:
                 n += 1
-                out[e.seq] = Turn(number: n, seconds: asked.map { max(0, Int(e.at.timeIntervalSince($0).rounded())) })
+                out[e.seq] = Turn(
+                    number: n, seconds: asked.map { max(0, Int(e.at.timeIntervalSince($0).rounded())) },
+                    counted: counted)
                 asked = nil
             default: break
             }
@@ -72,7 +89,8 @@ enum ConversationWords {
     /// "Turn 1 done · 41 s · $0.04" (ui-fixes mockup); the time of day is added by the line, the tokens go in its tooltip.
     static func turn(_ turn: Turn?, cost: Int64?) -> [String] {
         [
-            turn.map { "Turn \($0.number) done" } ?? "Turn done", turn?.seconds.map(took), AgentWords.cost(cost),
+            turn.flatMap { $0.counted ? "Turn \($0.number) done" : nil } ?? "Turn done", turn?.seconds.map(took),
+            AgentWords.cost(cost),
         ].compactMap { $0 }
     }
 
