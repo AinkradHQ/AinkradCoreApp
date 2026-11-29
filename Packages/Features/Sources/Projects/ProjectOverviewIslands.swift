@@ -51,6 +51,12 @@ private struct OverviewRow<Trailing: View>: View {
     var body: some View { CoreRow(title, subtitle: subtitle, action: action) { trailing } }
 }
 
+/// The surface of an Overview row that is not a button (a Brain fact, a service tile): the fill a CoreRow button has at rest.
+private struct OverviewRowSurface: ViewModifier {
+    @Environment(\.corePalette) private var palette
+    func body(content: Content) -> some View { content.background(palette.glassCard, in: coreShape(Radius.row)) }
+}
+
 /// A button under a module's rows: quiet, small.
 private func moreButton(_ title: String, symbol: String? = nil, _ action: @escaping () -> Void) -> some View {
     Button(action: action) {
@@ -102,8 +108,9 @@ extension Overview {
                     if room.approved.isEmpty == false || room.instructionsInUse {
                         fact("Instructions in use\(room.approved.isEmpty ? "" : " since \(room.approved)").")
                     }
-                    Text("\(ProjectItem.count(room.rules, "rule")) · \(room.items.formatted()) items · Open Brain")
+                    Text("\(ProjectItem.count(room.rules, "rule")) · \(room.items.formatted()) items")
                         .foregroundStyle(GlassInk.secondary)
+                    moreButton("Open Brain") { model.host.shell.launcher.entry("brain")?.run() }
                 } else if let n = insights.knowledge?.count, n > 0 {
                     ForEach(insights.knowledge?.prefix(2).map { $0 } ?? []) { KnownRow(r: $0) }
                     Text("Core remembers \(ProjectItem.count(n, "thing")) about this project.")
@@ -127,7 +134,7 @@ extension Overview {
     private func fact(_ s: String) -> some View {
         Text(s).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, Space.s3).padding(.vertical, Space.s2).frame(maxWidth: .infinity, alignment: .leading)
-            .coreWell(radius: Radius.cardMac)
+            .modifier(OverviewRowSurface())
     }
 
     // MARK: Services
@@ -206,7 +213,7 @@ extension Overview {
             }
         }
         .padding(.horizontal, Space.s3).padding(.vertical, Space.s2 + 2).frame(maxWidth: .infinity, alignment: .leading)
-        .coreWell(radius: Radius.cardMac)
+        .modifier(OverviewRowSurface())
         .accessibilityElement(children: .combine)
     }
 
@@ -238,25 +245,17 @@ extension Overview {
 
     // MARK: Builds
 
-    /// Each run is a build: a bar per run (its length in time), red where it failed.
+    /// Each run is a build: the passed and failed counts in words, then the last one.
     var buildsCard: some View {
         let list = runs.sorted { ($0.startedAt ?? .distantPast) < ($1.startedAt ?? .distantPast) }.suffix(12)
-        let longest =
-            list.compactMap { r in r.startedAt.flatMap { s in r.stoppedAt.map { $0.timeIntervalSince(s) } } }
-            .max() ?? 0
         return ModuleCard(model: model, module: .builds, sub: list.isEmpty ? nil : "last \(list.count)") {
             if let last = list.last {
                 VStack(alignment: .leading, spacing: Space.s2) {
-                    HStack(alignment: .bottom, spacing: Space.s1) {
-                        ForEach(Array(list.enumerated()), id: \.offset) { _, r in
-                            let failed = r.state == "failed"
-                            let d = r.startedAt.flatMap { s in r.stoppedAt.map { $0.timeIntervalSince(s) } } ?? 0
-                            coreShape(3).fill(failed ? GlassInk.red : GlassInk.green)
-                                .frame(height: failed ? 18 : longest > 0 && d > 0 ? 14 + 30 * CGFloat(d / longest) : 36)
-                                .frame(width: 16)
-                        }
+                    HStack(spacing: Space.s2) {
+                        let failed = list.filter { $0.state == "failed" }.count
+                        StateBadge("Passed \(list.filter { $0.state != "failed" && !$0.live }.count)", tone: .run, symbol: "checkmark.circle")
+                        StateBadge("Failed \(failed)", tone: failed > 0 ? .fail : .queue, symbol: "exclamationmark.triangle")
                     }
-                    .frame(height: 44, alignment: .bottom)
                     OverviewRow(
                         title: last.live ? "Building…" : "Built \(runsAgo(last.stoppedAt ?? last.startedAt, now: model.now()))",
                         subtitle: [last.runner, last.environment].compactMap { $0 }.joined(separator: " · "),

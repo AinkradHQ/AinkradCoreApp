@@ -108,10 +108,7 @@ struct PreviewIllustration: View {
             LinearGradient(
                 colors: [colour.fill.opacity(0.32), colour.fill.opacity(0.08)], startPoint: .topLeading,
                 endPoint: .bottomTrailing)
-            Text(String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased())
-                .coreFont(size: Space.s8 * 2, weight: .semibold).foregroundStyle(.white.opacity(0.9))
-                .frame(width: Space.s8 * 3, height: Space.s8 * 3)
-                .background(colour.fill.opacity(0.85), in: coreShape(Radius.pane))
+            ProjectMark(name: name, colour: colour, size: Space.s8 * 3)
         }
         .accessibilityHidden(true)
     }

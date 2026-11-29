@@ -167,13 +167,16 @@ public struct ModalCard: View {
     let hue: Color
     let choices: [(choice: ConfirmChoice, primary: Bool)]
     let width: CGFloat
+    let extra: AnyView?
     @State private var shown = false
     @State private var hovered: Int?
     @Environment(\.accessibilityReduceMotion) private var reduce
     public init(
         title: String, message: String, note: String? = nil, symbol: String, hue: Color,
-        choices: [(choice: ConfirmChoice, primary: Bool)], width: CGFloat = Space.s8 * 13
+        choices: [(choice: ConfirmChoice, primary: Bool)], width: CGFloat = Space.s8 * 13,
+        extra: AnyView? = nil
     ) {
+        self.extra = extra
         self.title = title
         self.message = message
         self.note = note
@@ -193,9 +196,10 @@ public struct ModalCard: View {
                 Text(note).coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary)
                     .multilineTextAlignment(.center)
             }
+            extra
             // The lead choice (the primary, else the first) answers Return; the others ⌘1, ⌘2… Every key is on its tile.
             let lead = choices.firstIndex { $0.primary } ?? 0
-            HStack(spacing: Space.s2) {
+            if !choices.isEmpty { HStack(spacing: Space.s2) {
                 ForEach(Array(choices.enumerated()), id: \.element.choice.id) { i, c in
                     let n = i < lead ? i + 1 : i
                     ChoiceTile(
@@ -213,7 +217,7 @@ public struct ModalCard: View {
                 }
             }
             .padding(.top, Space.s1)
-            .coreRise(shown, 1)
+            .coreRise(shown, 1) }
         }
         .foregroundStyle(GlassInk.primary)
         .padding(Space.s5)

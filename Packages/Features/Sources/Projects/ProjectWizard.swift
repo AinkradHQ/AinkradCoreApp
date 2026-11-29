@@ -129,7 +129,7 @@ struct ProjectWizard: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Space.s3) {
-            ModalHeader("New Project", symbol: "plus.square.on.square", close: canClose ? close : nil)
+            ModalHeader("New Project", symbol: "plus.square.on.square")
             CoreStepper(d.steps.map(\.title), at: d.steps.firstIndex(of: d.step) ?? 0, showsCount: true)
         }
         .animation(Motion.out(Motion.ui), value: canClose)
@@ -139,8 +139,10 @@ struct ProjectWizard: View {
 
     private var whatStep: some View {
         VStack(alignment: .leading, spacing: Space.s4) {
-            WizardStepHead(title: "What are you making?", line: "Pick one, then name it. You can change both later.")
-            WizardKindTiles(kind: d.kind) { d.pickKind($0) }
+            WizardStepHead(title: "What are you making?", line: model.core112
+                    ? "Pick every type that fits, then name it. You can change both later."
+                    : "Pick one, then name it. You can change both later.")
+            WizardKindTiles(kinds: d.kinds, several: model.core112) { d.pickKind($0, several: model.core112) }
             CoreTextField(
                 "Name", placeholder: "Atlas notes", text: $d.name, error: d.nameProblem, autofocus: true,
                 onSubmit: { if d.nameReady { go(d.next(.what)) } })
@@ -313,7 +315,7 @@ struct ProjectWizard: View {
             switch d.step {
             case .what:
                 CoreDialogFooter(
-                    cancel: CoreAction("Cancel", run: close),
+                    cancel: CoreAction("Cancel", key: .cancel, run: close),
                     primary: CoreAction("Next", key: .primary) { go(d.next(.what)) }, enabled: d.nameReady,
                     why: whyNotNext)
             case .code:
@@ -350,7 +352,7 @@ struct ProjectWizard: View {
                 expose: d.kind.hasPublicLink ? d.publicLink : false, runner: d.kind.runs ? d.runner.rawValue : "auto",
                 description: d.description.trimmingCharacters(in: .whitespaces), autoSuffix: !d.slugEdited,
                 wizard: true,
-                place: d.existingPlace ? d.place : nil, kind: d.kind)
+                place: d.existingPlace ? d.place : nil, kind: d.kind, several: model.core112 ? d.kinds : [])
         }
     }
 }

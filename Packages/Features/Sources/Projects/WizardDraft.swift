@@ -47,7 +47,12 @@ struct WizardDraft {
     var place: BrainPlace?
     var existingPlace = false
     var publicLink = false
-    var kind = ProjectKind.web
+    /// Every kind picked (API 112); the first is the main one. An older Core keeps just that one.
+    var kinds: [ProjectKind] = [.web]
+    var kind: ProjectKind {
+        get { kinds.first ?? .web }
+        set { kinds = [newValue] }
+    }
     /// The person chose the kind: the repos stop correcting it.
     var kindPicked = false
     var corrected: KindCorrection?
@@ -87,8 +92,8 @@ struct WizardDraft {
     func next(_ s: WizardStep) -> WizardStep { steps.first { $0.rawValue > s.rawValue } ?? .review }
     func previous(_ s: WizardStep) -> WizardStep { steps.last { $0.rawValue < s.rawValue } ?? .what }
 
-    mutating func pickKind(_ k: ProjectKind) {
-        kind = k
+    mutating func pickKind(_ k: ProjectKind, several: Bool = false) {
+        if several { kinds = ProjectsModel.toggled(kinds, k) } else { kind = k }
         kindPicked = true
         corrected = nil
     }
@@ -127,7 +132,7 @@ extension WizardDraft {
     func reviewItems(repoNames names: [String], brainOn: Bool) -> [WizardReviewItem] {
         let more = names.count > 3 ? " and \(names.count - 3) more" : ""
         var rows: [WizardReviewItem] = [
-            .init(id: .kind, symbol: kind.symbol, label: "Kind", value: kind.short),
+            .init(id: .kind, symbol: kind.symbol, label: "Kind", value: kinds.map(\.short).joined(separator: " · ")),
             .init(
                 id: .code, symbol: "tray.full", label: "Code",
                 value: names.isEmpty ? "No code" : ProjectItem.count(names.count, "repo"),

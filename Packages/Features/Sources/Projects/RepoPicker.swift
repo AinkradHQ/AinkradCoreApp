@@ -226,19 +226,24 @@ struct RepoPicker: View {
     }
 }
 
-/// One repo in the picker: a `CoreRow` with the check at the right; the whole row toggles it.
+/// One repo in the picker: the check at the left (as in Terminals' New terminal), the name and detail beside it, on a row
+/// surface; the whole row toggles it.
 private struct RepoPickRow: View {
     let repo: PickRepo
     let detail: String
     let on: Bool
     let run: (() -> Void)?
+    @Environment(\.corePalette) private var palette
 
     var body: some View {
-        CoreRow(repo.name, subtitle: detail.isEmpty ? nil : detail, symbol: "shippingbox", selected: on && run != nil, action: run ?? {}) {
-            CoreCheckbox("", isOn: .constant(on)).allowsHitTesting(false)
-        }
+        CoreCheckbox(
+            repo.name, detail: detail.isEmpty ? nil : detail, isOn: Binding(get: { on }, set: { _ in run?() }),
+            icon: "shippingbox"
+        )
+        .padding(.horizontal, Space.s3).padding(.vertical, Space.s2)
+        .frame(maxWidth: .infinity, minHeight: MacSize.controlLg + Space.s2, alignment: .leading)
+        .background(on && run != nil ? palette.navActive : palette.glassCard, in: coreShape(Radius.row))
         .disabled(run == nil)
-        .accessibilityLabel(repo.name)
         .accessibilityValue(on ? "selected" : "not selected")
     }
 }

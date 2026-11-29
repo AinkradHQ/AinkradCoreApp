@@ -723,7 +723,7 @@ public final class ProjectsModel {
     func create(
         name: String, slug: String, colour: ProjectColour, repos: [PickRepo] = [], expose: Bool? = nil,
         runner: String? = nil, description: String = "", autoSuffix: Bool = false, wizard: Bool = false,
-        place: BrainPlace? = nil, kind: ProjectKind = .web
+        place: BrainPlace? = nil, kind: ProjectKind = .web, several: [ProjectKind] = []
     ) async -> Bool {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard let service, mayWrite(), writeFree() else { return false }
@@ -773,7 +773,7 @@ public final class ProjectsModel {
                 // A Core with API 112 makes a project from up to 50 GitHub repos in one all-or-nothing call.
                 let batch = ordered.prefix(while: { $0.fullName != nil }).prefix(self.core112 ? 50 : 10)
                 let room = self.core112 ? place?.id : nil
-                let kindList = self.core112 ? [kind.rawValue] : nil
+                let kindList = self.core112 ? (several.isEmpty ? [kind] : several).map(\.rawValue) : nil
                 let colourInCreate = self.core112 && batch.isEmpty
                 if self.core110, !colourInCreate { patch.colour = colour.rawValue }
                 if self.core111, !self.core112, kind != .web { patch.kind = kind.rawValue }

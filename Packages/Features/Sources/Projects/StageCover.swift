@@ -30,34 +30,20 @@ struct StageCover: View {
     @ViewBuilder private var content: some View {
         switch project.setup {
         case .noRepos: noRepos
-        case .copying, .checking, .copyFailed: card { SettingUp(project: project) }
+        case .copying, .checking, .copyFailed: SettingUp(project: project)
         case .needsSetup: NeedsSetup(model: model, project: project)
-        case .ready(let draft): card { ReadyToStart(model: model, project: project, draft: draft) }
+        case .ready(let draft): ReadyToStart(model: model, project: project, draft: draft)
         case .ran:
             switch project.run?.state ?? .stopped {
             case .running: if project.crash != nil, !project.stale { failed } else { EmptyView() }
-            case .starting: card { starting }
+            case .starting: starting
             case .stopped: stopped
             case .failed: failed
             }
         }
     }
 
-    private func card<C: View>(@ViewBuilder _ c: () -> C) -> some View {
-        c().multilineTextAlignment(.center).padding(Space.s5)
-            .corePanel(radius: Radius.pane + Space.s1, padding: 0)
-    }
-
     private var hue: Color { GlassInk.accent(paneAccent) }
-
-    private func title(_ s: String) -> some View {
-        Text(s).coreFont(size: MacTextSize.title + 2, weight: .semibold).accessibilityAddTraits(.isHeader)
-    }
-
-    private func line(_ s: String) -> some View {
-        Text(s).foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: Space.s8 * 20)
-    }
 
     private var noRepos: some View {
         ModalCard(
@@ -71,16 +57,18 @@ struct StageCover: View {
     }
 
     private var starting: some View {
-        VStack(spacing: Space.s3) {
-            title(app ? "Building \(project.name)" : "Starting \(project.name)")
-            line(startLine)
-            if let p = project.live?.progress {
-                CoreMeter(p, label: "Starting \(project.name)").frame(width: 280)
-            } else {
-                CoreWorkingBar(width: 280)
-            }
-            if !steps.isEmpty { StartStepsList(steps: steps) }
-        }
+        ModalCard(
+            title: app ? "Building \(project.name)" : "Starting \(project.name)", message: startLine,
+            symbol: app ? "hammer" : "play.circle", hue: hue, choices: [],
+            extra: AnyView(
+                VStack(spacing: Space.s3) {
+                    if let p = project.live?.progress {
+                        CoreMeter(p, label: "Starting \(project.name)").frame(width: 280)
+                    } else {
+                        CoreWorkingBar(width: 280)
+                    }
+                    if !steps.isEmpty { StartStepsList(steps: steps).frame(width: Space.s8 * 13) }
+                }))
     }
 
     private var startLine: String {
