@@ -70,7 +70,7 @@ struct AgentsListView: View {
             Spacer(minLength: Space.s3)
             // Graphite, the one filled button colour of the AI session screens.
             Button(action: { model.openNewSession() }) { Label("New AI Session", systemImage: "plus") }
-                .buttonStyle(GraphiteButtonStyle()).keyHint("⌘N")
+                .buttonStyle(CoreButtonStyle(.prominent)).environment(\.coreKeycap, "⌘N")
                 .help("Open a new AI session with the defaults (⌘N)")
         }
         .padding(.horizontal, Space.s5).padding(.vertical, Space.s3)
@@ -149,7 +149,7 @@ struct AgentsListView: View {
         case .failed(let why):
             CoreStateCard(
                 symbol: "exclamationmark.triangle", title: "Could not load AI sessions", line: why,
-                primary: CoreAction("Try again") { model.retryList() }
+                primary: CoreAction("Try Again", key: .primary) { model.retryList() }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .ready:
@@ -158,7 +158,7 @@ struct AgentsListView: View {
                     symbol: "text.cursor", title: "No AI sessions yet",
                     line:
                         "Open one and it runs on a runner of the Home Core, like typing claude in a terminal. You can close this Mac; it keeps going.",
-                    primary: CoreAction("New AI session") { model.openNewSession() }
+                    primary: CoreAction("New AI Session", key: .primary) { model.openNewSession() }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if groups.isEmpty && !model.sessions.hasMore {
@@ -166,7 +166,7 @@ struct AgentsListView: View {
                     symbol: "line.3.horizontal.decrease", title: "Nothing here",
                     line: model.filters.isEmpty ? "No AI sessions in this group." : "No AI sessions match the filters.",
                     primary: model.filters.isEmpty
-                        ? nil : CoreAction("Clear filters") { model.filters = SessionFilters() }
+                        ? nil : CoreAction("Clear Filters", key: .primary) { model.filters = SessionFilters() }
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -216,7 +216,7 @@ struct AgentsListView: View {
                                     waiting: waitingIDs.contains(s.id), pinned: model.pinned.contains(s.id),
                                     selected: model.selected == s.id, compact: compact, showActivity: showActivity,
                                     now: now,
-                                    onPin: { model.togglePin(s.id) }, onEnd: { model.end(s.id) }
+                                    onPin: { model.togglePin(s.id) }, onEnd: { model.confirmEnd(s.id) }
                                 )
                                 .onTapGesture(count: 2) { model.openSession(s.id) }
                                 .onTapGesture {
@@ -233,8 +233,10 @@ struct AgentsListView: View {
                                 .contextMenu {
                                     Button("Open") { model.openSession(s.id) }
                                     Button(model.pinned.contains(s.id) ? "Unpin" : "Pin") { model.togglePin(s.id) }
-                                    if s.live { Button("End Session") { model.end(s.id) } }
-                                    Button("Archive") { model.toggleArchive(s.id) }
+                                    if s.live { Button("End Session…") { model.confirmEnd(s.id) } }
+                                    Button(model.archived.contains(s.id) ? "Unarchive" : "Archive") {
+                                        model.toggleArchive(s.id)
+                                    }
                                     Button("Copy Title") {
                                         NSPasteboard.general.clearContents()
                                         NSPasteboard.general.setString(model.title(s), forType: .string)
@@ -286,6 +288,12 @@ struct AgentsListView: View {
                     else { return .ignored }
                     switch key {
                     case "p": model.togglePin(id)
+                    case "e":
+                        if rows.first(where: { $0.id == id })?.live == true {
+                            model.confirmEnd(id)
+                        } else {
+                            return .ignored
+                        }
                     case "a": model.toggleArchive(id)
                     default: return .ignored
                     }
@@ -324,9 +332,9 @@ struct NotificationAsk: View {
                 .foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Space.s2) {
                 Spacer(minLength: 0)
-                Button("Not now") { model.declineNotificationsForNow() }
+                Button("Not Now") { model.declineNotificationsForNow() }
                     .buttonStyle(CoreButtonStyle(.secondary, size: .small))
-                Button("Turn on") { Task { await model.turnOnNotifications() } }
+                Button("Turn On") { Task { await model.turnOnNotifications() } }
                     .buttonStyle(CoreButtonStyle(.prominent, size: .small))
             }
         }

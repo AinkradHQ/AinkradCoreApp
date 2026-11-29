@@ -25,18 +25,30 @@ struct FoldedOutput: View {
 struct EditCard: View {
     let name: String
     let path: String
-    let old: String
-    let new: String
     let ok: Bool?
     let ms: Int?
     @Binding var expanded: Bool
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.corePalette) private var palette
+    @Environment(\.sessionOver) private var over
+    /// Worked out once when the row is made, not on every redraw (a 5,000-line Write froze the scroll).
+    private let lines: [DiffLine]
+    private let add: Int
+    private let del: Int
+
+    init(name: String, path: String, old: String, new: String, ok: Bool?, ms: Int?, expanded: Binding<Bool>) {
+        self.name = name
+        self.path = path
+        self.ok = ok
+        self.ms = ms
+        _expanded = expanded
+        let lines = DiffLines.make(old: old, new: new)
+        self.lines = lines
+        add = lines.filter { $0.kind == .added }.count
+        del = lines.filter { $0.kind == .removed }.count
+    }
 
     var body: some View {
-        let lines = DiffLines.make(old: old, new: new)
-        let add = lines.filter { $0.kind == .added }.count
-        let del = lines.filter { $0.kind == .removed }.count
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 withAnimation(Motion.calm(Motion.out(Motion.ui), reduce)) { expanded.toggle() }
@@ -62,6 +74,8 @@ struct EditCard: View {
                     case false?:
                         Image(systemName: "xmark").fontWeight(.semibold).foregroundStyle(palette.tone(.fail).ink)
                             .accessibilityLabel("Failed")
+                    case nil where over:
+                        Text("stopped").foregroundStyle(SessionInk.text2)
                     case nil: CoreWorkingBar(width: Space.s8)
                     }
                     Spacer(minLength: 0)
@@ -76,8 +90,8 @@ struct EditCard: View {
             }
         }
         .foregroundStyle(palette.text)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Edited \(path), \(add) added, \(del) removed")
+        .accessibilityElement(children: expanded ? .contain : .combine)
+        .accessibilityLabel(expanded ? "" : "Edited \(path), \(add) added, \(del) removed")
     }
 }
 

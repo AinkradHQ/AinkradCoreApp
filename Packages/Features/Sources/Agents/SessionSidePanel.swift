@@ -1,10 +1,9 @@
 import CoreUI
 import SwiftUI
 
-/// The conversation's right column (Ahmed, 2026-11-16: "separated cards rather than one panel"; mockup
-/// `Designs/core/session-v3-panel`): seven cards, each folding on its own. Session (state, where it runs, the turn strip),
-/// Changes (files, diff bars, review inside the card), Sub-agents, Tasks, Activity, Approvals and connections, Usage.
-/// Tasks, Activity and Approvals start folded so the column fits; it scrolls past that.
+/// The conversation's right column: a tab strip (Plan, Changes, Files, Terminal; kept on purpose, 2026-11-29: CodeDen's
+/// panel is tabbed too). The Plan tab holds the plan, its steps and helpers, then the Session, Activity, Approvals and
+/// Usage cards, each folding on its own; Changes, Files and Terminal fill their own tab.
 struct SessionSidePanel: View {
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
@@ -59,10 +58,10 @@ struct SessionSidePanel: View {
         .task(id: session.id) { await model.followRoute(session.id) }
     }
 
-    /// A failed sub-agent's brief, in the message field: sending it is the user's call.
+    /// A failed helper's brief, in the message field: sending it is the user's call.
     func runAgain(_ a: SubAgentInfo) {
         model.drafts[session.id] =
-            "Run the \(SubAgentInfo.kind(a.type).lowercased()) sub-agent again, with this brief:\n\n\(a.prompt)"
+            "Run the \(SubAgentInfo.kind(a.type).lowercased()) helper again, with this brief:\n\n\(a.prompt)"
     }
 
     func diff(_ path: String) -> [DiffLine] {
@@ -128,7 +127,7 @@ struct SideCard<Content: View>: View {
                     }
                     .frame(minHeight: 28).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 1, hoverFill: true))
                 .help(folded ? "Show \(title)" : "Fold \(title)")
                 .accessibilityLabel(title)
                 .accessibilityValue(folded ? "Folded" : "Open")
@@ -168,8 +167,8 @@ struct SessionCard: View {
             VStack(alignment: .leading, spacing: Space.s3) {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
-                        coreShape(2).fill(palette.tone(st.tone).ink).frame(width: 8, height: 8)
-                            .alignmentGuide(.firstTextBaseline) { d in d[.bottom] }
+                        Image(systemName: st.symbol).foregroundStyle(palette.tone(st.tone).ink)
+                            .accessibilityHidden(true)
                         Text(st.label).coreFont(size: MacTextSize.title, weight: .semibold)
                         if let w = waiting {
                             Text("waiting " + AgentWords.clock(ctx.date.timeIntervalSince(w.requestedAt)))
@@ -202,7 +201,7 @@ struct SessionCard: View {
                         let paged = model.transcripts[session.id]?.hasEarlier == true
                         let resumed = turns.filter(\.interrupted).count
                         Text(
-                            (paged ? "Latest \(turns.count) turns loaded" : "Turns  \(turns.count)")
+                            (paged ? "Latest \(turns.count) turns loaded" : "Turns \(turns.count)")
                                 + (resumed == 1 ? " · resumed once" : resumed > 1 ? " · resumed \(resumed) times" : "")
                         )
                         .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
@@ -220,11 +219,7 @@ struct SessionCard: View {
     }
 
     private func tag(_ symbol: String, _ text: String) -> some View {
-        Label(text, systemImage: symbol).lineLimit(1)
-            .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text)
-            .padding(.horizontal, Space.s2).frame(minHeight: 22)
-            .background(SessionInk.row, in: coreShape(6))
-            .help(text)
+        CoreChip(text.count > 28 ? String(text.prefix(27)) + "…" : text, symbol: symbol, minWidth: 0).help(text)
     }
 }
 
@@ -259,19 +254,21 @@ struct TurnStrip: View {
             HStack(spacing: 4) {
                 ForEach(turns) { t in
                     if t.interrupted {
-                        coreShape(1).fill(SessionInk.text2).frame(width: 2, height: 20)
+                        coreShape(Space.s1 / 2).fill(SessionInk.text2).frame(width: 2, height: 20)
                             .help("Interrupted here, then resumed")
                     }
                     Button {
                         jump(t.start)
                     } label: {
                         ZStack(alignment: .bottomLeading) {
-                            coreShape(6).fill(SessionInk.row)
+                            coreShape(Radius.chip).fill(SessionInk.row)
                             if t.running {
                                 CoreWorkingBar(width: Space.s8).padding(4)
                             } else {
-                                coreShape(1).fill(SessionInk.ink.opacity(0.6)).frame(height: 2).padding(.horizontal, 4)
-                                    .padding(.bottom, 3)
+                                coreShape(Space.s1 / 2).fill(SessionInk.ink.opacity(0.6)).frame(height: 2).padding(
+                                    .horizontal, 4
+                                )
+                                .padding(.bottom, 3)
                             }
                             Text("\(t.number)").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
                                 .padding(.leading, 6).padding(.bottom, 7)
@@ -302,13 +299,13 @@ struct TurnStrip: View {
                     } label: {
                         VStack(spacing: 0) {
                             Spacer(minLength: 0)
-                            coreShape(1)
+                            coreShape(Space.s1 / 2)
                                 .fill(last ? SessionInk.ink : SessionInk.ink.opacity(0.45))
                                 .frame(height: max(3, 26 * CGFloat(secs / max(top, 1))))
                         }
                         .frame(maxWidth: .infinity).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CoreQuietPressStyle(radius: Radius.chip, scale: 1, hoverFill: true))
                     .help(Self.help(group))
                     .padding(.leading, group.contains(where: \.interrupted) ? 2 : 0)
                 }
@@ -413,7 +410,7 @@ struct FlowRow: Layout {
 private struct CardSurface: ViewModifier {
     func body(content: Content) -> some View {
         if ScrollBench.off.contains("cardblur") {
-            content.background(SessionInk.card, in: coreShape(12))
+            content.background(SessionInk.card, in: coreShape(Radius.cardMac))
         } else {
             content.coreWell(radius: 12)  // follows the Appearance setting (Look)
         }

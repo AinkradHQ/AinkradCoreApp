@@ -18,6 +18,8 @@ struct NewSessionSheet: View {
     @State private var chainID: Int64?
     @State private var notice: InlineNotice?
     @State private var busy = false
+    @State private var folderTouched = false
+    @State private var repoTouched = false
     @Environment(\.corePalette) private var palette
 
     enum Place: String, CaseIterable, Sendable { case fresh, folder, repo }
@@ -78,7 +80,9 @@ struct NewSessionSheet: View {
                                 CoreSelect(
                                     "Runner", selection: Binding(get: { runnerID ?? "" }, set: { runnerID = $0 }),
                                     options: model.runners.map {
-                                        CoreSelectOption($0.id, $0.name, note: $0.online ? nil : "offline")
+                                        CoreSelectOption(
+                                            $0.id, $0.name, note: $0.online ? nil : "offline, can't start here",
+                                            enabled: $0.online)
                                     })
                                 hint(runnerLine)
                             }
@@ -103,13 +107,23 @@ struct NewSessionSheet: View {
                         case .fresh: EmptyView()
                         case .folder:
                             HStack(alignment: .top, spacing: Space.s3) {
-                                CoreTextField("Folder", placeholder: "/path/on/the/runner", text: $folder, mono: true)
+                                CoreTextField(
+                                    "Folder", placeholder: "/path/on/the/runner", text: $folder,
+                                    error: folderTouched && folder.trimmingCharacters(in: .whitespaces).isEmpty
+                                        ? "Choose the folder to work in" : nil, mono: true
+                                )
+                                .onChange(of: folder) { _, _ in folderTouched = true }
                                 CoreTextField("Start from", placeholder: "main", text: $base, mono: true)
                             }
                             hint("The folder must be a git repo. The session works in its own copy of it.")
                         case .repo:
                             HStack(alignment: .top, spacing: Space.s3) {
-                                CoreTextField("Repository", placeholder: "AinkradCore", text: $repo, mono: true)
+                                CoreTextField(
+                                    "Repository", placeholder: "AinkradCore", text: $repo,
+                                    error: repoTouched && repo.trimmingCharacters(in: .whitespaces).isEmpty
+                                        ? "Name the repository to work in" : nil, mono: true
+                                )
+                                .onChange(of: repo) { _, _ in repoTouched = true }
                                 CoreTextField("Branch", placeholder: "feat/my-branch", text: $branch, mono: true)
                             }
                             hint("Works in its own copy of the repo on the runner, so your branch stays as it is.")
@@ -132,7 +146,7 @@ struct NewSessionSheet: View {
             CoreDialogFooter(
                 cancel: CoreAction("Cancel", key: .cancel) { model.shell.closeDialog() },
                 primary: CoreAction(
-                    busy ? "Starting…" : notice == nil ? "Start AI session" : "Try again", key: .command
+                    busy ? "Starting…" : notice == nil ? "Start AI Session" : "Try Again", key: .command
                 ) {
                     if ready { start() }
                 }, busy: busy, enabled: ready || busy)

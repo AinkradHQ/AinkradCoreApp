@@ -50,7 +50,7 @@ struct InboxView: View {
         let hue = n == 0 ? GlassInk.green : GlassInk.amber
         return HStack(spacing: Space.s4) {
             IconTile(n == 0 ? "checkmark.seal.fill" : "hand.raised.fill", hue: hue, size: 52, bounce: n)
-                .shadow(color: hue.opacity(0.5), radius: 14)
+
             VStack(alignment: .leading, spacing: 3) {
                 Text(
                     n == 0
@@ -65,7 +65,7 @@ struct InboxView: View {
             Spacer(minLength: 0)
         }
         .padding(Space.s4)
-        .background(hue.opacity(0.1), in: coreShape(Radius.cardMac))
+        .coreWell()
         .animation(.smooth(duration: 0.4), value: n)
     }
 
@@ -87,7 +87,7 @@ struct InboxView: View {
             )
             .coreFont(size: MacTextSize.body, weight: .semibold)
             Spacer(minLength: 0)
-            AppActionTile(title: "Open session", symbol: "arrow.up.right", key: "", hue: hue) {
+            AppActionTile(title: "Open AI Session", symbol: "arrow.up.right", key: "", hue: hue) {
                 model.openSession(r.session)
             }
         }

@@ -27,11 +27,6 @@ struct SessionHero: View {
             HStack(alignment: .center, spacing: Space.s3) {
                 titleLine
                 Spacer(minLength: Space.s3)
-                if empty {
-                    Button("Advanced…") { model.openNewSession(advanced: true) }
-                        .buttonStyle(CoreButtonStyle(.secondary, size: .small))
-                        .help("Choose the tool, runner, folder or repo, model and account order")
-                }
                 // The session's actions always live here (one home, one name each); the panel holds information.
                 Group {
                     if !panel && !panelRoom { detailsButton }
@@ -45,14 +40,7 @@ struct SessionHero: View {
                 strip(tone: st.tone).transition(reduce ? .opacity : .opacity.combined(with: .offset(y: -Space.s2)))
             }
             if let stop = model.stopping[session.id], session.live {
-                Label(
-                    stop == .killing
-                        ? "Killing: stopping it on the runner now."
-                        : "Cancelling: it finishes the tool call in flight, then ends. K kills at once.",
-                    systemImage: "hourglass"
-                )
-                .coreFont(size: MacTextSize.meta, weight: .semibold).foregroundStyle(GlassInk.amberInk)
-                .accessibilityIdentifier("session-stopping")
+                StoppingLine(model: model, id: session.id, kind: stop)
             }
         }
         .foregroundStyle(palette.text)
@@ -86,7 +74,7 @@ struct SessionHero: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    /// A session with nothing in it yet is the quick "New AI session" page: the header offers Advanced….
+    /// A session with nothing in it yet is the quick "New AI Session" page (its Advanced… button is on the page).
     private var empty: Bool {
         session.live && model.transcripts[session.id]?.entries.isEmpty == true
             && model.transcripts[session.id]?.hasEarlier != true
@@ -137,7 +125,7 @@ struct SessionHero: View {
         if let w = session.resumes, w > 0 { facts.append(("Woke up", w == 1 ? "1 time" : "\(w) times")) }
         let burn = model.sessions.burn[session.id] ?? []
         return VStack(alignment: .leading, spacing: Space.s2) {
-            HStack(alignment: .center, spacing: Space.s5) {
+            FlowRow(spacing: Space.s5) {
                 ForEach(Array(facts.enumerated()), id: \.offset) { _, f in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(f.0).coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
@@ -145,11 +133,10 @@ struct SessionHero: View {
                             .truncationMode(.middle).monospacedDigit().help(f.1)
                     }
                 }
-                Spacer(minLength: Space.s3)
-                if burn.count >= 2 {
-                    CoreSpark(burn, tone: tone == .fail ? .fail : .done).frame(width: Space.s8 * 4, height: Space.s8)
-                        .help("Tokens used, as this Mac saw them change")
-                }
+            }
+            if burn.count >= 2 {
+                CoreSpark(burn, tone: tone == .fail ? .fail : .done).frame(width: Space.s8 * 4, height: Space.s8)
+                    .help("Tokens used, as this Mac saw them change")
             }
             if let l = model.ledgers[session.id] { SessionSpendStrip(session: session, ledger: l).transition(.opacity) }
         }
@@ -162,7 +149,9 @@ struct SessionHero: View {
         let r = model.runnerName(session.runner)
         if model.waiting(session.id) { return "Waiting for your approval below." }
         switch session.state {
-        case .starting: return "Waiting for \(r) to launch \(session.harness). This usually takes a few seconds."
+        case .starting:
+            return
+                "Waiting for \(r) to launch \(AgentWords.toolName(session.harness)). This usually takes a few seconds."
         case .waiting: return "It finished its turn. Type your next message."
         case .interrupted: return "\(r) restarted. It resumes by itself."
         case .lost: return "\(r) dropped it and could not resume it. The transcript up to that point is kept."
@@ -180,6 +169,41 @@ struct SessionHero: View {
             default: return "The Core did not say how it ended."
             }
         default: return "Working on \(r)."
+        }
+    }
+}
+
+/// "Cancelling…" under the header. K kills at once; after about 10 s of waiting the way out is a button too (U-2).
+private struct StoppingLine: View {
+    @Bindable var model: AgentsModel
+    let id: String
+    let kind: StopKind
+    @State private var late = false
+
+    var body: some View {
+        HStack(spacing: Space.s2) {
+            Label(
+                kind == .killing
+                    ? "Killing: stopping it on the runner now."
+                    : late
+                        ? "Still cancelling. It has not stopped yet."
+                        : "Cancelling: it finishes the tool call in flight, then ends. K kills at once.",
+                systemImage: "hourglass"
+            )
+            .coreFont(size: MacTextSize.meta, weight: .semibold).foregroundStyle(GlassInk.amberInk)
+            .accessibilityIdentifier("session-stopping")
+            if late && kind == .cancelling {
+                Button("Kill…") { model.confirmKill(id) }
+                    .buttonStyle(CoreButtonStyle(.quietDanger, size: .small)).environment(\.coreKeycap, "K")
+                    .help("Stop it at once on its runner (K). It can leave files half-written.")
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.out(Motion.ui), value: late)
+        .task(id: kind) {
+            late = false
+            try? await Task.sleep(for: .seconds(10))
+            late = true
         }
     }
 }

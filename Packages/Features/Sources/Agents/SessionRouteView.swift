@@ -54,7 +54,7 @@ struct SessionRouteCues: View {
                 }
                 if session.live, let u = SessionCues.upstream(r.upstreamClass) {
                     CoreNotice(symbol: "exclamationmark.triangle", title: u, tone: .warn)
-                        .help("The provider's last answer to this session: \(r.upstreamClass ?? "")")
+                        .help("The provider's last answer to this AI session was a problem on its side.")
                 }
                 if let run = r.run, let list = model.attempts[run], list.count > 1 {
                     AttemptList(model: model, attempts: list, current: session.id)
@@ -80,7 +80,7 @@ private struct AttemptList: View {
                     model.openSession(a.id)
                 } label: {
                     HStack(spacing: Space.s2) {
-                        Image(systemName: a.id == current ? "circle.inset.filled" : "square.stack")
+                        Image(systemName: a.id == current ? "square.inset.filled" : "square.stack")
                             .foregroundStyle(a.id == current ? GlassInk.accentInk(paneAccent) : GlassInk.secondary)
                         Text(SessionCues.attempt(a))
                         if let acc = a.route?.account, let n = model.accountNames[acc] {
@@ -90,7 +90,7 @@ private struct AttemptList: View {
                     }
                     .coreFont(size: MacTextSize.body).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 1, hoverFill: true))
                 .help("Open this attempt")
             }
         }

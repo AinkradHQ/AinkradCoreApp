@@ -52,7 +52,7 @@ struct AgentChainsSection: View {
             ForEach(0..<3, id: \.self) { _ in CoreSkeleton(coreShape(Radius.cardMac)).frame(height: 52) }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading the AI sessions")
+        .accessibilityLabel("Loading account orders")
     }
 
     @ViewBuilder private var ready: some View {

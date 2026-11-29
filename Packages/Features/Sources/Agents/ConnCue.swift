@@ -47,7 +47,7 @@ struct ConnCue: View {
     var body: some View {
         let refused = ok == false
         HStack(spacing: Space.s2) {
-            Image(systemName: refused ? "exclamationmark.triangle" : ok == nil ? "link" : "checkmark.circle")
+            Image(systemName: refused ? "exclamationmark.triangle" : ok == nil ? "link" : "checkmark")
                 .foregroundStyle(refused ? GlassInk.amberInk : SessionInk.text2)
             Text(
                 refused
@@ -57,8 +57,9 @@ struct ConnCue: View {
             .coreFont(size: MacTextSize.meta).foregroundStyle(refused ? GlassInk.primary : SessionInk.text2)
             .lineLimit(2)
             if refused, let openConnections {
-                Button("Allow in Connections", action: openConnections).buttonStyle(.plain)
-                    .coreFont(size: MacTextSize.meta, weight: .semibold).foregroundStyle(GlassInk.accentInk(paneAccent))
+                Button("Allow in Connections", action: openConnections)
+                    .buttonStyle(CoreButtonStyle(.plain, size: .small))
+                    .help("Open Connections to allow this tool")
             }
         }
         .padding(.horizontal, Space.s2).padding(.vertical, Space.s1)

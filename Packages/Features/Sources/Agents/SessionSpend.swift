@@ -114,14 +114,7 @@ struct SessionSpendStrip: View {
                             : AgentWords.exactCost(ledger.costMicros).map { "From Core's ledger · \($0)" }
                                 ?? "From Core's ledger")
             if let share {
-                GeometryReader { g in
-                    ZStack(alignment: .leading) {
-                        coreShape(3).fill(GlassInk.track.opacity(0.6))
-                        coreShape(3).fill(hue).frame(width: g.size.width * min(1, share))
-                    }
-                }
-                .frame(width: 140, height: 6)
-                .animation(.smooth(duration: 0.6), value: share)
+                CoreMeter(share, low: (share) >= 0.8, label: "Budget used").frame(width: 140)
             }
         }
         .coreFont(size: MacTextSize.meta)

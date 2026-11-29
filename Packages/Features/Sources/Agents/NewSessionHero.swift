@@ -17,7 +17,7 @@ struct NewSessionHero: View {
         VStack(spacing: Space.s3) {
             IconTile("bubble.left", hue: GlassInk.accent(paneAccent), size: Space.s8 + Space.s5)
                 .accessibilityHidden(true)
-            Text("New AI session").coreFont(size: MacTextSize.large, weight: .semibold).accessibilityAddTraits(
+            Text("New AI Session").coreFont(size: MacTextSize.large, weight: .semibold).accessibilityAddTraits(
                 .isHeader)
             Text("It is open and waiting. Type your first message, like typing `claude` in a terminal.")
                 .foregroundStyle(palette.text2).multilineTextAlignment(.center).frame(maxWidth: Space.s8 * 15)
@@ -29,7 +29,9 @@ struct NewSessionHero: View {
                 CoreChip(session.project ?? "Fresh folder", symbol: "folder")
                 CoreChip(session.model ?? "Default model")
                 Button("Advanced…") { model.openNewSession(advanced: true) }
-                    .buttonStyle(CoreButtonStyle(.plain, size: .small))
+                    .buttonStyle(CoreButtonStyle(.plain, size: .small)).keyboardShortcut(
+                        "n", modifiers: [.command, .option]
+                    ).environment(\.coreKeycap, "⌥⌘N")
                     .help("Choose the tool, runner, folder or repo, model and account order")
             }
             if !places.isEmpty {

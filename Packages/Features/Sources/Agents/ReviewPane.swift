@@ -141,17 +141,20 @@ struct ReviewPane: View {
 
     private func bulk(_ files: [FileTouch]) -> some View {
         HStack(spacing: Space.s2) {
-            Button("Accept all") { for f in files { store.set(session.id, f.path, .accepted) } }
+            Button("Accept All") { for f in files { store.set(session.id, f.path, .accepted) } }
                 .buttonStyle(CoreButtonStyle(.secondary, size: .small)).fixedSize()
                 .help("Accept every changed file")
-            Button("Revert all") {
+            Button("Revert All") {
                 let id = session.id
                 let paths = files.map(\.path)
                 Task { await model.revert(id, paths: paths) }
             }
             .buttonStyle(CoreButtonStyle(.quietDanger, size: .small)).fixedSize()
             .disabled(!model.canWrite(session))
-            .help("Put every changed file back as it was")
+            .help(
+                model.canWrite(session)
+                    ? "Put every changed file back as it was"
+                    : "This AI session can't change files now, so nothing can be put back.")
         }
     }
 
@@ -189,11 +192,14 @@ struct ReviewPane: View {
                     .buttonStyle(CoreButtonStyle(.prominent, size: .small)).help("Mark this file as reviewed")
                 Button("Revert") { Task { await model.revert(id, paths: [f.path]) } }
                     .buttonStyle(CoreButtonStyle(.quietDanger, size: .small)).disabled(!writable)
-                    .help("Put this file back as it was before this session's edits")
+                    .help(
+                        writable
+                            ? "Put this file back as it was before this session's edits"
+                            : "This AI session can't change files now, so nothing can be put back.")
             }
             CoreTextArea(
                 nil, placeholder: "Comment on this file", text: $comment, minHeight: Space.s8, maxHeight: Space.s8 * 3)
-            Button("Send comment") {
+            Button("Send Comment") {
                 let text = comment.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { return }
                 comment = ""
@@ -201,7 +207,11 @@ struct ReviewPane: View {
             }
             .buttonStyle(CoreButtonStyle(.secondary, size: .small))
             .disabled(!writable || comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .help("Send this comment in the conversation")
+            .help(
+                !writable
+                    ? "This AI session takes no messages now."
+                    : comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? "Write a comment first" : "Send this comment in the conversation")
         }
     }
 }

@@ -37,11 +37,14 @@ struct DiffBlock: View {
     @Environment(\.coreAccent) private var paneAccent
     let lines: [DiffLine]
     static let fold = 14
+    /// An expanded diff stops here; the rest is one click away in Review (a 5,000-line Write froze the scroll).
+    static let cap = 500
     @State private var all = false
+    @Environment(\.sessionUI) private var ui
     @Environment(\.corePalette) private var palette
 
     var body: some View {
-        let shown = all ? lines : Array(lines.prefix(Self.fold))
+        let shown = Array(lines.prefix(all ? Self.cap : Self.fold))
         VStack(alignment: .leading, spacing: 0) {
             if lines.isEmpty {
                 // An edit the tool reported without its lines (a plain Edit/Write step).
@@ -70,11 +73,21 @@ struct DiffBlock: View {
                     (l.kind == .added ? "Added: " : l.kind == .removed ? "Removed: " : "") + l.text)
             }
             if lines.count > Self.fold {
-                Button(all ? "Show less" : "Show \(lines.count - Self.fold) more lines") { all.toggle() }
-                    .buttonStyle(.plain).coreFont(size: MacTextSize.meta).foregroundStyle(
-                        GlassInk.accentInk(paneAccent)
-                    )
-                    .padding(Space.s2)
+                HStack(spacing: Space.s2) {
+                    Button(all ? "Show Less" : "Show \(min(lines.count, Self.cap) - Self.fold) More Lines") {
+                        all.toggle()
+                    }
+                    .buttonStyle(CoreButtonStyle(.plain, size: .small))
+                    .help(all ? "Fold the diff back to its first lines" : "Show more of the changed lines")
+                    if all, lines.count > Self.cap, let ui {
+                        Text("Showing the first \(Self.cap) of \(lines.count) lines")
+                            .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
+                        Button("Open in Review") { ui.reviewing = true }
+                            .buttonStyle(CoreButtonStyle(.secondary, size: .small)).environment(\.coreKeycap, "⇧⌘R")
+                            .help("See every changed line in Review (⇧⌘R)")
+                    }
+                }
+                .padding(Space.s2)
             }
         }
         .textSelection(.enabled)

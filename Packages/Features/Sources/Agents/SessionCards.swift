@@ -45,12 +45,7 @@ struct ChangesCard: View {
         let top = max(files.map { $0.added + $0.removed }.max() ?? 1, 1)
         return VStack(alignment: .leading, spacing: Space.s2) {
             // One segment per file, filled as it is reviewed.
-            HStack(spacing: 2) {
-                ForEach(files) { f in
-                    coreShape(2).fill(segment(store.state(session.id, f.path))).frame(height: 4)
-                }
-            }
-            .animation(Motion.out(0.22), value: reviewed)
+            CoreMeter(Double(reviewed) / Double(max(files.count, 1)), label: "Files reviewed")
             HStack {
                 Text("+\(files.map(\.added).reduce(0, +))").foregroundStyle(palette.tone(.run).ink)
                     + Text(" −\(files.map(\.removed).reduce(0, +))").foregroundStyle(SessionInk.bad)
@@ -92,9 +87,9 @@ struct ChangesCard: View {
                 Spacer(minLength: Space.s2)
                 // The diff bar: added then removed, scaled to the biggest change in the session.
                 HStack(spacing: 1) {
-                    coreShape(1).fill(palette.tone(.run).ink)
+                    coreShape(Space.s1 / 2).fill(palette.tone(.run).ink)
                         .frame(width: 40 * CGFloat(f.added) / CGFloat(top))
-                    coreShape(1).fill(SessionInk.bad).frame(width: 40 * CGFloat(f.removed) / CGFloat(top))
+                    coreShape(Space.s1 / 2).fill(SessionInk.bad).frame(width: 40 * CGFloat(f.removed) / CGFloat(top))
                 }
                 .frame(width: 40, height: 6, alignment: .leading)
                 Text(f.created ? "+\(f.added) new" : "+\(f.added) −\(f.removed)").coreFont(size: MacTextSize.meta)
@@ -140,12 +135,13 @@ struct SubAgentsCard: View {
     var stop: ((SubAgentInfo) -> Void)?
     @State private var open: String?
     @Environment(\.sessionUI) private var ui
+    @Environment(\.sessionOver) private var over
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        let working = list.filter { $0.ok == nil }.count
+        let working = over ? 0 : list.filter { $0.ok == nil }.count
         SideCard(
-            id: "agents", title: "Sub-agents", count: "\(list.count)",
+            id: "agents", title: "Helpers", count: "\(list.count)",
             summary: working > 0 ? "\(working) working" : "all finished"
         ) {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -174,36 +170,29 @@ struct SubAgentsCard: View {
                     Image(systemName: Self.symbol(a.type)).foregroundStyle(SessionInk.text2).frame(width: Space.s4)
                     Text(a.task).coreFont(size: MacTextSize.body).foregroundStyle(SessionInk.text).lineLimit(1)
                     Spacer(minLength: Space.s2)
-                    Text(a.ok == nil ? AgentWords.clock(seconds) : "\(coreDecimal(seconds, 1)) s")
+                    Text(a.ok == nil && !over ? AgentWords.clock(seconds) : "\(coreDecimal(seconds, 1)) s")
                         .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2).monospacedDigit()
-                        // A working agent's timer rolls to each new second.
+                        // A working helper's timer rolls to each new second.
                         .contentTransition(.numericText(countsDown: false))
                         .animation(Motion.out(0.3), value: Int(seconds))
                 }
                 HStack(spacing: Space.s2) {
-                    GeometryReader { g in
-                        ZStack(alignment: .leading) {
-                            coreShape(2).fill(SessionInk.selected)
-                            coreShape(2).fill(a.ok == false ? SessionInk.bad : SessionInk.ink.opacity(0.7))
-                                .frame(width: g.size.width * CGFloat(min(seconds / scale, 1)))
-                                .animation(Motion.out(0.9), value: seconds)
-                            // Working: a soft highlight sweeps along the whole bar, so it reads as busy, not stuck.
-                            if a.ok == nil { WorkingSheen() }
-                        }
-                    }
-                    .frame(height: 4)
-                    .padding(.leading, Space.s4 + Space.s2)
+                    CoreMeter(min(seconds / scale, 1), low: a.ok == false, label: "Time taken")
+                        .padding(.leading, Space.s4 + Space.s2)
                     HStack(spacing: Space.s1) {
-                        if a.ok == nil {
-                            TurningIcon(symbol: "circle.dotted")
+                        if a.ok == nil && !over {
+                            // Working: the one working bar, with the state word.
+                            CoreWorkingBar(width: Space.s6)
+                        } else if a.ok == nil {
+                            Image(systemName: "pause")
                         } else {
                             Image(systemName: a.ok == true ? "checkmark" : "xmark")
                         }
-                        Text(a.state.word)
+                        Text(a.ok == nil && over ? "Stopped" : a.state.word)
                     }
                     .coreFont(size: MacTextSize.meta)
                     .foregroundStyle(a.ok == false ? SessionInk.bad : SessionInk.text2)
-                    .frame(width: 72, alignment: .trailing)
+                    .frame(width: 96, alignment: .trailing)
                 }
             }
             .padding(.vertical, Space.s1).contentShape(Rectangle())
@@ -244,7 +233,7 @@ struct SubAgentsCard: View {
         if a.ok == nil, let stop {
             Button("Stop") { stop(a) }
                 .buttonStyle(CoreButtonStyle(.secondary, size: .small))
-                .help("Stop this sub-agent; the rest of the turn goes on")
+                .help("Stop this helper; the rest of the turn goes on")
         }
         if a.ok == false, let again {
             Button("Run Again") { again(a) }
@@ -261,51 +250,6 @@ struct SubAgentsCard: View {
         case let t where t.contains("review"): "eye"
         default: "person.crop.square"
         }
-    }
-}
-
-// MARK: Tasks
-
-/// The agent's own to-do list: "4 of 5" with a segmented bar, the current item moving.
-struct TasksCard: View {
-    let items: [TodoItem]
-
-    var body: some View {
-        let done = items.filter { $0.status == .completed }.count
-        let now = items.first { $0.status == .inProgress }
-        SideCard(
-            id: "tasks", title: "Tasks", foldedAtFirst: true, count: "\(done) of \(items.count)",
-            summary: now?.text ?? ""
-        ) {
-            VStack(alignment: .leading, spacing: Space.s2) {
-                HStack(spacing: 2) {
-                    ForEach(Array(items.enumerated()), id: \.offset) { _, t in
-                        ZStack(alignment: .leading) {
-                            coreShape(2).fill(
-                                t.status == .completed ? SessionInk.ink.opacity(0.7) : SessionInk.selected)
-                            if t.status == .inProgress { CoreWorkingBar() }
-                        }
-                        .frame(height: 4).clipped()
-                    }
-                }
-                ForEach(Array(items.enumerated()), id: \.offset) { _, t in
-                    Label(
-                        t.text,
-                        systemImage: t.status == .completed
-                            ? "checkmark.square.fill" : t.status == .inProgress ? "square.lefthalf.filled" : "square"
-                    )
-                    .coreFont(size: MacTextSize.meta)
-                    .foregroundStyle(t.status == .completed ? SessionInk.text2 : SessionInk.text)
-                    .strikethrough(t.status == .completed)
-                }
-            }
-        }
-    }
-
-    /// The newest to-do list in the transcript.
-    static func latest(_ entries: [TranscriptEntry]) -> [TodoItem]? {
-        for e in entries.reversed() { if case .toolTodos(_, let items) = e.kind, !items.isEmpty { return items } }
-        return nil
     }
 }
 
@@ -412,20 +356,9 @@ struct UsageCard: View {
             action: model.canWrite(session) ? ("Compact", "⇧⌘K", { model.drafts[session.id] = "/compact " }) : nil
         ) {
             VStack(alignment: .leading, spacing: Space.s3) {
-                // A quiet two-way switch: the chosen view on a light fill, never the accent.
-                HStack(spacing: 2) {
-                    ForEach([(0, "Context"), (1, "Cost per turn")], id: \.0) { i, t in
-                        Button(t) { view = i }
-                            .buttonStyle(.plain).coreFont(
-                                size: MacTextSize.meta, weight: view == i ? .semibold : .regular
-                            )
-                            .foregroundStyle(view == i ? SessionInk.text : SessionInk.text2)
-                            .padding(.horizontal, Space.s2).frame(minHeight: 22)
-                            .background(view == i ? SessionInk.selected : .clear, in: coreShape(6))
-                    }
-                }
-                .padding(2).background(SessionInk.row, in: coreShape(8))
-                .accessibilityElement(children: .contain).accessibilityLabel("Usage view")
+                CoreSegmented(
+                    "Usage view", segments: [CoreSegment(0, "Context"), CoreSegment(1, "Cost per turn")],
+                    selection: $view)
                 if view == 0 { context(ctx, used: used, window: window) } else { costs }
             }
             .animation(Motion.calm(Motion.out(0.22), reduce), value: view)
@@ -436,14 +369,7 @@ struct UsageCard: View {
         VStack(alignment: .leading, spacing: Space.s2) {
             Text(ctx.text).coreFont(size: MacTextSize.body, weight: .semibold).foregroundStyle(SessionInk.text)
                 .contentTransition(.numericText())
-            // 20 blocks of the window, filled as it is used.
-            HStack(spacing: 2) {
-                ForEach(0..<20, id: \.self) { i in
-                    coreShape(2).fill(Double(i) < ctx.fill * 20 ? SessionInk.ink.opacity(0.7) : SessionInk.selected)
-                        .frame(height: 8)
-                }
-            }
-            .animation(Motion.out(0.26), value: ctx.fill)
+            CoreMeter(ctx.fill, low: ctx.fill > 0.8, height: Space.s2, label: "Context used")
             Text(
                 "\(AgentWords.tokens(session.usage?.input ?? 0)) in · \(AgentWords.tokens(session.usage?.output ?? 0)) out"
             )
@@ -469,7 +395,7 @@ struct UsageCard: View {
                             SessionInk.text2
                         )
                         .monospacedDigit().contentTransition(.numericText())
-                        coreShape(3).fill(SessionInk.ink.opacity(now ? 0.35 : 0.7))
+                        coreShape(Radius.chip).fill(SessionInk.ink.opacity(now ? 0.35 : 0.7))
                             .frame(width: 32, height: max(4, 56 * CGFloat(c) / CGFloat(top)))
                             .animation(Motion.out(0.3), value: c)
                         Text(now ? "Now" : "Turn \(n)").coreFont(size: MacTextSize.meta).foregroundStyle(
@@ -485,47 +411,5 @@ struct UsageCard: View {
             PanelRow(label: "This session", value: AgentWords.cost(session.usage?.costMicros) ?? "—")
         }
         .transition(.opacity)
-    }
-}
-
-/// A soft light band sweeping along a bar every 1.6 s: the working sub-agent's bar (Ahmed, 2026-11-16: "add some
-/// animation to the working agents"). It runs under Reduce Motion too, as he asked for this movement; it is the only
-/// thing moving in the card, never a pulse.
-struct WorkingSheen: View {
-    var period = 1.6
-
-    var body: some View {
-        if ScrollBench.off.contains("anims") { Color.clear } else { sheen }
-    }
-
-    private var sheen: some View {
-        GeometryReader { g in
-            TimelineView(.animation) { ctx in
-                let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
-                let band = max(g.size.width * 0.3, 24)
-                LinearGradient(
-                    colors: [.clear, SessionInk.text.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing
-                )
-                .frame(width: band)
-                .offset(x: -band + (g.size.width + band) * CGFloat(t))
-            }
-        }
-        .clipShape(coreShape(2))
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
-/// A symbol turning slowly (one turn in 2.4 s), for "working".
-struct TurningIcon: View {
-    let symbol: String
-    var period = 2.4
-
-    var body: some View {
-        TimelineView(.animation(paused: ScrollBench.off.contains("anims"))) { ctx in
-            let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
-            Image(systemName: symbol).rotationEffect(.degrees(360 * t))
-        }
-        .accessibilityHidden(true)
     }
 }

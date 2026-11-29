@@ -159,7 +159,7 @@ struct MarkdownText: View {
                         // small rounded square (the mockup's), not a dot character.
                         Group {
                             if marker == "•" {
-                                coreShape(1.5).fill(SessionInk.text2).frame(width: 5, height: 5).offset(y: -1)
+                                coreShape(Space.s1 / 2).fill(SessionInk.text2).frame(width: 5, height: 5).offset(y: -1)
                             } else {
                                 Text(marker).foregroundStyle(SessionInk.text2).monospacedDigit()
                             }
@@ -220,12 +220,15 @@ private struct CodeBlock: View {
                         }
                         .help("Write this to \(target)")
                     } else if !apply.files.isEmpty {
-                        Menu {
-                            ForEach(apply.files, id: \.self) { f in Button(f) { apply.write(f, text) } }
-                        } label: {
-                            Image(systemName: "square.and.arrow.down")
+                        CoreDropdown(
+                            items: apply.files.map { f in CoreDropdownItem(f) { apply.write(f, text) } }
+                        ) {
+                            Image(systemName: "square.and.arrow.down").coreFont(size: MacTextSize.body)
+                                .foregroundStyle(GlassInk.secondary)
+                                .frame(width: MacSize.controlSm, height: MacSize.controlSm)
+                                .contentShape(coreShape(Radius.control))
                         }
-                        .menuStyle(.borderlessButton).fixedSize().help("Apply to a file: pick which")
+                        .help("Apply to a file: pick which").accessibilityLabel("Apply to a file")
                     }
                 }
                 CoreIconButton(symbol: "text.alignleft", label: wrap ? "Do not wrap lines" : "Wrap lines") {
@@ -301,10 +304,15 @@ private struct MarkdownImage: View {
                         CoreSkeleton(coreShape(Radius.cardMac)).frame(width: Space.s8 * 8, height: Space.s8 * 5)
                     }
                 }
-            } else if let img = NSImage(
-                contentsOf: URL(fileURLWithPath: src.hasPrefix("file://") ? String(src.dropFirst(7)) : src))
+            } else if FileManager.default.fileExists(
+                atPath: src.hasPrefix("file://") ? String(src.dropFirst(7)) : src)
             {
-                picture(Image(nsImage: img))
+                FileImage(
+                    url: URL(fileURLWithPath: src.hasPrefix("file://") ? String(src.dropFirst(7)) : src),
+                    maxPixel: 1600, fill: false
+                ) { fallback }
+                .frame(maxWidth: Space.s8 * 18, maxHeight: Space.s8 * 12, alignment: .leading)
+                .clipShape(coreShape(Radius.cardMac)).help(alt.isEmpty ? src : alt)
             } else {
                 fallback
             }
@@ -323,20 +331,17 @@ private struct MarkdownImage: View {
 }
 
 /// The last paragraph of an answer that is still being written: its text and a calm caret that breathes between faint and full
-/// about every 0.6 s. Reduce Motion: the caret stays, still and full.
+/// about every 0.6 s. Reduce Motion keeps the breath (opacity only).
 private struct CaretParagraph: View {
     @Environment(\.coreAccent) private var paneAccent
     let text: AttributedString
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        if reduce {
-            paragraph(on: true)
-        } else {
-            TimelineView(.periodic(from: .now, by: 0.6)) { ctx in
-                paragraph(on: Int(ctx.date.timeIntervalSinceReferenceDate / 0.6) % 2 == 0)
-                    .animation(Motion.out(0.3), value: Int(ctx.date.timeIntervalSinceReferenceDate / 0.6) % 2)
-            }
+        // Reduce Motion keeps the same 0.6 s breath: it is opacity only, never movement.
+        TimelineView(.periodic(from: .now, by: 0.6)) { ctx in
+            paragraph(on: Int(ctx.date.timeIntervalSinceReferenceDate / 0.6) % 2 == 0)
+                .animation(Motion.out(0.3), value: Int(ctx.date.timeIntervalSinceReferenceDate / 0.6) % 2)
         }
     }
 

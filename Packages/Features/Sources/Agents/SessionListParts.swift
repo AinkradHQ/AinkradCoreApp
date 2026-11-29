@@ -52,7 +52,7 @@ struct SessionSidebar: View {
     }
 }
 
-/// One sidebar entry: the name and its count; hover lightens it, the chosen one is a lifted well with an edge.
+/// One sidebar entry: the name and its count; hover lightens it, the chosen one is the quiet nav fill.
 private struct SidebarItem: View {
     let title: String
     let count: Int
@@ -74,7 +74,7 @@ private struct SidebarItem: View {
         }
         .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
         .clipShape(coreShape(Radius.control))
-        .background { if on { Color.clear.coreWell(radius: Radius.control, active: true) } }
+        .background { if on { coreShape(Radius.control).fill(palette.navActive) } }
         .foregroundStyle(on ? palette.text : palette.text2)
         .accessibilityLabel("\(title), \(count)")
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -130,10 +130,10 @@ struct SessionRow: View {
                 if hover {
                     HStack(spacing: Space.s1) {
                         mini(pinned ? "Unpin" : "Pin", "P", onPin)
-                        if session.live { mini("End…", nil, onEnd) }
+                        if session.live { mini("End…", "E", onEnd) }
                     }
                     .padding(.leading, Space.s2)
-                    .background(selected ? SessionInk.selected : SessionInk.hover, in: coreShape(Radius.control))
+                    .background(selected ? palette.navActive : SessionInk.hover, in: coreShape(Radius.control))
                     .transition(.opacity)
                 }
             }
@@ -155,7 +155,7 @@ struct SessionRow: View {
         .padding(.horizontal, Space.s3).frame(height: Space.s8 + Space.s1)
         .background {
             if selected {
-                coreShape(Radius.control).fill(SessionInk.selected)
+                coreShape(Radius.control).fill(palette.navActive)
             } else if hover {
                 coreShape(Radius.control).fill(SessionInk.hover)
             }
