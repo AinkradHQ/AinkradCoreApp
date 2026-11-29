@@ -27,6 +27,7 @@ public final class ProjectsModel {
     /// Every repo the picker listed this session, in the order first seen, so a pick survives a new search.
     @ObservationIgnored private var catalogSeen: [PickRepo] = []
     @ObservationIgnored private var catalogQuery = ""
+    @ObservationIgnored private var catalogGeneration = 0
     @ObservationIgnored private var catalogPage = 1
     /// Runners the Core has, for "Where it runs".
     private(set) var runners: [RunnerInfo] = []
@@ -44,6 +45,12 @@ public final class ProjectsModel {
     internal(set) var runnerSupported = false
     /// The project the New Project wizard just made: its review step shows that project's repos copying.
     internal(set) var wizardProjectID: Int64?
+    /// What the wizard held when its dialog closed, so New Project opens where it stopped (nil: nothing to keep).
+    internal(set) var wizardDraft: WizardDraft?
+    /// What a create in progress has done, for the wizard's setup list; nil when none runs.
+    internal(set) var creating: CreateProgress?
+    /// What the wizard's Brain step offers (`loadPlaces`).
+    internal(set) var places: [BrainPlace]?
 
     internal(set) var projects: [ProjectItem] = []
     var load: ProjectsLoad = .notConnected
@@ -51,19 +58,64 @@ public final class ProjectsModel {
     var filter = ""
     /// The project whose space is open (nil: the gallery).
     var openID: Int64?
-    /// The page of the open project's space.
-    var section = ProjectSection.overview
+    /// Details v2: the module each space shows (the rail's selection), by project id; key 0 is "no space open". Every pane
+    /// keeps its own, so two spaces never change page together.
+    internal(set) var modules: [Int64: ProjectModule] = [:]
+    /// The open Projects-pane space's module. `section` is the old name for it.
+    var module: ProjectModule {
+        get { modules[openID ?? 0] ?? .overview }
+        set { modules[openID ?? 0] = newValue }
+    }
+    func moduleOf(_ id: Int64) -> ProjectModule { modules[id] ?? .overview }
+    func go(_ m: ProjectModule, in id: Int64) { modules[id] = m }
+    /// How many spaces (the Projects pane, `project-*` panes) are showing each project now; their runs are kept fresh.
+    @ObservationIgnored private var viewing: [Int64: Int] = [:]
+    /// Projects whose Settings hold changes that are not saved.
+    @ObservationIgnored var drafts: Set<Int64> = []
+    func spaceAppeared(_ id: Int64) { viewing[id, default: 0] += 1 }
+    func spaceGone(_ id: Int64) {
+        guard let n = viewing[id] else { return }
+        viewing[id] = n > 1 ? n - 1 : nil
+        if n <= 1 { dropLiveWeb(id) }
+    }
+    /// The live view of each open project, shared by the Overview and the Live site page (one cookie jar, no reload on a switch).
+    @ObservationIgnored private var liveWebs: [Int64: LiveWebModel] = [:]
+    func liveWeb(for id: Int64) -> LiveWebModel {
+        if let m = liveWebs[id] { return m }
+        let m = LiveWebModel()
+        liveWebs[id] = m
+        return m
+    }
+    func dropLiveWeb(_ id: Int64) {
+        liveWebs[id]?.web?.stopLoading()
+        liveWebs[id] = nil
+    }
+    /// Every project a space shows: the Projects pane's and each pane of its own.
+    var openProjectIDs: Set<Int64> { Set(viewing.keys).union(openID.map { [$0] } ?? []) }
     /// The gallery card the arrow keys are on.
     var cursor: Int64?
-    /// ⌘N and the New Project button: the quick pop-over under the button.
-    var quickOpen = false
-    var quickName = ""
+    /// The gallery's All · Running · Archived switch.
+    var segment = GallerySegment.all
+    /// Archived projects the Core holds, read with every list (the Archived segment shows them).
+    internal(set) var archivedList: [ProjectItem] = []
+    /// When the list on screen was last read from the Core ("Showing the list from 4 min ago").
+    internal(set) var loadedAt: Date?
+    /// The cards have risen once: later visits to the gallery just fade in.
+    var galleryRisen = false
+    /// How many cards fit in a gallery row now (the arrow keys move by a row).
+    var galleryColumns = 3
+    /// Counts up to ask the gallery's Filter field for focus (⌘F, typing).
+    var filterFocus = 0
     /// What a run gets unless a project says otherwise (Settings > Projects > Options); nil until read, or on a Core without it.
     internal(set) var limits: ProjectLimits?
     internal(set) var limitsState = LimitsState.loading
     enum LimitsState: Equatable { case loading, ready, unsupported, failed }
-    /// A refusal from the Core for the write in flight, in words.
+    /// A refusal from the Core for the write in flight, in words (settings, repos, branch dialogs).
     internal(set) var writeError: String?
+    /// Why the New Project wizard's create failed. Apart from `writeError`, so one screen's refusal never shows in another.
+    internal(set) var wizardError: String?
+    /// "Open project" was pressed: the wizard that closes must not keep its draft.
+    internal(set) var wizardFinished = false
     internal(set) var busy = false
     /// A write came back `forbidden_scope`: this device can read but not change.
     internal(set) var readOnly = false
@@ -77,12 +129,21 @@ public final class ProjectsModel {
     @ObservationIgnored var liveParts: [Int64: LiveParts] = [:]
     /// Runner id to its name, for "on core-oracle".
     @ObservationIgnored var runnerNames: [String: String] = [:]
-    /// Bumps when the Core says a run or its setup changed, so the Run pages read again at once.
-    internal(set) var runTick = 0
+    /// Bumps, per project, when the Core says a run or its setup changed, so that project's pages read again at once.
+    internal(set) var runTicks: [Int64: Int] = [:]
+    func tick(_ id: Int64) -> Int { runTicks[id] ?? 0 }
+    /// Projects whose New Doc or New AI Session is being made now: a second click waits for the first.
+    internal(set) var creatingDoc: Set<Int64> = []
+    internal(set) var startingSession: Set<Int64> = []
+    /// What could not be read for a project's pages, by name (`sessions`, `room`), in words; cleared when the read works.
+    internal(set) var liveFailures: [Int64: [String: String]] = [:]
+    /// The service the Logs page shows first (Show Logs on a service); read once when the page opens.
+    internal(set) var logService: String?
     /// The last read of the Core failed: what is shown is how it last looked.
     @ObservationIgnored var coreSilent = false
-    /// Starts an AI session in a project (the app wires it to the AI Sessions app); returns the refusal in words.
-    @ObservationIgnored public var sessionStarter: (@MainActor (Int64) async -> String?)?
+    /// Starts an AI session in a project, with a first message when given (the app wires it to the AI Sessions app); returns the
+    /// refusal in words.
+    @ObservationIgnored public var sessionStarter: (@MainActor (Int64, String) async -> String?)?
     /// Opens an AI session in the AI Sessions app.
     @ObservationIgnored public var sessionOpener: (@MainActor (String) -> Void)?
     /// A run's log: the Core's routes for a project (and one run by id). The Debug demo brings its own.
@@ -90,6 +151,12 @@ public final class ProjectsModel {
     /// The Core speaks API minor 110 (private preview, colour, metrics, start steps, branch change, crash alerts): every one of
     /// those is gated on this, so an older Core behaves exactly as before.
     internal(set) var core110 = false
+    /// The Core speaks API minor 111 (the project kind). Older, the kind is kept on this Mac.
+    internal(set) var core111 = false
+    /// The Core speaks API minor 112: room and kinds at create, 50-repo from-github, delete, several kinds.
+    internal(set) var core112 = false
+    @ObservationIgnored private var minorsConnection: CoreConnection?
+    @ObservationIgnored let kinds: ProjectKinds
     /// Sends one signed request to the project preview route, and the Core's host (for redirects). Set with the connection.
     @ObservationIgnored var previewFetch: PreviewFetch?
     @ObservationIgnored var previewCoreHost: String?
@@ -111,6 +178,10 @@ public final class ProjectsModel {
     var demoPage = false
     /// Snapshots only: the words of a live view the Core could not show.
     var demoPreviewProblem: String?
+    /// Snapshots only: the Runs tab and the configuration the page opens on (nil is the Default), and Settings' unsaved limits.
+    var demoRunTab: RunConfigsModel.Tab?
+    var demoRunSelected: Int64?
+    var demoLimitsDraft: ProjectLimits?
     #endif
 
     /// The notes of the Docs page (R6-06): the Lore routes of the same Core.
@@ -127,13 +198,7 @@ public final class ProjectsModel {
     /// Opens a project's space on its Overview (from another app's link).
     public func openSpace(_ id: String) {
         guard let pid = Int64(id) else { return }
-        if ProjectsOptions.openIn == .newWorkspace, let p = project(pid) {
-            section = .overview
-            openInOwnPane(p)
-            return
-        }
-        section = .overview
-        show(project: pid)
+        openProject(pid)
     }
 
     public convenience init(host: any AdminHost) { self.init(host: host, defaults: .standard) }
@@ -141,6 +206,7 @@ public final class ProjectsModel {
     init(host: any AdminHost, defaults: UserDefaults) {
         self.host = host
         colours = ProjectColours(defaults: defaults)
+        kinds = ProjectKinds(defaults: defaults)
         #if DEBUG
         catalog = SampleRepoCatalog()
         #else
@@ -156,42 +222,82 @@ public final class ProjectsModel {
         logSources = { LiveRunLogSource(connection: connection, project: $0, run: $1) }
         catalog = LiveRepoCatalog(connection: connection)
         previewCoreHost = connection.endpoint.host
+        PreviewStore.shared.use(core: connection.endpoint.host)
         previewFetch = { method, target, headers, body in
             let r = try await connection.signedExchange(method: method, target: target, headers: headers, body: body)
             return PreviewReply(status: r.status, headers: r.headers, body: r.body)
         }
+        // One reload, after the Core has said what it speaks (a reload per minor made three that overwrote one another).
+        service = LiveProjectsService(connection: connection)
+        load = .loading
+        epoch += 1
+        minorsConnection = connection
         Task { [weak self] in
-            let new = await connection.serverSupports(minor: coreMinorProjects)
-            if let self, new != self.core110 {
-                self.core110 = new
-                if new { await self.reload() }
-            }
-            let ok = await connection.serverSupports(minor: coreMinorV010)
-            self?.runnerSupported = ok
-            self?.configsService = ok ? LiveRunConfigsService(connection: connection) : nil
-            self?.insightsService = ok ? LiveProjectInsightsService(connection: connection) : nil
+            guard let self else { return }
+            await self.readMinors(connection)
+            await self.reload()
         }
-        use(LiveProjectsService(connection: connection))
+    }
+
+    /// What the Core speaks, from the last handshake. Read at attach and again after each list read: at attach the first
+    /// handshake may not have happened yet, and every minor then read as missing (the wizard showed a single kind choice on
+    /// a Core that keeps several).
+    func readMinors(_ connection: CoreConnection) async {
+        let new = await connection.serverSupports(minor: coreMinorProjects)
+        let has111 = await connection.serverSupports(minor: coreMinorKinds)
+        let has112 = await connection.serverSupports(minor: 112)
+        let ok = await connection.serverSupports(minor: coreMinorV010)
+        guard minorsConnection === connection else { return }
+        if core110 != new { core110 = new }
+        if core111 != has111 { core111 = has111 }
+        if core112 != has112 { core112 = has112 }
+        if runnerSupported != ok || (ok && configsService == nil) {
+            runnerSupported = ok
+            configsService = ok ? LiveRunConfigsService(connection: connection) : nil
+            insightsService = ok ? LiveProjectInsightsService(connection: connection) : nil
+        }
     }
 
     func use(_ service: any ProjectsService) {
         self.service = service
+        epoch += 1
         load = .loading
         Task { await reload() }
     }
 
     public func detach() {
+        epoch += 1
+        minorsConnection = nil
         service = nil
         lore = nil
         runService = nil
         previewFetch = nil
         core110 = false
+        core111 = false
+        core112 = false
         crashes = [:]
         configsService = nil
         insightsService = nil
         projects = []
+        archivedList = []
+        runStates = [:]
         setupStates = [:]
         liveParts = [:]
+        runnerNames = [:]
+        runners = []
+        modules = [:]
+        runTicks = [:]
+        for id in Array(liveWebs.keys) { dropLiveWeb(id) }
+        PreviewStore.shared.use(core: nil)
+        catalog = NoRepoCatalog()
+        catalogState = .loading
+        catalogSeen = []
+        places = nil
+        wizardDraft = nil
+        wizardProjectID = nil
+        creating = nil
+        stale = nil
+        loadedAt = nil
         limits = nil
         limitsState = .loading
         pollTask?.cancel()
@@ -199,33 +305,92 @@ public final class ProjectsModel {
         load = .notConnected
         openID = nil
         cursor = nil
-        quickOpen = false
         readOnly = false
     }
 
     public var isConnected: Bool { service != nil }
     public func resync() { if service != nil { Task { await reload() } } }
 
-    /// An event from the Core that may change what the gallery shows.
+    /// How long events are gathered before the Core is read again: a burst of them costs one read.
+    @ObservationIgnored var eventDelay: Duration = .milliseconds(300)
+    @ObservationIgnored private var eventFlags = EventFlags()
+    @ObservationIgnored private var eventTask: Task<Void, Never>?
+    private struct EventFlags {
+        var list = false, run = false, sessions = false
+        var any: Bool { list || run || sessions }
+    }
+
+    /// An event from the Core that may change what the gallery or an open space shows.
     public func event(kind: String) {
-        if kind.hasPrefix("project.") { resync() }
-        // A run or its setup changed, or an AI session did: the open project's pages read again now, not at the next poll.
-        if kind.hasPrefix("project.run_") || kind == "project.spec_saved" || kind.hasPrefix("agent"), let id = openID {
-            if kind.hasPrefix("project.") { runTick += 1 }
-            Task {
-                await refreshRun(id)
-                await refreshSetup(id)
-                await refreshLive(id)
-            }
+        let run = kind.hasPrefix("project.run_") || kind == "project.spec_saved"
+        let sessions = ["agent.created", "agent.state", "agent.ended"].contains(kind)
+        guard kind.hasPrefix("project.") || sessions else { return }
+        eventFlags.list = eventFlags.list || kind.hasPrefix("project.")
+        eventFlags.run = eventFlags.run || run
+        eventFlags.sessions = eventFlags.sessions || sessions
+        guard eventTask == nil else { return }
+        eventTask = Task { [weak self] in
+            try? await Task.sleep(for: self?.eventDelay ?? .zero)
+            await self?.flushEvents()
         }
     }
 
+    /// The gathered events, answered once: the list, and every open space (the Projects pane's and the panes of their own).
+    func flushEvents() async {
+        let f = eventFlags
+        eventFlags = EventFlags()
+        eventTask = nil
+        guard f.any else { return }
+        let ids = openProjectIDs
+        if f.run { for id in ids { runTicks[id, default: 0] += 1 } }
+        let listed = f.list ? Task { await reload() } : nil
+        for id in ids {
+            if f.run {
+                await refreshRun(id)
+                await refreshSetup(id)
+                await refreshLive(id)
+            } else if f.sessions {
+                await refreshSessions(id)
+            }
+        }
+        await listed?.value
+    }
+
+    @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    @ObservationIgnored private var reloadDirty = false
+    /// Counts up when the connection changes: a read that started before it is dropped, never shown.
+    @ObservationIgnored private var epoch = 0
+
+    /// One read of the list at a time: one asked for while another is under way runs again after it (so it sees the newest
+    /// state), and every caller returns only when that run is done. Reads never overlap, so an older answer never lands
+    /// over a newer one.
     func reload() async {
+        guard service != nil else { return }
+        if let task = reloadTask {
+            reloadDirty = true
+            await task.value
+            return
+        }
+        let task = Task { [weak self] in
+            while let self, self.service != nil {
+                self.reloadDirty = false
+                await self.reloadOnce()
+                if !self.reloadDirty { break }
+            }
+            self?.reloadTask = nil
+        }
+        reloadTask = task
+        await task.value
+    }
+
+    private func reloadOnce() async {
         guard let service else { return }
+        let epoch = epoch
         do {
             var all = try await service.projects()
             // "Show archived projects" (Settings > Projects > Options): they come after the active ones in the same order.
-            if ProjectsOptions.showArchived { all += (try? await service.archivedProjects()) ?? [] }
+            let archived = (try? await service.archivedProjects()) ?? []
+            if ProjectsOptions.showArchived { all += archived }
             let list = all.sorted { ($0.archived ? 1 : 0, $1.updatedAt) < ($1.archived ? 1 : 0, $0.updatedAt) }
             // One read of each run, in parallel: the gallery's tags and the top bar need them.
             let runs = await withTaskGroup(of: (Int64, ProjectRunState?).self) { group in
@@ -236,9 +401,12 @@ public final class ProjectsModel {
                 for await (id, r) in group { if let r { out[id] = r } }
                 return out
             }
+            guard epoch == self.epoch else { return }
             runStates = runs
             // The setup of a project that never ran (and of the open one): spec present means ready to start.
-            let wanted = list.filter { !$0.repos.isEmpty && !$0.archived && (runs[$0.id] == nil || $0.id == openID) }
+            let wanted = list.filter {
+                !$0.repos.isEmpty && !$0.archived && (runs[$0.id] == nil || openProjectIDs.contains($0.id))
+            }
             let rs = runService
             let reads = await withTaskGroup(of: (Int64, SetupRead?).self) { group in
                 for p in wanted { group.addTask { (p.id, await Self.readSetup(rs, p.id)) } }
@@ -246,15 +414,19 @@ public final class ProjectsModel {
                 for await (id, r) in group { if let r { out[id] = r } }
                 return out
             }
+            guard epoch == self.epoch else { return }
             for (id, r) in reads { setupStates[id] = r }
             coreSilent = false
             projects = list.map(applying)
+            archivedList = archived.map(applying)
+            loadedAt = Date()
             load = .ready
+            if let c = minorsConnection { await readMinors(c) }
             stale = nil
             syncLauncherProjects()
             pollWhileCopying()
-            if core110 { Task { await migrateColours() } }
         } catch {
+            guard epoch == self.epoch else { return }
             // A list already on screen stays, marked as old; only a first load that failed shows the failure.
             if projects.isEmpty {
                 load = .failed(words(error))
@@ -270,7 +442,7 @@ public final class ProjectsModel {
 
     /// The twelve most recently touched projects as launcher entries (⌘K → Projects).
     private func syncLauncherProjects() {
-        let recent = projects.prefix(12)
+        let recent = projects.filter { !$0.archived }.prefix(12)
         let ids = Set(recent.map { "project-\($0.id)" })
         for gone in registeredProjects.subtracting(ids) { host.shell.launcher.unregister(gone) }
         for p in recent {
@@ -278,7 +450,7 @@ public final class ProjectsModel {
                 LauncherEntry(
                     id: "project-\(p.id)", title: p.name, sub: p.description.isEmpty ? "Project" : p.description,
                     symbol: "folder", keywords: ["project", p.slug]
-                ) { [weak self] in self?.show(project: p.id) })
+                ) { [weak self] in self?.openProject(p.id) })
         }
         registeredProjects = ids
     }
@@ -354,12 +526,7 @@ public final class ProjectsModel {
         var refused: [MissedRepo] = []
         await withTaskGroup(of: MissedRepo?.self) { group in
             for r in todo {
-                group.addTask {
-                    do { try await service.fetch(project: project.id, repo: r.id) } catch {
-                        return await MissedRepo(name: r.name, why: self.words(error))
-                    }
-                    return nil
-                }
+                group.addTask { await self.fetchOne(r, in: project, service) }
             }
             for await m in group { if let m { refused.append(m) } }
         }
@@ -381,17 +548,45 @@ public final class ProjectsModel {
         }
     }
 
+    /// One repo's fetch, behind Touch ID when the Core wants it (it fails with `unlock_required` otherwise); nil when it worked.
+    private func fetchOne(_ r: RepoItem, in project: ProjectItem, _ service: any ProjectsService) async -> MissedRepo? {
+        do {
+            try await host.elevated("Fetch \(r.name) of \(project.name).", done: "fetched", keepsEdit: false) {
+                try await service.fetch(project: project.id, repo: r.id)
+            }
+        } catch is AdminDeclined {
+            return MissedRepo(name: r.name, why: "Touch ID was not given")
+        } catch {
+            return MissedRepo(name: r.name, why: words(error))
+        }
+        return nil
+    }
+
     /// Opens the Connections flow (GitHub).
     func connectGithub() { host.shell.launcher.entry("connections")?.run() }
 
     /// Reads the picker's first page at once (once per open of a sheet); search and "Show more" read the rest.
-    func loadCatalog() async { await readCatalog(query: "", page: 1) }
+    func loadCatalog() async {
+        // Once per wizard: a second open of the picker (or both of its tasks firing) must not reload and flash the list.
+        if case .ready = catalogState { return }
+        await readCatalog(query: "", page: 1)
+    }
+
+    /// The picker is on screen again with no list (GitHub was not connected): ask once more, a connection may exist now.
+    func recheckCatalog() async {
+        switch catalogState {
+        case .unavailable, .failed: await readCatalog(query: "", page: 1)
+        default: break
+        }
+    }
 
     /// A search typed in the picker, asked of the Core (it matches owner/name over all of GitHub's repos).
     func searchCatalog(_ query: String) async {
+        // The picker filters what it has at once; the Core's search only adds what it finds. An empty or one-letter
+        // query asks nothing, so clearing the field never reloads.
         let q = query.trimmingCharacters(in: .whitespaces)
-        guard q != catalogQuery || catalogState == .loading else { return }
-        if case .unavailable = catalogState { return }
+        guard q.count >= 2, q != catalogQuery, !ProjectRules.looksLikeLink(q) else { return }
+        guard case .ready = catalogState else { return }
         await readCatalog(query: q, page: 1)
     }
 
@@ -400,11 +595,30 @@ public final class ProjectsModel {
         await readCatalog(query: catalogQuery, page: catalogPage + 1)
     }
 
-    private func readCatalog(query: String, page: Int) async {
+    /// Reads one page. Only the newest read may answer: a slow search that finishes after a newer one is dropped.
+    private func readCatalog(query: String, page: Int, adopting: Bool = false) async {
+        catalogGeneration += 1
+        let gen = catalogGeneration
         catalogBusy = true
-        defer { catalogBusy = false }
+        defer { if gen == catalogGeneration { catalogBusy = false } }
         do {
-            guard let r = try await catalog.page(query: query, page: page) else {
+            let answer: RepoPage?
+            do { answer = try await catalog.page(query: query, page: page) } catch let need as CatalogNeedsDefault {
+                guard !adopting else { throw need }
+                do {
+                    try await host.elevated(
+                        "Use your GitHub connection to list your repos.", done: "connected", keepsEdit: true
+                    ) { try await catalog.makeDefault(connection: need.connection) }
+                } catch is AdminDeclined {
+                    if gen == catalogGeneration { catalogState = .unavailable }
+                    return
+                }
+                guard gen == catalogGeneration else { return }
+                await readCatalog(query: query, page: page, adopting: true)
+                return
+            }
+            guard gen == catalogGeneration else { return }
+            guard let r = answer else {
                 catalogState = .unavailable
                 return
             }
@@ -413,13 +627,12 @@ public final class ProjectsModel {
             catalogHasMore = r.hasMore
             catalogTruncated = r.truncated
             for p in r.repos where !catalogSeen.contains(where: { $0.id == p.id }) { catalogSeen.append(p) }
-            if page == 1 {
-                catalogState = .ready(r.repos)
-            } else if case .ready(let have) = catalogState {
-                catalogState = .ready(have + r.repos.filter { n in !have.contains { $0.id == n.id } })
-            }
+            // Never replace the list: everything found so far stays, in place, and new repos join it.
+            catalogState = .ready(catalogSeen)
         } catch {
-            if case .ready = catalogState, page > 1 { return }
+            guard gen == catalogGeneration else { return }
+            // A failed extra page or search keeps the list on screen; only the first read can fail the picker.
+            if case .ready = catalogState, page > 1 || !query.isEmpty { return }
             let problem = CatalogProblem(error)
             if problem == .rateLimited { host.rateLimited(retryAfter: nil) }
             catalogState = problem == .noConnection ? .unavailable : .failed(problem)
@@ -430,7 +643,20 @@ public final class ProjectsModel {
     func chosen(_ picked: Set<String>, pasted: [PickRepo]) -> [PickRepo] {
         var all = catalogSeen
         if case .ready(let r) = catalogState { all += r.filter { n in !all.contains { $0.id == n.id } } }
-        return (all + pasted).filter { picked.contains($0.id) }
+        // One repo once, however its link was written (https, ssh, .git, case): the listed one wins over a pasted copy.
+        var out: [PickRepo] = []
+        for r in (all + pasted)
+        where picked.contains(r.id) && !out.contains(where: { ProjectRules.same($0.url, r.url) }) {
+            out.append(r)
+        }
+        return out
+    }
+
+    /// The repo of the GitHub list a link points at, if the list has it.
+    func listed(_ url: String) -> PickRepo? {
+        var all = catalogSeen
+        if case .ready(let r) = catalogState { all += r }
+        return all.first { ProjectRules.same($0.url, url) }
     }
 
     /// "Where it runs": the runners the Core has (Mac runners serve this_mac, Linux ones home_server).
@@ -441,7 +667,10 @@ public final class ProjectsModel {
 
     // MARK: derived
 
-    func project(_ id: Int64?) -> ProjectItem? { id.flatMap { id in projects.first { $0.id == id } } }
+    /// Archived projects too: their cards stay on the gallery, and the keys that read `project(_:)` must find them.
+    func project(_ id: Int64?) -> ProjectItem? {
+        id.flatMap { id in projects.first { $0.id == id } ?? archivedList.first { $0.id == id } }
+    }
     var open: ProjectItem? { project(openID) }
     /// The colour the Core holds (API 110), else the one picked on this Mac, else one made from the link name.
     func colour(_ p: ProjectItem) -> ProjectColour {
@@ -453,6 +682,9 @@ public final class ProjectsModel {
 
     func words(_ error: any Error) -> String {
         if case .rateLimited(let after)? = CoreError.unwrapping(error) { host.rateLimited(retryAfter: after) }
+        if let net = LiveProjectsService.network(error) {
+            return net.code == .timedOut ? "the Core took too long to answer" : "the connection to the Core dropped"
+        }
         guard let e = CoreFailure.of(error) ?? CoreError.unwrapping(error) else { return error.localizedDescription }
         // Any write the Core refuses for scope marks this device read-only, wherever it came from.
         if e == .forbiddenScope {
@@ -475,12 +707,25 @@ public final class ProjectsModel {
     }
 
     func clearWriteError() { writeError = nil }
+    func clearWizardError() { wizardError = nil }
 
     /// The wizard's "Open project": closes it and opens the new project's space.
+    /// The Brain places the wizard offers, without the ones another project has; nil when the Core has no Brain.
+    func loadPlaces() async {
+        guard let service else { return }
+        // A room of an archived project is taken too: the Core refuses to link it again (`room_linked`).
+        let taken = Set((projects + archivedList).compactMap(\.roomID))
+        places = (try? await service.places())?.map { $0.filter { !taken.contains($0.id) } }
+    }
+
     func openWizardProject() {
+        wizardFinished = true
         host.shell.closeDialog()
         if let id = wizardProjectID { openProject(id) }
         wizardProjectID = nil
+        wizardDraft = nil
+        wizardMissed = []
+        wizardIssues = []
     }
 
     // MARK: writes
@@ -494,78 +739,148 @@ public final class ProjectsModel {
     @discardableResult
     func create(
         name: String, slug: String, colour: ProjectColour, repos: [PickRepo] = [], expose: Bool? = nil,
-        runner: String? = nil, description: String = "", autoSuffix: Bool = false, wizard: Bool = false
+        runner: String? = nil, description: String = "", autoSuffix: Bool = false, wizard: Bool = false,
+        place: BrainPlace? = nil, kind: ProjectKind = .web, several: [ProjectKind] = []
     ) async -> Bool {
         let name = name.trimmingCharacters(in: .whitespaces)
-        guard let service, !busy, mayWrite() else { return false }
+        guard let service, mayWrite(), writeFree() else { return false }
         if let problem = ProjectRules.nameProblem(name) ?? ProjectRules.slugProblem(slug) {
-            writeError = problem
+            wizardError = problem
             return false
         }
         // A link the Core would refuse (ssh, a password in it) is said now, before Touch ID.
         let github = repos.filter { $0.fullName != nil }
         for r in repos where r.fullName == nil {
             if let why = ProjectRules.repoLinkProblem(r.url) {
-                writeError = "\(r.name): \(why)"
+                wizardError = "\(r.name): \(why)"
                 return false
             }
         }
         busy = true
-        writeError = nil
+        wizardError = nil
         wizardMissed = []
         wizardIssues = []
-        defer { busy = false }
+        creating = CreateProgress(stage: .project, total: repos.count)
+        defer {
+            busy = false
+            creating = nil
+        }
         var made: ProjectItem?
-        var missed: [MissedRepo] = []
+        let missed: [MissedRepo] = []
         var issues: [String] = []
+        /// Why the create cannot be finished: any of these rolls the project back.
+        var fatal: [String] = []
+        let started = now()
+        /// The link name of the attempt in flight: the only one a lost answer may be looked up by.
+        var lastTried: String?
+        var rollbackTail: String?
         let runner = runnerSupported ? runner : nil
         do {
+            // Touch ID once, before anything is written: nothing below may be re-run halfway by a proof request.
             try await host.elevated(
-                "Create the project \(name) and its link \(ProjectRules.host(slug)).", done: "created", keepsEdit: true
+                "Create the project \(name) and its link \(ProjectRules.host(slug)).", done: "created", keepsEdit: true,
+                force: true
             ) {
-                var patch = ProjectPatch(expose: expose)
-                if self.core110 { patch.colour = colour.rawValue }
-                let viaGithub = !github.isEmpty && github.count == repos.count && repos.count <= 10
-                if viaGithub {
-                    made = try await self.createRetrying(slug: slug, suffix: autoSuffix) {
-                        try await service.createFromGithub(slug: $0, name: name, repos: github.compactMap(\.fullName))
-                    }
+                // Only what differs from the Core's defaults (public link on, kind web) is written after the create. API 112
+                // takes the colour (plain route), the kind and the room in the create itself.
+                var patch = ProjectPatch(expose: expose == false ? false : nil)
+                // GitHub repos first: the Core's from-github route takes up to 10 in one call (with GitHub's own default
+                // branches); the rest are added one by one, each counted on the wizard's setup list.
+                let ordered = github + repos.filter { $0.fullName == nil }
+                // A Core with API 112 makes a project from up to 50 GitHub repos in one all-or-nothing call.
+                let batch = ordered.prefix(while: { $0.fullName != nil }).prefix(self.core112 ? 50 : 10)
+                let room = self.core112 ? place?.id : nil
+                let kindList = self.core112 ? (several.isEmpty ? [kind] : several).map(\.rawValue) : nil
+                let colourInCreate = self.core112 && batch.isEmpty
+                if self.core110, !colourInCreate { patch.colour = colour.rawValue }
+                if self.core111, !self.core112, kind != .web { patch.kind = kind.rawValue }
+                if !batch.isEmpty {
                     patch.description = description.isEmpty ? nil : description
                     patch.runner = runner == nil || runner == "auto" ? nil : runner
-                } else {
-                    let p = try await self.createRetrying(slug: slug, suffix: autoSuffix) {
-                        try await service.create(slug: $0, name: name, description: description, runner: runner)
-                    }
-                    made = p
-                    for (i, r) in repos.enumerated() {
-                        do {
-                            try await service.addRepo(
-                                project: p.id, name: r.name, url: r.url, branch: r.defaultBranch ?? "main",
-                                primary: i == 0)
-                        } catch { missed.append(MissedRepo(name: r.name, why: self.words(error))) }
+                }
+                if made == nil {
+                    do {
+                        made = try await self.createRetrying(slug: slug, suffix: autoSuffix) { candidate in
+                            lastTried = candidate
+                            if !batch.isEmpty {
+                                return try await service.createFromGithub(
+                                    slug: candidate, name: name, repos: batch.compactMap(\.fullName), room: room,
+                                    kinds: kindList)
+                            }
+                            return try await service.create(
+                                slug: candidate, name: name, description: description, runner: runner, room: room,
+                                kinds: kindList, color: colourInCreate ? colour.rawValue : nil)
+                        }
+                    } catch {
+                        // The Core may have made it and only the answer was lost (a timeout, an answer this app could
+                        // not read): find it, so it is finished or rolled back, never left behind. Never after a refusal.
+                        guard
+                            let found = await self.recoverLostCreate(
+                                error, slug: lastTried, name: name, since: started, service)
+                        else { throw error }
+                        made = found
                     }
                 }
-                if let made, !patch.isEmpty {
-                    do { try await service.update(project: made.id, patch: patch) } catch {
-                        let what =
-                            patch.expose != nil ? "the public link" : patch.runner != nil ? "the runner" : "the colour"
-                        issues.append("Could not set \(what): \(self.words(error)) Change it in Settings.")
+                guard let p = made else { return }
+                // The chosen Brain place first: the Brain gives a project with no place its own new one a few seconds
+                // after it is made, so linking before the repos keeps it from making a second.
+                if let place, room == nil {
+                    do { try await service.linkPlace(project: p.id, room: place.id) } catch {
+                        fatal.append("the Brain room \(place.name) could not be linked (\(self.words(error)))")
                     }
                 }
+                self.creating = CreateProgress(stage: .repos, added: batch.count, total: repos.count)
+                for (i, r) in ordered.enumerated().dropFirst(batch.count) where fatal.isEmpty {
+                    if let why = await self.addRepoPatiently(service, project: p.id, r, primary: i == 0) {
+                        fatal.append("\(r.name) could not be added (\(why))")
+                    }
+                    self.creating?.added += 1
+                }
+                self.creating?.stage = .finishing
+                if fatal.isEmpty, !patch.isEmpty {
+                    do { try await service.update(project: p.id, patch: patch) } catch {
+                        // The colour and kind are looks: a failed save of those alone does not undo the project.
+                        let essential = patch.expose != nil || patch.description != nil || patch.runner != nil
+                        if essential {
+                            fatal.append("its settings could not be saved (\(self.words(error)))")
+                        } else {
+                            issues.append("Its colour or kind could not be saved (\(self.words(error))).")
+                        }
+                    }
+                }
+                // All or nothing, inside the same Touch ID: a create that could not be finished is undone here.
+                if !fatal.isEmpty { rollbackTail = await self.rollBack(p) }
             }
         } catch is AdminDeclined {
-            // Nothing was written if the project is still nil; if it exists the person saw Touch ID succeed.
-            if made == nil { return false }
-        } catch {
             if made == nil {
-                writeError = words(error)
+                wizardError = "Touch ID was not given, so nothing was made."
                 return false
             }
+            fatal.append("Touch ID was not given")
+        } catch {
+            if made == nil {
+                wizardError = words(error)
+                return false
+            }
+            fatal.append(words(error))
+        }
+        if let half = made, !fatal.isEmpty {
+            // The undo normally ran inside the create's Touch ID; when the create itself broke off, ask once more.
+            if rollbackTail == nil {
+                rollbackTail =
+                    (try? await host.elevated("Undo the half-made project \(name).", done: "undone", keepsEdit: true) {
+                        await self.rollBack(half)
+                    }) ?? "Touch ID was not given to undo it, so it is still in your list."
+            }
+            wizardError = fatal.joined(separator: "; ") + ". " + (rollbackTail ?? "")
+            await reload()
+            return false
         }
         guard let made else { return false }
+        // The wizard finds the project by its id: keep it in the list even if the read below fails.
+        if !projects.contains(where: { $0.id == made.id }) { projects.append(made) }
         colours.set(colour, for: made.slug)
-        quickOpen = false
-        quickName = ""
+        kinds.set(kind, for: made.slug)
         pollAttempt = 0
         await reload()
         if made.slug != slug { issues.append("The link is \(ProjectRules.host(made.slug)): \(slug) was taken.") }
@@ -602,6 +917,34 @@ public final class ProjectsModel {
             }
         }
         return try await make(candidate)
+    }
+
+    /// Adds one repo, riding out a busy Core: a timeout or dropped connection is tried again (3 tries, 2 s then 4 s apart),
+    /// and a repo the Core turns out to have added anyway counts as added. Nil when it is in the project; else why not.
+    func addRepoPatiently(_ service: any ProjectsService, project: Int64, _ r: PickRepo, primary: Bool) async -> String?
+    {
+        var last: (any Error)?
+        for attempt in 0..<3 {
+            if attempt > 0 { try? await Task.sleep(for: .seconds(Double(attempt) * 2)) }
+            do {
+                try await service.addRepo(
+                    project: project, name: r.name, url: r.url, branch: r.defaultBranch ?? "main", primary: primary)
+                return nil
+            } catch {
+                last = error
+                // Already there (an earlier try landed after its answer was lost): done.
+                if let now = try? await service.project(id: project),
+                    now.repos.contains(where: { ProjectRules.same($0.remoteURL, r.url) })
+                {
+                    return nil
+                }
+                let transient =
+                    LiveProjectsService.network(error) != nil
+                    || CoreError.unwrapping(error).map { if case .rateLimited = $0 { true } else { false } } == true
+                if !transient { break }
+            }
+        }
+        return last.map(words) ?? "unknown"
     }
 
     /// "Add Repos…" in a project: adds the picked repos behind one Touch ID. Repos the project has are left out.
@@ -669,7 +1012,7 @@ public final class ProjectsModel {
     /// One change to a project (runner, limits, link name…) behind Touch ID; true when the Core took it.
     @discardableResult
     func change(_ project: ProjectItem, _ patch: ProjectPatch, why: String) async -> Bool {
-        guard let service, !busy, mayWrite(), !patch.isEmpty else { return false }
+        guard let service, mayWrite(), !patch.isEmpty, writeFree() else { return false }
         busy = true
         defer { busy = false }
         do {
@@ -683,6 +1026,8 @@ public final class ProjectsModel {
             return false
         }
         await reload()
+        // The person just gave Touch ID: the colours picked on this Mac go up now, never on a plain reload.
+        if core110 { await migrateColours() }
         return true
     }
 
@@ -694,19 +1039,24 @@ public final class ProjectsModel {
 
     /// What this project may use; a value out of the Core's range is refused with the Core's words.
     func setLimits(_ project: ProjectItem, _ l: ProjectLimits) async {
-        let old = project.limits
-        guard l != old else { return }
+        let p = Self.limitsPatch(from: project.limits, to: l)
+        _ = await change(project, p, why: "Change what \(project.name) may use while it runs.")
+    }
+
+    /// One change with every limit that differs (CPU, memory, idle stop), so they save together behind one Touch ID. Empty
+    /// when nothing differs.
+    static func limitsPatch(from old: ProjectLimits, to l: ProjectLimits) -> ProjectPatch {
         var p = ProjectPatch()
         if l.cpus != old.cpus { p.cpuLimit = l.cpus }
         if l.memoryMb != old.memoryMb { p.memLimitMb = l.memoryMb }
         if l.idleMinutes != old.idleMinutes { p.idleMinutes = Int64(l.idleMinutes) }
         if l.idleNever != old.idleNever { p.idleNever = l.idleNever }
-        _ = await change(project, p, why: "Change what \(project.name) may use while it runs.")
+        return p
     }
 
     /// Make a repo the primary one of its project.
     func makePrimary(_ project: ProjectItem, _ repo: RepoItem) async {
-        guard let service, !busy, mayWrite() else { return }
+        guard let service, mayWrite(), writeFree() else { return }
         busy = true
         defer { busy = false }
         do {
@@ -742,7 +1092,7 @@ public final class ProjectsModel {
     }
 
     func removeRepo(_ project: ProjectItem, _ repo: RepoItem) async {
-        guard let service, !busy, mayWrite() else { return }
+        guard let service, mayWrite(), writeFree() else { return }
         busy = true
         defer { busy = false }
         do {
@@ -763,18 +1113,23 @@ public final class ProjectsModel {
 
     /// Opens a project's space where Settings, Projects, Options says: in a pane of its own beside the gallery (the default), or
     /// in the Projects pane in place of the gallery.
-    func openProject(_ id: Int64, section page: ProjectSection = .overview) {
-        section = page
+    func openProject(_ id: Int64, module page: ProjectModule = .overview) {
+        modules[id] = page
         if ProjectsOptions.openIn == .newWorkspace, let p = project(id) {
             openInOwnPane(p)
             return
         }
         withAnimation(Motion.out(Motion.move)) { openID = id }
+        host.shell.openPane(projectsPane())
+    }
+
+    func openProject(_ id: Int64, section page: ProjectSection) {
+        openProject(id, module: Self.module(of: page))
     }
 
     static func paneID(_ id: Int64) -> String { "project-\(id)" }
 
-    private func openInOwnPane(_ p: ProjectItem) {
+    func openInOwnPane(_ p: ProjectItem) {
         let id = p.id
         host.shell.openPane(
             PaneSpec(id: Self.paneID(id), title: p.name, sub: "Project", symbol: "square.grid.2x2", minWidth: 720) {
@@ -797,30 +1152,32 @@ public final class ProjectsModel {
         }
     }
 
-    func newProject() {
+    /// `kind` opens the wizard with that kind chosen (the empty gallery's tiles); `name` starts it with a name typed.
+    func newProject(kind: ProjectKind? = nil, name: String = "") {
         if let why = newProjectBlock {
             host.shell.showToast(why, kind: .warn)
             return
         }
         show()
-        quickName = ""
-        writeError = nil
-        quickOpen = true
+        NewProjectDialogs.openWizard(self, name: name, kind: kind)
     }
 
     /// ⌘N while the gallery is up: the same as the New Project button.
     func newItem() { if openID == nil { newProject() } }
 
-    func show(project id: Int64? = nil) {
-        if let id { openID = id }
-        let shell = host.shell
+    private func projectsPane() -> PaneSpec {
         var spec = PaneSpec(
             id: "projects", title: "Projects", sub: "Home Core", symbol: "square.grid.2x2", minWidth: 720
         ) { ProjectsView(model: self) }
         spec.tab = "Projects"
         spec.fullScreenOnly = true
         spec.onNew = { [weak self] in self?.newItem() }
-        shell.openPane(spec)
+        return spec
+    }
+
+    func show(project id: Int64? = nil) {
+        if let id { openID = id }
+        host.shell.openPane(projectsPane())
         Task { await reload() }
     }
 
@@ -863,7 +1220,7 @@ public final class ProjectsModel {
             ["create", "project", "repo", "github"], action: true
         ) {
             $0.show()
-            NewProjectDialogs.openAdvanced($0, name: "")
+            NewProjectDialogs.openWizard($0, name: "")
         }
     }
 }
@@ -883,6 +1240,7 @@ struct SampleRepoCatalog: RepoCatalog {
             r("tidepool-labs", "tidepool-api", "Go", hoursAgo: 2, priv: true),
             r("tidepool-labs", "tidepool-web", "Next.js", hoursAgo: 1),
             r("tidepool-labs", "tidepool-docs", "Markdown", hoursAgo: 24 * 8),
+            r("tidepool-labs", "tidepool-ios", "Swift", hoursAgo: 6),
             r("lanterna-co", "design-tokens", "TypeScript", hoursAgo: 24 * 3),
             r("lanterna-co", "storefront", "Next.js", hoursAgo: 5),
             r("northwind-books", "ledger", "Rust", hoursAgo: 24 * 20, priv: true),

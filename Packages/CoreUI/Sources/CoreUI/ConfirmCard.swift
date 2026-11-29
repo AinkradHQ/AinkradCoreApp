@@ -157,7 +157,8 @@ public struct ChoiceTile: View {
 }
 
 /// A modal that stands in for content (a terminal that needs Touch ID, one that ended): the confirmation card's look,
-/// without taking the window's keys. The primary choice answers Return.
+/// without taking the window's keys. The primary choice answers Return. `width` is the card's widest size: raise it for three
+/// or more choices, so each label stays on one line (the default fits one or two).
 public struct ModalCard: View {
     let title: String
     let message: String
@@ -165,19 +166,24 @@ public struct ModalCard: View {
     let symbol: String
     let hue: Color
     let choices: [(choice: ConfirmChoice, primary: Bool)]
+    let width: CGFloat
+    let extra: AnyView?
     @State private var shown = false
     @State private var hovered: Int?
     @Environment(\.accessibilityReduceMotion) private var reduce
     public init(
         title: String, message: String, note: String? = nil, symbol: String, hue: Color,
-        choices: [(choice: ConfirmChoice, primary: Bool)]
+        choices: [(choice: ConfirmChoice, primary: Bool)], width: CGFloat = Space.s8 * 13,
+        extra: AnyView? = nil
     ) {
+        self.extra = extra
         self.title = title
         self.message = message
         self.note = note
         self.symbol = symbol
         self.hue = hue
         self.choices = choices
+        self.width = width
     }
     public var body: some View {
         VStack(spacing: Space.s3) {
@@ -190,9 +196,10 @@ public struct ModalCard: View {
                 Text(note).coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary)
                     .multilineTextAlignment(.center)
             }
+            extra
             // The lead choice (the primary, else the first) answers Return; the others ⌘1, ⌘2… Every key is on its tile.
             let lead = choices.firstIndex { $0.primary } ?? 0
-            HStack(spacing: Space.s2) {
+            if !choices.isEmpty { HStack(spacing: Space.s2) {
                 ForEach(Array(choices.enumerated()), id: \.element.choice.id) { i, c in
                     let n = i < lead ? i + 1 : i
                     ChoiceTile(
@@ -210,11 +217,11 @@ public struct ModalCard: View {
                 }
             }
             .padding(.top, Space.s1)
-            .coreRise(shown, 1)
+            .coreRise(shown, 1) }
         }
         .foregroundStyle(GlassInk.primary)
         .padding(Space.s5)
-        .frame(maxWidth: Space.s8 * 13)
+        .frame(maxWidth: width)
         .corePanel(radius: Radius.pane + Space.s1, padding: 0)
         .scaleEffect(shown || reduce ? 1 : 0.97)
         .opacity(shown ? 1 : 0)

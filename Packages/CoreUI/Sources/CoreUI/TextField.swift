@@ -31,6 +31,7 @@ public struct CoreTextField: View {
     let error: String?
     let mono: Bool
     let big: Bool
+    let compact: Bool
     let suffix: String?
     let autofocus: Bool
     let onSubmit: () -> Void
@@ -42,8 +43,10 @@ public struct CoreTextField: View {
 
     public init(
         _ label: String, placeholder: String, text: Binding<String>, error: String? = nil, mono: Bool = false,
-        big: Bool = false, suffix: String? = nil, autofocus: Bool = false, onSubmit: @escaping () -> Void = {}
+        big: Bool = false, suffix: String? = nil, autofocus: Bool = false, compact: Bool = false,
+        onSubmit: @escaping () -> Void = {}
     ) {
+        self.compact = compact
         self.label = label
         self.placeholder = placeholder
         self._text = text
@@ -75,7 +78,7 @@ public struct CoreTextField: View {
                 .focused($focused)
                 .onSubmit(onSubmit)
                 .padding(.horizontal, Space.s3)
-                .frame(minHeight: big ? MacSize.controlLg + Space.s3 : MacSize.controlLg)
+                .frame(minHeight: big ? MacSize.controlLg + Space.s3 : compact ? MacSize.controlMd : MacSize.controlLg)
                 .overlay(alignment: .trailing) {
                     if let suffix {
                         Text(suffix).coreFont(size: MacTextSize.meta, design: .monospaced)

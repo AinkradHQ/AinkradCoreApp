@@ -16,7 +16,11 @@ public final class ProjectsDemo {
         private let lock = NSLock()
         private var list: [ProjectItem]
         private var next: Int64 = 100
-        init(_ list: [ProjectItem]) { self.list = list }
+        private let hasArchived: Bool
+        init(_ list: [ProjectItem], archived: Bool = true) {
+            self.list = list
+            hasArchived = archived
+        }
         func projects() async throws -> [ProjectItem] { lock.withLock { list } }
         func create(slug: String, name: String) async throws -> ProjectItem {
             lock.withLock {
@@ -58,6 +62,7 @@ public final class ProjectsDemo {
                 if let v = p.idleMinutes { list[i].idleMinutes = Int(v) }
                 if let v = p.idleNever { list[i].idleNever = v }
                 if let v = p.slug { list[i] = ProjectItem.renamed(list[i], slug: v) }
+                if let v = p.kinds { list[i].kinds = v.compactMap(ProjectKind.init(rawValue:)) }
             }
         }
         func setBranch(project: Int64, repo: Int64, branch: String) async throws {
@@ -65,7 +70,8 @@ public final class ProjectsDemo {
             // The demo keeps the repo as it is: the branch dialog is what is shown.
         }
         func archivedProjects() async throws -> [ProjectItem] {
-            [
+            guard hasArchived else { return [] }
+            return [
                 ProjectItem(
                     id: 90, slug: "old-quill", name: "Old Quill", description: "", expose: false,
                     repos: [DemoRepo.make(900, "old-quill-web", "old-quill-co")],
@@ -73,6 +79,16 @@ public final class ProjectsDemo {
             ]
         }
         func unarchive(project: Int64) async throws {}
+        /// The sessions the sample project carries, so the Overview, the card and the Sessions page say the same.
+        func sessions(project: Int64) async throws -> [ProjectLive.Session] {
+            lock.withLock { list.first { $0.id == project }?.live?.sessions ?? [] }
+        }
+        func places() async throws -> [BrainPlace]? {
+            [
+                BrainPlace(id: "r1", name: "Tidepool research"), BrainPlace(id: "r2", name: "Client notes"),
+                BrainPlace(id: "r3", name: "Side ideas"),
+            ]
+        }
         func runners() async throws -> [RunnerInfo] {
             [
                 RunnerInfo(id: "d_mac", name: "Studio Mac", os: "macos", online: true),
@@ -89,33 +105,49 @@ public final class ProjectsDemo {
         }
     }
 
-    public static let scenes = [
-        "gallery", "gallery-hover", "gallery-filtered", "gallery-empty", "gallery-loading", "gallery-offline",
-        "gallery-failed", "new-quick-empty", "new-quick", "new-quick-error", "new-advanced", "space-no-repos",
-        "space-add-repos", "space-copying", "space-setting-up", "space-ready", "overview-running", "overview-starting",
-        "overview-stopped", "overview-failed", "overview-real-core", "page-run", "page-settings",
-        "page-settings-stopped", "page-repos", "page-sessions",
-        "page-brain", "page-brain-empty", "page-run-failed", "page-run-draft",
-        // Look: Settings, Appearance with strong blur and low opacity (and Solid), on the gallery and a space.
-        "gallery-look", "gallery-look-solid", "overview-look", "overview-private", "overview-never-opened",
-        "gallery-stale", "gallery-archived", "gallery-copy-failed", "new-link-name", "new-paste-link",
-        "new-paste-link-ssh", "new-failed-repos", "settings-runner", "settings-limits", "repo-menu",
-        "space-needs-setup", "space-ready-secrets", "overview-stale", "overview-crash-loop", "overview-stopped-real",
-        "page-run-logs", "dialog-history", "dialog-secret-file", "dialog-instructions", "overview-starting-honest",
-        // Core API 110: the private live preview, start steps, metrics, Core colour, branch change, crash alerts.
-        "overview-private-live", "overview-preview-busy", "overview-starting-steps", "overview-failed-step",
-        "overview-metrics", "page-run-metrics", "page-settings-core-colour", "page-repos-branch", "dialog-branch",
-        "dialog-branch-error", "gallery-crashed", "overview-crashed",
-    ]
+    public static let scenes =
+        [
+            "gallery", "gallery-hover", "gallery-filtered", "gallery-empty", "gallery-loading", "gallery-offline",
+            "gallery-failed", "new-empty", "space-no-repos",
+            "space-add-repos", "space-copying", "space-many-repos", "space-setting-up", "space-ready",
+            "overview-running",
+            "overview-starting",
+            "overview-stopped", "overview-failed", "overview-real-core", "page-run", "page-settings",
+            "page-settings-stopped", "page-repos", "page-sessions",
+            "page-brain", "page-brain-empty", "page-run-failed", "page-run-draft",
+            // Look: Settings, Appearance with strong blur and low opacity (and Solid), on the gallery and a space.
+            "gallery-look", "gallery-look-solid", "overview-look", "overview-private", "overview-never-opened",
+            "gallery-stale", "gallery-archived", "gallery-running", "gallery-no-match", "gallery-starting",
+            "gallery-cursor", "gallery-copy-failed-hover", "gallery-kinds-hover", "new-from-tile",
+            "gallery-copy-failed",
+            "space-needs-setup", "space-ready-secrets", "overview-stale", "overview-crash-loop",
+            "overview-stopped-real",
+            "page-run-logs", "dialog-history", "dialog-secret-file", "dialog-instructions", "overview-starting-honest",
+            // Core API 110: the private live preview, start steps, metrics, Core colour, branch change, crash alerts.
+            "overview-private-live", "overview-preview-busy", "overview-starting-steps", "overview-failed-step",
+            "overview-metrics", "page-settings-core-colour", "page-repos-branch", "dialog-branch",
+            "dialog-branch-error", "gallery-crashed", "overview-crashed",
+            // One run model (the Default and its configurations), Environment with secrets, Repos, Settings.
+            "page-run-config", "page-run-env", "page-run-live", "page-run-history", "page-run-old-core",
+            "page-repos-many", "page-repos-failed", "page-settings-limits-edit",
+        ] + kindScenes + wizardScenes + spaceScenes + overviewScenes + moduleScenes + pagesBScenes
 
     /// The scenes that show a Core with API 110; every other scene is an older Core, exactly as before.
     static let core110Scenes: Set<String> = [
         "overview-private-live", "overview-preview-busy", "overview-starting-steps", "overview-failed-step",
-        "overview-metrics", "page-run-metrics", "page-settings-core-colour", "page-repos-branch", "dialog-branch",
+        "overview-metrics", "page-settings-core-colour", "page-repos-branch", "dialog-branch",
         "dialog-branch-error", "gallery-crashed", "overview-crashed",
     ]
 
-    private let model: ProjectsModel
+    /// The scenes that show a current Core's Settings: it holds several kinds and serves the insights (Fetch interval).
+    static let settingsScenes: Set<String> = [
+        "page-settings", "page-settings-stopped", "page-settings-core-colour", "page-settings-limits-edit",
+        "page-settings-kind", "v2b-settings", "v2b-settings-error",
+    ]
+    /// The scenes whose Core serves the insights routes (the Activity page reads who changed what from them).
+    static let insightsScenes = settingsScenes.union(["mod-activity", "mod-activity-docs", "mod-brain-locked"])
+
+    let model: ProjectsModel
     public init(model: ProjectsModel) { self.model = model }
 
     private static func repo(_ id: Int64, _ name: String, fetched: Bool = true) -> RepoItem {
@@ -193,8 +225,8 @@ public final class ProjectsDemo {
                     secrets: missing ? ["jwt_secret"] : []) : nil)
     }
 
-    private static let apiURL = "https://github.com/tidepool-labs/tidepool-api"
-    private static let webURL = "https://github.com/tidepool-labs/tidepool-web"
+    static let apiURL = "https://github.com/tidepool-labs/tidepool-api"
+    static let webURL = "https://github.com/tidepool-labs/tidepool-web"
 
     /// The sample projects on the model without opening the pane (other apps' demos name them).
     public func loadSample() async { await model.useNow(Service(Self.sample())) }
@@ -203,31 +235,45 @@ public final class ProjectsDemo {
     public func showInteractive(_ scene: String) async { await show(scene) }
 
     public func show(_ scene: String) async {
+        // The picker keeps what it read for the whole wizard; a scene with no GitHub connection starts from nothing.
+        if scene == "new-code-no-github" { model.detach() }
         let shell = model.host.shell
         shell.dialog = nil
         shell.overlay = nil
         shell.launcherOpen = false
         shell.linkNotice = nil
+        shell.toast = nil
         shell.coreLink = .live
         shell.home.coreName = "core-oracle"
         model.host.clearElevationNotice()
-        model.quickOpen = false
-        model.quickName = ""
         model.filter = ""
+        model.segment = .all
+        model.galleryRisen = true
+        model.loadedAt = Date()
         model.cursor = nil
         model.openID = nil
         model.section = .overview
+        model.modules = [:]
+        model.core112 = false
         model.debugHover = nil
         model.stale = nil
         model.wizardMissed = []
         model.wizardIssues = []
+        model.wizardDraft = nil
+        model.wizardProjectID = nil
+        model.creating = nil
         model.catalog = SampleRepoCatalog()
         ProjectsOptions.options.set(ProjectsOptions.showArchivedKey, false)
         model.clearWriteError()
         model.demoPage = true
         model.demoPreviewProblem = nil
         model.crashes = [:]
+        model.setupStates = [:]
+        model.liveParts = [:]
+        model.runStates = [:]
         model.core110 = Self.core110Scenes.contains(scene)
+        model.core112 = Self.settingsScenes.contains(scene)
+        model.core111 = Self.core111Scenes.contains(scene)
         model.previewFetch = model.core110 ? { @Sendable _, _, _, _ in throw CancellationError() } : nil
         // Every scene starts from the standard Look; the look scenes change it below.
         let look = LookPrefs.shared
@@ -235,6 +281,7 @@ public final class ProjectsDemo {
         PreviewStore.shared.forget()
         for (id, name, colour) in [
             (1, "Lanterna", ProjectColour.green), (2, "Northwind Ledger", .violet), (3, "Quill", .copper),
+            (4, "Harbor CRM", .teal),
         ] {
             let r = ImageRenderer(content: DemoSitePage(name: name, colour: colour).frame(width: 1100, height: 680))
             r.scale = 1
@@ -244,9 +291,12 @@ public final class ProjectsDemo {
         switch scene {
         case "gallery-empty": list = []
         case "space-no-repos", "space-add-repos": list.insert(Self.tidepool(repos: 0), at: 0)
-        case "gallery-copy-failed", "new-failed-repos": list.insert(Self.copyFailed(), at: 0)
-        case "gallery-archived": ProjectsOptions.options.set(ProjectsOptions.showArchivedKey, true)
-        case "new-paste-link", "new-paste-link-ssh": model.catalog = NoRepoCatalog()
+        case "gallery-copy-failed", "gallery-copy-failed-hover", "new-failed-repos", "page-repos-failed":
+            list.insert(Self.copyFailed(), at: 0)
+        case "gallery-starting": list[1].run = RunSummary(state: .starting, services: 5)
+        case "new-paste-link", "new-paste-link-ssh", "new-code-no-github": model.catalog = NoRepoCatalog()
+        case "new-copying": list.insert(Self.tidepool(repos: 2, fetched: false), at: 0)
+        case "new-finished": list.insert(Self.tidepool(repos: 2), at: 0)
         case "settings-runner", "settings-limits":
             list[0].runner = "this_mac"
             list[0].cpuLimit = 4
@@ -254,6 +304,11 @@ public final class ProjectsDemo {
             list[0].idleNever = scene == "settings-limits"
             list[0].source = "github"
             list[0].createdAt = Date().addingTimeInterval(-86_400 * 12)
+        case "space-many-repos", "page-repos-many":
+            list[0].repos = (0..<14).map {
+                Self.lanternaRepo(
+                    Int64($0), "lanterna-\($0)", branch: "main", head: "4e1c9a2", minutes: 4, failing: $0 == 9)
+            }
         case "space-copying": list.insert(Self.tidepool(repos: 2, fetched: false), at: 0)
         case "space-setting-up": list.insert(Self.tidepool(repos: 2), at: 0)
         case "space-ready": list.insert(Self.tidepool(repos: 2, draft: true), at: 0)
@@ -316,15 +371,46 @@ public final class ProjectsDemo {
                 StartStep(title: "Checking they are healthy", state: .pending),
             ]
             list[2].live = l
-        case "overview-metrics", "page-run-metrics":
+        case "overview-metrics":
             list[0].live?.metrics = DemoLive.metrics()
-        case "page-settings-core-colour": list[0].colourName = "teal"
+        // A colour past the first eight swatches: the row shows it in the eighth place, as a pick made under "More…".
+        case "page-settings-core-colour": list[0].colourName = "rose"
         case "overview-never-opened":
+            // Never started, never opened: the setup is read ("Ready to start") and there is no picture yet.
             PreviewStore.shared.forget()
+            list[3].run = nil
+            list[3].live = nil
+            list[3].draft = RunDraft(source: "docker-compose.yml", services: ["web", "api", "db"], secrets: [])
+        case "page-settings-kind": list[0].kinds = [.app, .web]
         default: break
         }
-        await model.useNow(Service(list))
+        if Self.settingsScenes.contains(scene) {
+            for i in list.indices where list[i].kinds.isEmpty { list[i].kinds = [.web] }
+        }
+        Self.kindSample(scene, &list)
+        Self.spaceSample(scene, &list)
+        Self.overviewSample(scene, &list)
+        Self.moduleSample(scene, &list)
+        Self.pagesBSample(scene, &list)
+        for i in list.indices { DemoData.adapt(&list[i]) }
+        await model.useNow(Service(list, archived: scene != "gallery-empty"))
         model.runService = DemoRunService()
+        let configs = DemoConfigsService()
+        configs.kinds = Dictionary(uniqueKeysWithValues: list.map { ($0.id, DemoData.kinds($0)[0]) })
+        configs.repoNames = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0.repos.map(\.name)) })
+        model.insightsService = Self.insightsScenes.contains(scene) ? DemoInsightsService(kinds: configs.kinds, lockedRoom: scene == "mod-brain-locked") : nil
+        model.configsService = scene == "page-run-old-core" ? nil : configs
+        let byProject = Dictionary(uniqueKeysWithValues: list.map { ($0.id, DemoLogSource(lines: DemoData.source($0))) })
+        model.logSources = { id, _ in byProject[id] ?? DemoLogSource() }
+        model.demoRunTab = nil
+        model.demoRunSelected = nil
+        // The running Lanterna reports its services, as a Core with the run engine does.
+        (model.runService as? DemoRunService)?.services[1] = DemoLive.make(.running).services
+        model.demoLimitsDraft = nil
+        Self.configureRun(scene, model.runService as? DemoRunService)
+        // The list was read with the last scene's run service: forget what it said of each project's setup.
+        model.setupStates = [:]
+        for p in model.projects { model.reapply(p.id) }
         model.setRunnerSupported(true)
         await model.loadRunners()
         model.show()
@@ -334,7 +420,8 @@ public final class ProjectsDemo {
             (look.mode, look.opacity, look.blur) = (.blurred, 0.12, 1)
             if scene == "overview-look" { model.openID = 1 }
         case "gallery-look-solid": (look.mode, look.opacity, look.blur) = (.solid, 1, 1)
-        case "overview-private", "overview-running", "overview-private-live", "overview-preview-busy",
+        case "overview-private", "overview-running", "space-many-repos", "overview-private-live",
+            "overview-preview-busy",
             "overview-metrics", "overview-crashed":
             model.openID = 1
         case "overview-never-opened": model.openID = 4
@@ -342,24 +429,16 @@ public final class ProjectsDemo {
         }
         switch scene {
         case "gallery-hover": model.debugHover = 1
-        case "gallery-stale": model.stale = "The Core did not answer in time (timeout)."
-        case "new-link-name":
-            NewProjectDialogs.openAdvanced(model, name: "2048 game")
-        case "new-paste-link":
-            NewProjectDialogs.openAdvanced(model, name: "Tidepool", step: .code)
-        case "new-paste-link-ssh":
-            NewProjectDialogs.openAdvanced(model, name: "Tidepool", step: .code)
-        case "new-failed-repos":
-            NewProjectDialogs.openAdvanced(model, name: "Tidepool", step: .review)
-            try? await Task.sleep(for: .milliseconds(300))
-            model.wizardMissed = [
-                MissedRepo(name: "tidepool-docs", why: "This project already has that repo."),
-                MissedRepo(
-                    name: "tidepool-ops", why: "SSH addresses are not supported yet. Use the https address of the repo."
-                ),
-            ]
-            model.wizardIssues = ["The link is tidepool-2.ainkrad.io: tidepool was taken."]
-            model.wizardProjectID = 7
+        case "gallery-archived": model.segment = .archived
+        case "gallery-running": model.segment = .running
+        case "gallery-no-match": model.filter = "xyzzy"
+        case "gallery-cursor": model.cursor = 2
+        case "gallery-copy-failed-hover": model.debugHover = 7
+        case "gallery-kinds-hover": model.debugHover = 4
+        case "new-from-tile": NewProjectDialogs.openWizard(model, name: "", kind: .app)
+        case "gallery-stale":
+            model.stale = "The Core did not answer in time (timeout)."
+            model.loadedAt = Date().addingTimeInterval(-240)
         case "settings-runner", "settings-limits":
             model.openID = 1
             model.section = .settings
@@ -370,29 +449,34 @@ public final class ProjectsDemo {
         case "gallery-loading": model.setLoad(.loading)
         case "gallery-offline": model.setLoad(.notConnected)
         case "gallery-failed": model.setLoad(.failed("The Core did not answer in time (timeout)."))
-        case "new-quick-empty": model.quickOpen = true
-        case "new-quick":
-            model.quickName = "Tidepool"
-            model.quickOpen = true
-        case "new-quick-error":
-            model.quickName = "7 seas"
-            model.quickOpen = true
-        case "new-advanced":
-            NewProjectDialogs.openAdvanced(model, name: "Tidepool", picked: [Self.apiURL, Self.webURL])
+        case "new-empty": model.newProject()
         case "space-no-repos", "space-copying", "space-setting-up", "space-ready", "space-needs-setup": model.openID = 7
         case "overview-running": model.openID = 1
-        case "page-run":
+        // Run setup (the .run module, RunsPage): each scene is its own tab, project or state.
+        case "page-run", "page-run-draft", "page-run-failed", "page-run-logs", "page-run-config", "page-run-env",
+            "page-run-live", "page-run-history", "page-run-old-core":
+            model.openID = ["page-run-draft": 2, "page-run-failed": 3, "page-run-logs": 3][scene] ?? 1
+            model.module = .run
+            let tabs: [String: RunConfigsModel.Tab] = [
+                "page-run-failed": .live, "page-run-logs": .history, "page-run-env": .environment,
+                "page-run-live": .live, "page-run-history": .history,
+            ]
+            model.demoRunTab = tabs[scene] ?? .configs
+            if scene == "page-run-config" { model.demoRunSelected = 1 }
+        case "page-repos-many", "page-repos-failed":
+            model.openID = scene == "page-repos-many" ? 1 : 7
+            model.section = .repos
+        case "page-settings-limits-edit":
+            model.openID = 4
+            model.section = .settings
+            var l = ProjectLimits.standard
+            l.cpus = 4
+            l.memoryMb = 8192
+            model.demoLimitsDraft = l
+        case "page-settings-colour-more":
             model.openID = 1
-            model.section = .run
-        case "page-run-failed":
-            model.openID = 3
-            model.section = .run
-        case "page-run-draft":
-            model.openID = 2
-            model.section = .run
-        case "page-run-logs":
-            model.openID = 1
-            model.section = .run
+            model.section = .settings
+            model.setColour(.orange, for: model.open ?? list[0])
         case "dialog-history", "dialog-secret-file", "dialog-instructions":
             model.openID = 1
             model.section = scene == "dialog-instructions" ? .brain : .run
@@ -414,9 +498,6 @@ public final class ProjectsDemo {
                     "id": "1", "run": "r_demo", "service": "api", "exit_code": "1", "restarts": "3", "config": "web",
                     "environment": "development",
                 ])
-        case "page-run-metrics":
-            model.openID = 1
-            model.section = .run
         case "page-settings-core-colour":
             model.openID = 1
             model.section = .settings
@@ -424,11 +505,16 @@ public final class ProjectsDemo {
             model.openID = 1
             model.section = .repos
             try? await Task.sleep(for: .milliseconds(500))
-            if scene != "page-repos-branch", let p = model.open, let r = p.repos.first {
-                RepoDialogs.openBranch(model, p, r)
+            if scene != "page-repos-branch", let p = model.open,
+                let r = p.repos.first(where: { $0.fetchError != nil }) ?? p.repos.first
+            {
+                // The repo stays on its branch; the dialog is opened on the branch that was tried, which the Core refuses.
+                var tried = r
+                if scene == "dialog-branch-error" { tried.branch = "release/9" }
+                RepoDialogs.openBranch(model, p, tried)
                 if scene == "dialog-branch-error" {
                     model.writeError = model.branchWords(
-                        CoreError.badRequest(message: "no such branch"), branch: "release/9", repo: r.name)
+                        CoreError.badRequest(message: "no such branch"), branch: tried.branch, repo: r.name)
                 }
             }
         case "overview-stale":
@@ -448,14 +534,20 @@ public final class ProjectsDemo {
         case "page-brain", "page-brain-empty":
             model.openID = scene == "page-brain" ? 1 : 4
             model.section = .brain
-        case "overview-starting", "overview-starting-honest": model.openID = 2
-        case "overview-failed", "overview-crash-loop": model.openID = 3
+        case "overview-starting", "overview-starting-honest", "overview-starting-steps": model.openID = 2
+        case "overview-failed", "overview-crash-loop", "overview-failed-step": model.openID = 3
         case "overview-stopped", "overview-real-core", "overview-stopped-real": model.openID = 4
         case "space-add-repos":
             model.openID = 7
             if let p = model.open { NewProjectDialogs.openAddRepos(model, p, picked: [Self.apiURL]) }
         default: break
         }
+        await showKind(scene)
+        await showWizard(scene)
+        await showSpace(scene)
+        await showOverviewScene(scene)
+        await showModules(scene)
+        await showPagesB(scene)
     }
 }
 
@@ -545,7 +637,7 @@ enum DemoLive {
                     state: .written,
                     overview: OverviewBody(
                         summary:
-                            "Lanterna is an online shop for handmade lighting. A Laravel API handles catalogue, orders and payments; a Next.js storefront sells to customers and a small admin manages stock.",
+                            "What this project is, how its parts fit together, and the rules an AI session follows here. Written from the repos, the docs and past sessions.",
                         facts: OverviewFacts(stack: "Laravel 11, Next.js 15, MySQL, Redis"),
                         rules: OverviewRules(
                             workflow: [
@@ -571,7 +663,7 @@ enum DemoLive {
         }
         if state == .failed {
             live.failure = "api stopped 40 s after start."
-            live.failureFix = "STRIPE_SECRET is not set. Set it in Run › Secrets, then start again."
+            live.failureFix = "STRIPE_SECRET is not set. Set it in Run setup › Environment, then start again."
         }
         return live
     }
@@ -625,59 +717,3 @@ extension ProjectsModel {
     func setRunnerSupported(_ on: Bool) { runnerSupported = on }
 }
 #endif
-
-/// A made-up web page: the stand-in for the running app's live view and for the pictures behind the cards.
-struct DemoSitePage: View {
-    let name: String
-    let colour: ProjectColour
-    private let design = CGSize(width: 1100, height: 680)
-
-    var body: some View {
-        GeometryReader { g in
-            page.frame(width: design.width, height: design.height)
-                .scaleEffect(g.size.width / design.width, anchor: .topLeading)
-                .frame(width: g.size.width, height: g.size.height, alignment: .topLeading).clipped()
-        }
-        .accessibilityHidden(true)
-    }
-
-    private var page: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 28) {
-                Text(name).font(.system(size: 22, weight: .bold))
-                ForEach(["Shop", "Stories", "About"], id: \.self) { Text($0).font(.system(size: 16)).opacity(0.6) }
-                Spacer()
-                Text("Cart (2)").font(.system(size: 16))
-            }
-            .padding(.horizontal, 48).frame(height: 76)
-            ZStack(alignment: .leading) {
-                LinearGradient(
-                    colors: [colour.fill.opacity(0.9), colour.fill.opacity(0.45)], startPoint: .topLeading,
-                    endPoint: .bottomTrailing)
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Light for every room").font(.system(size: 54, weight: .bold))
-                    Text("Handmade lamps, shipped in three days.").font(.system(size: 22)).opacity(0.85)
-                    Text("Shop the collection").font(.system(size: 17, weight: .semibold))
-                        .padding(.horizontal, 22).frame(height: 44)
-                        .background(.white.opacity(0.95), in: RoundedRectangle(cornerRadius: 8)).foregroundStyle(.black)
-                }
-                .foregroundStyle(.white).padding(.horizontal, 48)
-            }
-            .frame(height: 340)
-            HStack(spacing: 20) {
-                ForEach(0..<4, id: \.self) { i in
-                    VStack(alignment: .leading, spacing: 8) {
-                        RoundedRectangle(cornerRadius: 10).fill(colour.fill.opacity(0.18 + Double(i) * 0.06)).frame(
-                            height: 130)
-                        Text(["Dune", "Halo", "Moth", "Ember"][i]).font(.system(size: 16, weight: .semibold))
-                        Text("$\(80 + i * 15)").font(.system(size: 14)).opacity(0.6)
-                    }
-                }
-            }
-            .padding(48)
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(Color(red: 0.1, green: 0.1, blue: 0.12))
-        .background(Color(red: 0.98, green: 0.97, blue: 0.95))
-    }
-}

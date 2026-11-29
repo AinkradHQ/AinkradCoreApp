@@ -7,30 +7,30 @@ struct ProjectMark: View {
     let colour: ProjectColour
     var size: CGFloat = MacSize.controlLg
     var body: some View {
+        // IconTile's recipe (G2 has no letter tile yet): the letter in the colour's ink on a quiet well, same corners.
         Text(String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased())
-            .coreFont(size: MacTextSize.title, weight: .semibold)
-            .foregroundStyle(.white)
+            .coreFont(size: size * 0.46, weight: .semibold)
+            .foregroundStyle(GlassInk.ink(colour.fill))
             .frame(width: size, height: size)
-            .coreCard(colour.fill, radius: Radius.control)
+            .background(GlassInk.well, in: coreShape(size > 40 ? Radius.cardMac : Radius.control))
             .accessibilityHidden(true)
     }
 }
 
-/// A project's state as the design system's badge, on the card's thumbnail and in the space's top bar. A running project
-/// shows its link where the others show their state.
+/// A project's state as the design system's badge: always the state word (the link lives in the space's stage header).
+/// `starting` is a Start that was asked for and has not shown yet: the word says so before the Core does.
 struct ProjectStateBadge: View {
     let project: ProjectItem
-    @State private var beat = false
+    var starting = false
+
+    private var isStarting: Bool { starting || (project.tag == .starting && !project.archived) }
+
     var body: some View {
-        let b = project.badge
-        StateBadge(project.tag == .running ? project.link : b.label, tone: b.tone, symbol: b.symbol)
-            .opacity(project.tag == .starting && !project.archived && beat ? 0.55 : 1)
-            .coreLoop(
-                project.tag == .starting ? .easeInOut(duration: Motion.tick).repeatForever(autoreverses: true) : nil,
-                value: beat
-            )
-            .onAppear { if project.tag == .starting { beat = true } }
-            .accessibilityLabel("State: \(b.label)")
+        let b = starting ? ("Starting…", Tone.warn, "gearshape") : project.badge
+        StateBadge(b.0, tone: b.1, symbol: b.2)
+            .coreBreathing(isStarting)
+            .contentTransition(.opacity)
+            .accessibilityLabel("State: \(b.0)")
     }
 }
 
@@ -42,7 +42,6 @@ struct ProjectCard: View {
     let index: Int
     let settled: Bool
     @State private var hovering = false
-    @State private var pressed = false
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     private var lit: Bool {
@@ -54,6 +53,10 @@ struct ProjectCard: View {
         return hovering || model.cursor == project.id || forced
     }
 
+    /// A Start was asked for and the project has not started yet.
+    private var startPending: Bool { model.controlling.contains(project.id) && project.tag != .running }
+    private var starting: Bool { startPending || project.tag == .starting }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s3) {
             thumbnail
@@ -63,15 +66,9 @@ struct ProjectCard: View {
         .projectCardSurface(lit: lit)
         .contentShape(coreShape(Radius.pane))
         .onTapGesture { model.openProject(project.id) }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 0).onChanged { _ in pressed = true }.onEnded { _ in pressed = false }
-        )
-        // Hover lifts the card (not a scale); a press settles it back a touch.
-        .coreScaleEffect(pressed ? 0.99 : 1)
-        .offset(y: lit && !pressed && !reduce ? -3 : 0)
         .coreRise(settled, index)
+        .transition(reduce ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
         .animation(Motion.out(Motion.hover), value: lit)
-        .animation(Motion.out(Motion.press), value: pressed)
         .onHover { hovering = $0 }
         .contextMenu { CardMenu(model: model, project: project) }
         .accessibilityElement(children: .contain)
@@ -82,19 +79,23 @@ struct ProjectCard: View {
 
     private var thumbnail: some View {
         ZStack(alignment: .bottom) {
-            Color.clear.coreCard(GlassInk.well, radius: Radius.control)
+            Color.clear.coreWell(radius: Radius.control)
             ProjectPicture(project: project, colour: model.colour(project))
+            // A soft floor under the hover buttons so they read on a light page.
+            LinearGradient(colors: [.clear, .black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
+                .frame(height: Space.s8 * 2).opacity(lit ? 1 : 0).allowsHitTesting(false)
             HStack(alignment: .bottom) {
-                ProjectStateBadge(project: project)
-                    .padding(.horizontal, Space.s2).frame(height: MacSize.controlMd)
-                    .coreCard(GlassInk.card, radius: Radius.control)
                 Spacer(minLength: Space.s2)
                 if lit { hoverActions.transition(.opacity) }
             }
             .padding(Space.s2)
+            if starting {
+                StartingLine().padding(.horizontal, Space.s2).padding(.bottom, Space.s1).transition(.opacity)
+            }
         }
         .frame(height: ProjectCard.thumbHeight)
         .clipShape(coreShape(Radius.control))
+        .animation(Motion.out(Motion.ui), value: starting)
     }
 
     private var hoverActions: some View { CardHoverActions(model: model, project: project) }
@@ -103,13 +104,23 @@ struct ProjectCard: View {
         HStack(spacing: Space.s3) {
             ProjectMark(name: project.name, colour: model.colour(project))
             VStack(alignment: .leading, spacing: 0) {
-                Text(project.name).coreFont(size: MacTextSize.title, weight: .semibold).lineLimit(1)
+                HStack(spacing: Space.s2) {
+                    Text(project.name).coreFont(size: MacTextSize.title, weight: .semibold).lineLimit(1)
+                    Spacer(minLength: 0)
+                    ProjectStateBadge(project: project, starting: startPending && project.tag != .starting)
+                }
                 Text(project.subtitle).foregroundStyle(GlassInk.secondary).lineLimit(1)
             }
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, Space.s1).padding(.bottom, Space.s1)
-        .help(project.name)
+        .help(project.kind == .web ? project.name : "\(project.name) · \(project.kind.title)")
+    }
+}
+
+/// The line along the foot of a card's picture while the project starts: CoreUI's working bar at the card's width.
+struct StartingLine: View {
+    var body: some View {
+        GeometryReader { g in CoreWorkingBar(width: g.size.width) }.frame(height: Space.s1)
     }
 }
 
@@ -119,36 +130,36 @@ struct NewProjectCard: View {
     let index: Int
     let settled: Bool
     @State private var hovering = false
-    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.coreAccent) private var paneAccent
 
     var body: some View {
         // The same bones as a project card, so the grid stays one height; the content is centred.
-        VStack(spacing: Space.s3) {
-            Color.clear.frame(height: ProjectCard.thumbHeight)
-            Color.clear.frame(height: MacSize.controlLg)
-        }
-        .padding(Space.s2)
-        .overlay {
-            VStack(spacing: Space.s2) {
-                Image(systemName: "plus").coreFont(size: MacTextSize.large)
-                    .frame(width: Space.s8 + Space.s3, height: Space.s8 + Space.s3)
-                    .coreCard(hovering ? GlassInk.wellHover : GlassInk.well, radius: Radius.cardMac)
-                    .padding(.bottom, Space.s1)
-                Text("New Project").coreFont(size: MacTextSize.title, weight: .semibold)
-                Text("Name it, add repos from GitHub").foregroundStyle(GlassInk.secondary)
+        Button {
+            if !model.readOnly { model.newProject() }
+        } label: {
+            VStack(spacing: Space.s3) {
+                Color.clear.frame(height: ProjectCard.thumbHeight)
+                Color.clear.frame(height: MacSize.controlLg)
             }
-            .accessibilityElement(children: .combine)
+            .padding(Space.s2)
+            .overlay {
+                VStack(spacing: Space.s2) {
+                    IconTile("plus", hue: GlassInk.accent(paneAccent), size: 44, bounce: hovering)
+                        .padding(.bottom, Space.s1)
+                    Text("New Project").coreFont(size: MacTextSize.title, weight: .semibold)
+                    Text("Name it, add repos from GitHub").foregroundStyle(GlassInk.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            .projectCardSurface(lit: hovering)
+            .contentShape(coreShape(Radius.pane))
         }
-        .projectCardSurface(lit: hovering)
-        .contentShape(coreShape(Radius.pane))
-        .onTapGesture { if !model.readOnly { model.newProject() } }
-        .offset(y: hovering && !reduce ? -3 : 0)
+        .buttonStyle(CoreQuietPressStyle(radius: Radius.pane))
         .coreRise(settled, index)
+        .transition(.opacity)
         .animation(Motion.out(Motion.hover), value: hovering)
         .onHover { hovering = $0 }
-        .accessibilityElement(children: .contain)
         .accessibilityLabel("New Project")
-        .coreActivates { model.newProject() }
         .accessibilityIdentifier("project-card-new")
     }
 }

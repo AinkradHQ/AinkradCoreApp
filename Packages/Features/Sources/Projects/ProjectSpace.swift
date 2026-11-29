@@ -1,167 +1,76 @@
+import AppKit
 import CoreUI
 import SwiftUI
 
-/// The space of one project: a top bar, a thin rail and the page the rail picks. P7-02 builds the top bar, the rail and the
-/// Overview, P7-03 the Repos, AI Sessions and Brain pages, P7-04 the Run page; Project Settings is a stub with the mockup's
-/// empty words until P7-05.
+/// The space of one project (details v2): a header, a thin icon rail and the module the rail picks. The Overview is the stage
+/// and the modules; every other module opens as its own focused page (`Modules/`).
 struct ProjectSpaceView: View {
     let model: ProjectsModel
     let project: ProjectItem
     /// What the back button does; nil goes back to the gallery of the Projects pane.
     var onBack: (() -> Void)?
     @State private var settled = false
+    /// The kind the stage shows when the project has several; the header's main action follows it.
+    @State private var stageKind: ProjectKind?
+    /// The pane this space is in, for the keys it owns (⌘1…).
+    var paneID = "projects"
 
     var body: some View {
-        VStack(spacing: Space.s2) {
-            TopBar(model: model, project: project, onBack: onBack).coreRise(settled, 0)
-            HStack(alignment: .top, spacing: Space.s2) {
-                Rail(model: model).coreRise(settled, 1)
-                // Switching pages cross-fades; each page's islands then settle in one after another.
-                ZStack { page.id(model.section).transition(.opacity) }
-                    .animation(Motion.out(Motion.ui), value: model.section)
+        VStack(spacing: 0) {
+            ProjectHeader(model: model, project: project, stageKind: stageKind, onBack: onBack).coreRise(settled, 0)
+            HStack(alignment: .top, spacing: Space.s4) {
+                ProjectRail(model: model, project: project).coreRise(settled, 1)
+                // Switching modules cross-fades; the islands of a page rise once, with the space.
+                ZStack {
+                    page.id(current).transition(
+                        .asymmetric(
+                            insertion: .opacity.animation(Motion.out(Motion.ui)),
+                            removal: .opacity.animation(Motion.exit(0.12))))
+                }
+                .animation(Motion.out(Motion.ui), value: current)
             }
+            .padding(.horizontal, Space.s4).padding(.bottom, Space.s4)
         }
         .onAppear { settled = true }
-        .padding(Space.s2)
+        .environment(\.spaceSettled, settled)
         .foregroundStyle(GlassInk.primary)
         .coreFont(size: MacTextSize.body)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("project-space")
         // Reads the run again while it starts or runs, and tells the Core a viewer is on the Overview or Run page.
-        .task(id: "\(project.id) \(project.tag)") { await model.watch(project.id) }
+        .task(id: "\(project.id) \(project.tag)") {
+            await model.watch(project.id) { [model, id = project.id] in [.overview, .run].contains(model.moduleOf(id)) }
+        }
+        .environment(\.spaceProject, project.id)
+        .environment(\.spacePane, paneID)
+        // Every space on screen is kept fresh by the Core's events, in the Projects pane and in panes of their own.
+        .onAppear { model.spaceAppeared(project.id) }
+        .onDisappear { model.spaceGone(project.id) }
+        // The live view of a project that is not running any more is left behind; it is made again when it runs.
+        .onChange(of: project.tag) { _, tag in if tag != .running { model.dropLiveWeb(project.id) } }
+    }
+
+    /// The module shown: one the project's rail does not have (its kinds changed) falls back to the Overview.
+    private var current: ProjectModule {
+        let m = model.moduleOf(project.id)
+        return m == .settings || ProjectModule.rail(for: project.allKinds).contains(m) ? m : .overview
     }
 
     @ViewBuilder private var page: some View {
-        switch model.section {
-        case .overview:
-            Overview(model: model, project: project)
-        case .run:
-            RunsPage(model: model, project: project).id(project.id)
-        case .repos:
-            ReposPage(model: model, project: project)
-        case .sessions:
-            SessionsPage(model: model, project: project)
-        case .brain:
-            BrainPage(model: model, project: project)
-        case .docs:
-            DocsPage(model: model, project: project)
-        case .settings:
-            SettingsPage(model: model, project: project)
-        default:
-            let e = model.section.empty(project)
-            Island(e.title) {
-                Text(e.line).foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityIdentifier("project-page-\(model.section.title)")
+        switch current {
+        case .overview: Overview(model: model, project: project, stageKind: $stageKind)
+        case .live: ModuleLiveSite(model: model, project: project)
+        case .builds: ModuleBuilds(model: model, project: project)
+        case .services: ModuleServices(model: model, project: project)
+        case .docs: ModuleDocs(model: model, project: project)
+        case .logs: ModuleLogs(model: model, project: project).id(project.id)
+        case .run: RunsPage(model: model, project: project)
+        case .ai: ModuleAISessions(model: model, project: project)
+        case .brain: ModuleBrain(model: model, project: project)
+        case .repos: ModuleRepos(model: model, project: project)
+        case .activity: ModuleActivity(model: model, project: project)
+        case .settings: ModuleSettings(model: model, project: project)
         }
-    }
-}
-
-private struct TopBar: View {
-    let model: ProjectsModel
-    let project: ProjectItem
-    let onBack: (() -> Void)?
-
-    var body: some View {
-        AppHeader {
-            BackButton("Projects") {
-                if let onBack { onBack() } else { model.closeProject() }
-            }
-            ProjectMark(name: project.name, colour: model.colour(project), size: MacSize.controlMd)
-            Text(project.name).coreFont(size: MacTextSize.title, weight: .semibold).lineLimit(1)
-            ProjectStateBadge(project: project)
-        } actions: {
-            Text("Public link").foregroundStyle(GlassInk.secondary)
-            CoreSwitch(
-                "",
-                isOn: Binding(
-                    get: { project.expose }, set: { on in Task { await model.setExpose(project, on) } })
-            )
-            .disabled(model.readOnly).accessibilityLabel("Public link")
-            .help("While this project runs, anyone with \(project.link) can open it")
-            runButtons
-            // No terminal button: a project's clone lives inside an AI session's folder, and Terminals has no project folder
-            // of the Core's to open yet (proposal in the lane report).
-            Button {
-                model.newSession(in: project)
-            } label: {
-                Label("New AI Session", systemImage: "plus")
-            }
-            .buttonStyle(CoreButtonStyle(.prominent)).disabled(!model.canStartSession(project))
-            .help(model.sessionBlock(project)).accessibilityIdentifier("project-new-session")
-        }
-        .frame(maxWidth: .infinity)
-        .coreWell(radius: Radius.pane)
-        .accessibilityElement(children: .contain)
-    }
-
-    static let cannot = "Not available while this device cannot change projects or the Core is unreachable"
-
-    /// Restart and Stop while it runs, Stop while it starts, Start otherwise. Each asks the Core's run routes behind Touch ID.
-    @ViewBuilder private var runButtons: some View {
-        let can = model.canControl(project)
-        if project.archived {
-            Button {
-                Task { await model.unarchive(project) }
-            } label: {
-                Label("Unarchive", systemImage: "arrow.uturn.backward")
-            }
-            .buttonStyle(CoreButtonStyle(.secondary)).disabled(!can)
-            .help("Bring \(project.name) back to the Projects list")
-        } else {
-            switch project.tag {
-            case .running:
-                run("Restart", "arrow.clockwise", .restart, enabled: can)
-                run("Stop", "stop", .stop, enabled: can)
-            case .starting:
-                run("Stop", "stop", .stop, enabled: can)
-            case .stopped, .failed:
-                run(
-                    "Start", "play", .start, enabled: can && project.startBlock == nil,
-                    why: project.startBlock ?? Self.cannot)
-            case .settingUp, .new:
-                run(
-                    "Start", "play", .start, enabled: false,
-                    why: project.startBlock ?? "Start is ready once the repos are copied and the setup is read")
-            }
-        }
-    }
-
-    private func run(
-        _ title: String, _ symbol: String, _ action: RunAction, enabled: Bool,
-        why: String = TopBar.cannot
-    ) -> some View {
-        Button {
-            model.control(action, project)
-        } label: {
-            Label(title, systemImage: symbol)
-        }
-        .buttonStyle(CoreButtonStyle(.secondary)).disabled(!enabled)
-        .help(enabled ? "\(title) \(project.name)" : why)
-    }
-}
-
-/// The thin rail of the space: one icon per page, its name and key on hover, ⌘1 to ⌘7 from anywhere in the space.
-private struct Rail: View {
-    let model: ProjectsModel
-    var body: some View {
-        VStack(spacing: Space.s1) {
-            // Docs (R6-06) is the last case, so it follows Brain; Project Settings stays at the bottom.
-            ForEach(ProjectSection.allCases.filter { $0 != .settings }) { tile($0) }
-            Spacer(minLength: 0)
-            tile(.settings)
-        }
-        .padding(Space.s1)
-        .frame(maxHeight: .infinity)
-        .coreWell(radius: Radius.pane)
-        .accessibilityElement(children: .contain)
-    }
-    private func tile(_ s: ProjectSection) -> some View {
-        CoreIconButton(symbol: s.symbol, label: "\(s.title)  ⌘\(s.key)", selected: model.section == s) {
-            model.section = s
-        }
-        .keyboardShortcut(KeyEquivalent(s.key), modifiers: .command)
-        .accessibilityIdentifier("project-rail-\(s.title)")
     }
 }
 
@@ -171,12 +80,13 @@ struct ProjectPaneView: View {
     let model: ProjectsModel
     let id: Int64
 
+    private func close() { model.leaveSpace(id) { model.host.shell.closePane(ProjectsModel.paneID(id)) } }
+
     var body: some View {
         ZStack {
             if let project = model.project(id) {
-                ProjectSpaceView(model: model, project: project) {
-                    model.host.shell.closePane(ProjectsModel.paneID(id))
-                }
+                ProjectSpaceView(model: model, project: project, onBack: { close() }, paneID: ProjectsModel.paneID(id))
+                    .id(project.id)
             } else {
                 Text("This project is not in the list any more.").foregroundStyle(GlassInk.secondary)
             }
@@ -185,5 +95,25 @@ struct ProjectPaneView: View {
         .paneLook(AppLookPrefs.shared("projects").look)
         .appLookTheme(AppLookPrefs.shared("projects"))
         .clipShape(coreShape(Radius.cardMac))
+        // Esc goes back here as it does in the Projects pane, and stacks with dialogs above it (CoreEscape).
+        .coreEscape(active: model.host.shell.activePane.map { $0 == ProjectsModel.paneID(id) } ?? true) {
+            close()
+            return true
+        }
+    }
+}
+
+private struct SpaceProjectKey: EnvironmentKey { static let defaultValue: Int64 = 0 }
+private struct SpacePaneKey: EnvironmentKey { static let defaultValue = "projects" }
+extension EnvironmentValues {
+    /// The project the space around a view shows.
+    var spaceProject: Int64 {
+        get { self[SpaceProjectKey.self] }
+        set { self[SpaceProjectKey.self] = newValue }
+    }
+    /// The pane the space is in: only the one in front owns the ⌘ keys.
+    var spacePane: String {
+        get { self[SpacePaneKey.self] }
+        set { self[SpacePaneKey.self] = newValue }
     }
 }
