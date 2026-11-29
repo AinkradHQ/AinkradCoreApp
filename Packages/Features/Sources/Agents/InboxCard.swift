@@ -87,7 +87,7 @@ struct InboxCard: View {
     /// "Asks again in 4:37" with a bar that runs down.
     private func expiry(_ left: TimeInterval) -> some View {
         VStack(alignment: .trailing, spacing: Space.s1) {
-            Text("Asks again in \(AgentWords.clock(left))").coreFont(size: MacTextSize.meta)
+            Text("Asks again in \(AgentWords.clock(left))").coreFont(size: MacTextSize.meta).fixedSize()
                 .foregroundStyle(palette.text2).monospacedDigit().contentTransition(.numericText(countsDown: true))
             if let total = request.timeoutSecs {
                 CoreMeter(left / Double(max(total, 1)), low: left <= 60, label: "Time left to answer").frame(width: 96)

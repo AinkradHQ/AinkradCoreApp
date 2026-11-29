@@ -102,7 +102,7 @@ struct ApprovalEntryCard: View {
     private func expiry(_ left: TimeInterval) -> some View {
         let ratio = left / Double(max(request.timeoutSecs ?? 1, 1))
         return VStack(alignment: .trailing, spacing: Space.s1) {
-            Text("Asks again in \(AgentWords.clock(left))").coreFont(size: MacTextSize.meta)
+            Text("Asks again in \(AgentWords.clock(left))").coreFont(size: MacTextSize.meta).fixedSize()
                 .foregroundStyle(SessionInk.text2).monospacedDigit().contentTransition(.numericText(countsDown: true))
             if request.timeoutSecs != nil {
                 CoreMeter(ratio, low: left <= 60, label: "Time left to answer").frame(width: 96)

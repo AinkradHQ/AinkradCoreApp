@@ -55,7 +55,7 @@ struct ApprovalCardView: View {
                 Spacer(minLength: Space.s3)
                 if let left {
                     VStack(alignment: .trailing, spacing: Space.s1) {
-                        Text("Asks again in \(AgentWords.clock(left))").coreFont(size: MacTextSize.meta)
+                        Text("Asks again in \(AgentWords.clock(left))").coreFont(size: MacTextSize.meta).fixedSize()
                             .foregroundStyle(GlassInk.secondary).monospacedDigit()
                             .contentTransition(.numericText(countsDown: true))
                         if request.timeoutSecs != nil {

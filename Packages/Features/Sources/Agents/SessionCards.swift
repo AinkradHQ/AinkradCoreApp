@@ -53,6 +53,7 @@ struct SubAgentsCard: View {
                     Spacer(minLength: Space.s2)
                     Text(a.ok == nil && !over ? AgentWords.clock(seconds) : "\(coreDecimal(seconds, 1)) s")
                         .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2).monospacedDigit()
+                        .fixedSize()  // the title gives way, never the time (a narrow panel cut "1:52" to "1:5")
                         // A working helper's timer rolls to each new second.
                         .contentTransition(.numericText(countsDown: false))
                         .animation(Motion.out(0.3), value: Int(seconds))

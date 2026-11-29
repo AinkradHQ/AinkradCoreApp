@@ -111,7 +111,10 @@ struct MentionPicker: View {
                 .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
             }
         }
-        .padding(Space.s1).coreGlass(radius: Radius.row, interactive: false)
+        .padding(Space.s1)
+        // The app's pop-up frame, as the ⌘J palette: solid enough that the conversation never shows through.
+        .coreFrame(radius: Radius.cardMac + Space.s1, rim: Space.s1, part: .dropdowns)
+        .shadow(color: GlassInk.shade(0.3), radius: 24, y: 8)
         .accessibilityLabel("Files")
     }
 }
