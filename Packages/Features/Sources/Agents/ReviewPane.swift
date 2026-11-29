@@ -58,164 +58,204 @@ final class ReviewStore {
     }
 }
 
-/// The Codex-style review: changed files on top, the selected file's diff below, then Accept, Revert and a comment.
-/// Accept marks a file reviewed; Revert goes to the Core, which restores the file from this session's recorded edits.
-struct ReviewPane: View {
+/// The Changes tab (AI Sessions v5): the branch line, the scope switch, one diff card per file with Revert and Accept, and the
+/// commit box. Accept marks a file reviewed; Revert goes to the Core, which restores the file from this session's recorded
+/// edits. ↑ ↓ move between cards, A accepts the one in focus, ⇧A accepts all, ⌘⌫ reverts it.
+struct ChangesTab: View {
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
-    let diff: (String) -> [DiffLine]
-    /// Inside the Changes card: no frame or scroller of its own (the card and the column have them).
-    var embedded = false
-    let close: () -> Void
+    let entries: [TranscriptEntry]
 
+    @State private var scope = ChangeScope.thisTurn
     @State private var selected: String?
+    @State private var folded: Set<String> = []
+    @State private var commenting: String?
     @State private var comment = ""
+    @State private var confirmRevertAll = false
     @FocusState private var focused: Bool
     @Environment(\.corePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduce
     private let store = ReviewStore.shared
 
     var body: some View {
-        let files = model.filesTouched(session.id)
+        let slice = scope == .thisTurn ? PanelRules.turnSlice(entries) : entries[...]
+        let files = scope == .thisTurn ? PanelRules.touches(slice) : model.filesTouched(session.id)
         let current = files.first { $0.path == selected } ?? files.first
-        let content = VStack(alignment: .leading, spacing: Space.s3) {
-            header(files)
-            if files.isEmpty {
-                Text("Nothing changed yet.").coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
-            } else {
-                VStack(alignment: .leading, spacing: Space.s1) {
-                    ForEach(files) { f in fileRow(f, selected: f.path == current?.path) }
-                }
-                if let f = current { detail(f) }
+        let reviewed = files.filter { store.state(session.id, $0.path) != .toReview }.count
+        let denied = scope == .thisTurn ? [] : Self.denied(entries)
+        VStack(alignment: .leading, spacing: Space.s2) {
+            BranchLine(session: session, count: files.count)
+            ScopeBar(scope: $scope, reviewed: reviewed, total: files.count) {
+                for f in files { store.set(session.id, f.path, .accepted) }
+            } revertAll: {
+                confirmRevertAll = true
             }
+            ScrollView {
+                VStack(alignment: .leading, spacing: Space.s2) {
+                    if files.isEmpty && denied.isEmpty {
+                        Text(scope == .thisTurn ? "This turn changed no files." : "Nothing changed yet.")
+                            .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2).padding(Space.s2)
+                    }
+                    ForEach(files) { f in
+                        card(f, slice: slice, on: f.path == current?.path)
+                    }
+                    ForEach(denied, id: \.self) { path in
+                        HStack(spacing: Space.s2) {
+                            Image(systemName: "xmark").foregroundStyle(palette.text2).frame(width: Space.s4)
+                            Text((path as NSString).lastPathComponent).coreFont(size: 12, design: .monospaced)
+                                .foregroundStyle(palette.text2).lineLimit(1)
+                            Spacer()
+                            Text("Edit denied").coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
+                        }
+                        .frame(minHeight: 28).help(path)
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+            CommitBox(model: model, session: session)
         }
         .foregroundStyle(palette.text)
-        return Group {
-            if embedded {
-                content.frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                ScrollView {
-                    content.padding(Space.s4).frame(maxWidth: .infinity, alignment: .leading)
-                        .coreWell(radius: 12)  // follows the Appearance setting (Look)
-                }
-                .scrollIndicators(.never)
-            }
-        }
         .focusable().focusEffectDisabled().focused($focused)
         .onAppear { focused = true }
         .onKeyPress(.upArrow) { move(-1, files, current?.path) }
         .onKeyPress(.downArrow) { move(1, files, current?.path) }
-        .onKeyPress(.escape) {
-            close()
-            return .handled
+        .onKeyPress(phases: .down) { press in
+            guard commenting == nil, let f = current else { return .ignored }
+            if press.characters.lowercased() == "a", press.modifiers.isEmpty {
+                store.set(session.id, f.path, .accepted)
+                return .handled
+            }
+            if press.characters.lowercased() == "a", press.modifiers == .shift {
+                for x in files { store.set(session.id, x.path, .accepted) }
+                return .handled
+            }
+            if press.key == .delete, press.modifiers == .command, model.canWrite(session) {
+                Task { await model.revert(session.id, paths: [f.path]) }
+                return .handled
+            }
+            return .ignored
         }
-    }
-
-    private func move(_ d: Int, _ files: [FileTouch], _ now: String?) -> KeyPress.Result {
-        guard let i = files.firstIndex(where: { $0.path == now }) else { return .ignored }
-        let n = min(max(i + d, 0), files.count - 1)
-        selected = files[n].path
-        comment = ""
-        return .handled
-    }
-
-    /// The title with Close at the right; with more than one file, Accept all and Revert all on their own row under it, so
-    /// nothing wraps in the panel's width.
-    private func header(_ files: [FileTouch]) -> some View {
-        VStack(alignment: .leading, spacing: Space.s2) {
-            // Inside the Changes card the card's own header carries the title and Done.
-            if !embedded { titleRow(files) }
-            if files.count > 1 { bulk(files) }
-        }
-    }
-
-    private func titleRow(_ files: [FileTouch]) -> some View {
-        HStack(spacing: Space.s2) {
-            Image(systemName: "checklist").coreFont(size: MacTextSize.body).foregroundStyle(palette.text2)
-                .frame(width: Space.s4).accessibilityHidden(true)
-            Text("Review").coreFont(size: MacTextSize.body, weight: .semibold).lineLimit(1).fixedSize()
-                .accessibilityAddTraits(.isHeader)
-            if !files.isEmpty { CountBadge(files.count, tone: .quiet) }
-            Spacer(minLength: 0)
-            Button("Close") { close() }.buttonStyle(CoreButtonStyle(.plain, size: .small)).fixedSize()
-                .help("Close the review (Esc or ⇧⌘R)").keyHint(.review)
-        }
-        // Room at the right for the fixed panel toggle (SessionView), as the Session header leaves.
-        .padding(.trailing, Space.s6)
-    }
-
-    private func bulk(_ files: [FileTouch]) -> some View {
-        HStack(spacing: Space.s2) {
-            Button("Accept All") { for f in files { store.set(session.id, f.path, .accepted) } }
-                .buttonStyle(CoreButtonStyle(.secondary, size: .small)).fixedSize()
-                .help("Accept every changed file")
-            Button("Revert All") {
+        .alert("Revert \(files.count) Files?", isPresented: $confirmRevertAll) {
+            Button("Cancel", role: .cancel) {}
+            Button("Revert All", role: .destructive) {
                 let id = session.id
                 let paths = files.map(\.path)
                 Task { await model.revert(id, paths: paths) }
             }
-            .buttonStyle(CoreButtonStyle(.quietDanger, size: .small)).fixedSize()
-            .disabled(!model.canWrite(session))
-            .help(
-                model.canWrite(session)
-                    ? "Put every changed file back as it was"
-                    : "This AI session can't change files now, so nothing can be put back.")
+        } message: {
+            Text("Every file goes back as it was before this AI session's edits.")
         }
     }
 
-    private func fileRow(_ f: FileTouch, selected on: Bool) -> some View {
-        let s = store.state(session.id, f.path)
-        return Button {
-            selected = f.path
-            comment = ""
-        } label: {
-            HStack(spacing: Space.s2) {
-                Text(f.name).coreFont(size: MacTextSize.body, design: .monospaced).lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: Space.s2)
-                Text("+\(f.added)").foregroundStyle(palette.tone(.run).ink)
-                Text(f.created ? "new" : "−\(f.removed)").foregroundStyle(palette.tone(f.created ? .run : .fail).ink)
-                StateBadge(s.label, tone: s.tone, symbol: s.symbol)
-            }
-            .coreFont(size: MacTextSize.meta).monospacedDigit()
-            .padding(.vertical, Space.s1).padding(.horizontal, Space.s2).contentShape(Rectangle())
-            .background(on ? palette.navActive : .clear, in: coreShape(Radius.control))
-        }
-        .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
-        .help(f.path)
+    private func move(_ d: Int, _ files: [FileTouch], _ now: String?) -> KeyPress.Result {
+        guard commenting == nil, let i = files.firstIndex(where: { $0.path == now }) else { return .ignored }
+        selected = files[min(max(i + d, 0), files.count - 1)].path
+        return .handled
     }
 
-    private func detail(_ f: FileTouch) -> some View {
+    /// One file: its path, +/−, a New tag, Revert and Accept; the diff under it while open.
+    private func card(_ f: FileTouch, slice: ArraySlice<TranscriptEntry>, on: Bool) -> some View {
         let id = session.id
+        let state = store.state(id, f.path)
+        let open = !folded.contains(f.path)
         let writable = model.canWrite(session)
         return VStack(alignment: .leading, spacing: Space.s2) {
-            Text(f.path).coreFont(size: MacTextSize.meta, design: .monospaced).foregroundStyle(palette.text2)
-                .lineLimit(2).truncationMode(.middle)
-            DiffBlock(lines: diff(f.path)).id(f.path)
             HStack(spacing: Space.s2) {
-                Button("Accept") { store.set(id, f.path, .accepted) }
-                    .buttonStyle(CoreButtonStyle(.prominent, size: .small)).help("Mark this file as reviewed")
-                Button("Revert") { Task { await model.revert(id, paths: [f.path]) } }
-                    .buttonStyle(CoreButtonStyle(.quietDanger, size: .small)).disabled(!writable)
-                    .help(
-                        writable
-                            ? "Put this file back as it was before this session's edits"
-                            : "This AI session can't change files now, so nothing can be put back.")
+                Button {
+                    selected = f.path
+                    withAnimation(Motion.calm(Motion.out(Motion.ui), reduce)) {
+                        if open { folded.insert(f.path) } else { folded.remove(f.path) }
+                    }
+                } label: {
+                    HStack(spacing: Space.s2) {
+                        Image(systemName: "chevron.down").coreFont(size: MacTextSize.meta, weight: .semibold)
+                            .foregroundStyle(palette.text2).rotationEffect(.degrees(open ? 0 : -90)).frame(width: Space.s3)
+                        Text(f.path).coreFont(size: 12, design: .monospaced).lineLimit(1).truncationMode(.middle)
+                        if f.created { CoreChip("New", minWidth: 0).fixedSize() }
+                        Text("+\(f.added)").foregroundStyle(palette.tone(.run).ink).fixedSize()
+                        Text("−\(f.removed)").foregroundStyle(palette.tone(.fail).ink).fixedSize()
+                        Spacer(minLength: 0)
+                    }
+                    .coreFont(size: MacTextSize.meta).monospacedDigit().contentShape(Rectangle())
+                }
+                .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 1, hoverFill: true))
+                .help(f.path + "\nShow or hide its diff")
+                actions(f, state: state, writable: writable)
             }
+            if open {
+                DiffBlock(lines: PanelRules.diff(slice, path: f.path)).id(f.path + scope.rawValue)
+                    .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: -Space.s1)))
+                commentRow(f, writable: writable)
+            }
+        }
+        .padding(Space.s2)
+        .background(on ? GlassInk.wellHover : GlassInk.well, in: coreShape(Radius.row))
+        .contentShape(Rectangle())
+        .onTapGesture { selected = f.path }
+        .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: open)
+    }
+
+    @ViewBuilder private func actions(_ f: FileTouch, state: ReviewState, writable: Bool) -> some View {
+        let id = session.id
+        if state == .accepted {
+            StateBadge(state.label, tone: state.tone, symbol: state.symbol)
+            Button("Undo") { store.set(id, f.path, .toReview) }.buttonStyle(CoreButtonStyle(.plain, size: .small))
+                .help("Take the Accepted mark off this file")
+        } else {
+            if state != .toReview { StateBadge(state.label, tone: state.tone, symbol: state.symbol) }
+            Button("Revert") { Task { await model.revert(id, paths: [f.path]) } }
+                .buttonStyle(CoreButtonStyle(.quietDanger, size: .small)).environment(\.coreKeycap, "⌘⌫")
+                .disabled(!writable)
+                .help(
+                    writable
+                        ? "Put this file back as it was before this session's edits (⌘⌫)"
+                        : "This AI session can't change files now, so nothing can be put back.")
+            Button("Accept") { store.set(id, f.path, .accepted) }
+                .buttonStyle(CoreButtonStyle(.secondary, size: .small)).environment(\.coreKeycap, "A")
+                .help("Mark this file as reviewed (A)")
+        }
+    }
+
+    /// A note on the file, sent to the AI session as a message.
+    @ViewBuilder private func commentRow(_ f: FileTouch, writable: Bool) -> some View {
+        let text = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+        if commenting == f.path {
             CoreTextArea(
                 nil, placeholder: "Comment on this file", text: $comment, minHeight: Space.s8, maxHeight: Space.s8 * 3)
-            Button("Send Comment") {
-                let text = comment.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else { return }
-                comment = ""
-                Task { await model.say(id, "About `\(f.path)`: \(text)") }
+            HStack(spacing: Space.s2) {
+                Button("Cancel") {
+                    commenting = nil
+                    comment = ""
+                    focused = true
+                }
+                .buttonStyle(CoreButtonStyle(.plain, size: .small)).environment(\.coreKeycap, "esc")
+                Button("Send Comment") {
+                    comment = ""
+                    commenting = nil
+                    focused = true
+                    Task { await model.say(session.id, "About `\(f.path)`: \(text)") }
+                }
+                .buttonStyle(CoreButtonStyle(.secondary, size: .small)).environment(\.coreKeycap, "⌘↩")
+                .disabled(!writable || text.isEmpty)
+                .help(
+                    !writable
+                        ? "This AI session takes no messages now."
+                        : text.isEmpty ? "Write a comment first" : "Send this comment in the conversation")
             }
-            .buttonStyle(CoreButtonStyle(.secondary, size: .small))
-            .disabled(!writable || comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .help(
-                !writable
-                    ? "This AI session takes no messages now."
-                    : comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        ? "Write a comment first" : "Send this comment in the conversation")
+        } else {
+            Button("Comment") { commenting = f.path }
+                .buttonStyle(CoreButtonStyle(.plain, size: .small)).environment(\.coreKeycap, "C")
+                .disabled(!writable)
+                .help(writable ? "Write a note on this file (C)" : "This AI session takes no messages now.")
         }
+    }
+
+    /// Paths of edits the session tried that were refused (an approval denied, or the edit failed).
+    static func denied(_ entries: [TranscriptEntry]) -> [String] {
+        var out: [String] = []
+        for e in entries {
+            if case .toolEdit(_, _, let path, _, _, false, _) = e.kind, !out.contains(path) { out.append(path) }
+        }
+        return out
     }
 }

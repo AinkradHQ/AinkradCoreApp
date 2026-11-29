@@ -50,13 +50,24 @@ struct NewSessionSheet: View {
         }
     }
 
+    /// Why no tool can start: the runner said what it runs and AI sessions are not in it.
+    private var toolReason: String? {
+        guard let r = runner, !coreChooses, !r.drivers.isEmpty, !r.runsAgents else { return nil }
+        return "\(r.name) does not run AI sessions"
+    }
+
+    /// The claude models a new session can start with; "" is the account's choice.
+    private var modelChoice: Binding<String> {
+        Binding(get: { llm.isEmpty ? "default" : llm }, set: { llm = $0 == "default" ? "" : $0 })
+    }
+
     var body: some View {
         CoreDialogPanel("", width: Space.s8 * 22) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("New AI session (advanced)").coreFont(size: MacTextSize.large, weight: .semibold)
+            VStack(alignment: .leading, spacing: Space.s1) {
+                Text("New AI Session").coreFont(size: MacTextSize.large, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: Space.s3)
-                Text("No first message needed").coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
+                Text("Everything here has a good default. Change only what you need.")
+                    .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s4) {
@@ -64,13 +75,11 @@ struct NewSessionSheet: View {
                     field("Tool") {
                         HStack(spacing: Space.s2) {
                             ForEach(Self.tools, id: \.self) { t in
-                                // A well card per tool with a sub-line (mockup); the selected one carries RadioRow's ring.
-                                RadioRow(
-                                    AgentWords.toolName(t), subtitle: Self.toolLine(t),
-                                    symbol: AgentsModel.harnessSymbol(t), selected: harness == t
+                                ToolTile(
+                                    name: AgentWords.toolName(t), line: Self.toolLine(t),
+                                    symbol: AgentsModel.harnessSymbol(t), selected: harness == t,
+                                    unavailable: toolReason
                                 ) { harness = t }
-                                .frame(maxWidth: .infinity)
-                                .background(GlassInk.well, in: coreShape(Radius.row))
                             }
                         }
                     }
@@ -88,9 +97,17 @@ struct NewSessionSheet: View {
                             }
                         }
                         VStack(alignment: .leading, spacing: Space.s1) {
-                            CoreTextField(
-                                "Model", placeholder: "Default for \(AgentWords.toolName(harness))", text: $llm,
-                                mono: true)
+                            if harness == "claude" {
+                                CoreSelect(
+                                    "Model", selection: modelChoice,
+                                    options: ComposerView.claudeModels.map {
+                                        CoreSelectOption($0.id, $0.title, note: $0.note)
+                                    })
+                            } else {
+                                CoreTextField(
+                                    "Model", placeholder: "Default for \(AgentWords.toolName(harness))", text: $llm,
+                                    mono: true)
+                            }
                             hint("You can change it later with /model")
                         }
                     }
@@ -98,8 +115,8 @@ struct NewSessionSheet: View {
                         CoreSegmented(
                             "Where it works",
                             segments: [
-                                CoreSegment(Place.fresh, "Fresh folder"), CoreSegment(Place.folder, "Existing folder"),
-                                CoreSegment(Place.repo, "Repo and branch"),
+                                CoreSegment(Place.fresh, "Fresh Folder"), CoreSegment(Place.folder, "Existing Folder"),
+                                CoreSegment(Place.repo, "Repo and Branch"),
                             ], selection: $place
                         )
                         .fixedSize()
@@ -130,13 +147,18 @@ struct NewSessionSheet: View {
                         }
                     }
                     if !model.chains.isEmpty { order }
-                    field("What it may do") {
-                        CoreSegmented(
-                            "What it may do", segments: SessionMode.all.map { CoreSegment($0, SessionMode.words($0)) },
-                            selection: $mode
-                        )
-                        .fixedSize()
-                        hint(SessionMode.help(mode))
+                    field("Permission") {
+                        VStack(spacing: Space.s1) {
+                            ForEach(NewPermission.all, id: \.id) { p in
+                                PermissionRow(title: p.title, line: p.line, selected: mode == p.id) { mode = p.id }
+                            }
+                        }
+                    }
+                    field("Budget") {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.s3) {
+                            CoreTextField("", placeholder: "No limit", text: .constant("")).disabled(true)
+                            hint("Needs the Core's budget route (coming). Until then a budget is set on the account.")
+                        }
                     }
                 }
                 .padding(.bottom, Space.s1)
@@ -149,7 +171,8 @@ struct NewSessionSheet: View {
                     busy ? "Starting…" : notice == nil ? "Start AI Session" : "Try Again", key: .command
                 ) {
                     if ready { start() }
-                }, busy: busy, enabled: ready || busy)
+                },
+                alternate: CoreAction("Save as Default") { saveDefault() }, busy: busy, enabled: ready || busy)
         }
         .onAppear {
             pickRunner()
@@ -163,9 +186,17 @@ struct NewSessionSheet: View {
         .onChange(of: model.runners) { _, _ in pickRunner() }
     }
 
+    /// What ⌘N starts with from now on: the tool, the model and the permission chosen here.
+    private func saveDefault() {
+        AgentPrefs.shared.harness = harness
+        AgentPrefs.shared.model = llm
+        AgentPrefs.shared.mode = mode
+        model.shell.showToast("Saved as the default", actionTitle: "")
+    }
+
     /// The account order the session draws from, step by step. The order itself is edited in Settings, Account orders.
     private var order: some View {
-        field("Accounts, tried in this order") {
+        field("Accounts") {
             if model.chains.count > 1 {
                 CoreSelect(
                     nil, selection: Binding(get: { chain?.id ?? 0 }, set: { chainID = $0 }),
@@ -178,13 +209,21 @@ struct NewSessionSheet: View {
                         HStack(spacing: Space.s3) {
                             Text("\(i + 1)").foregroundStyle(palette.text2).monospacedDigit().frame(width: Space.s4)
                             Text(step).lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 0)
+                            Spacer(minLength: Space.s2)
+                            Text(i == 0 ? "Tried first" : "Used when \(i) hits its limit")
+                                .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2).lineLimit(1)
                         }
                         .padding(.horizontal, Space.s3).frame(minHeight: MacSize.controlLg)
                         .coreWell(radius: Radius.control)
                     }
                 }
-                hint("Change the order in Settings, Account orders. Keys stay on the runner.")
+                HStack(spacing: Space.s2) {
+                    hint("Keys stay on the runner.")
+                    Spacer(minLength: 0)
+                    Button("Edit Order in Settings") { model.openAccounts() }
+                        .buttonStyle(CoreButtonStyle(.plain, size: .small))
+                        .help("Add, remove or reorder accounts in Settings, Account orders")
+                }
             }
         }
     }

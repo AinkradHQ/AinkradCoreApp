@@ -14,6 +14,23 @@ extension SessionView {
         if !panelOn { togglePanel() }
     }
 
+    /// A turn that just finished with file changes opens the panel on Changes by itself (when it is closed and there is room).
+    func autoOpenPanel(_ before: Int, _ now: Int) {
+        let last = entries.last { if case .turnEnded = $0.kind { true } else { false } }
+        guard
+            PanelRules.shouldAutoOpen(
+                finishedBefore: before, finishedNow: now, age: Date().timeIntervalSince(last?.at ?? .distantPast),
+                changed: PanelRules.edited(PanelRules.turnSlice(entries)).count, panelOpen: panelOn, room: panelRoom)
+        else { return }
+        openPanel(.changes)
+    }
+
+    /// The transcript is loaded and empty, and the session takes messages: the home hero shows instead of the conversation.
+    func isFresh(_ s: AgentSessionInfo) -> Bool {
+        guard let t = model.transcripts[s.id], case .ready = t.load else { return false }
+        return t.entries.isEmpty && !t.hasEarlier && model.canWrite(s)
+    }
+
     /// What the transcript's cards can ask of this screen: open the panel on a tab, review, compact.
     func screen(_ s: AgentSessionInfo) -> SessionScreen {
         SessionScreen(
@@ -77,6 +94,11 @@ extension SessionView {
         case .panel:
             guard panelRoom else { return false }
             togglePanel()
+        case .tabChanges, .tabFiles, .tabTerminal, .tabPlan:
+            guard let i = [SessionShortcut.tabChanges, .tabFiles, .tabTerminal, .tabPlan].firstIndex(of: key),
+                let tab = PanelRules.tab(forDigit: i + 1)
+            else { return false }
+            openPanel(tab)
         case .more: ui.more.toggle()
         // A narrow pane keeps the sidebar hidden whatever this says.
         case .sidebar: toggleSidebar()

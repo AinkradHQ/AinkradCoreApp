@@ -11,6 +11,8 @@ enum SessionShortcut: CaseIterable {
     case expandSteps, collapseSteps, details, sidebar, shortcuts
     /// The v5 header's two buttons: Show Panel (⌘\) and More (⌥⌘M).
     case panel, more
+    /// The panel's tabs: ⌥⌘1 Changes, ⌥⌘2 Files, ⌥⌘3 Terminal, ⌥⌘4 Plan.
+    case tabChanges, tabFiles, tabTerminal, tabPlan
     /// ⌘K is the app's Launcher, so the palette takes ⌘J. The follow-up chips take ⌥1 to ⌥3 (⌃1 to ⌃9 switch workspaces).
     case palette, inbox, copyTranscript, followUp1, followUp2, followUp3
 
@@ -38,6 +40,10 @@ enum SessionShortcut: CaseIterable {
         case .shortcuts: ("/", .command)
         case .panel: ("\\", .command)
         case .more: ("m", [.command, .option])
+        case .tabChanges: ("1", [.command, .option])
+        case .tabFiles: ("2", [.command, .option])
+        case .tabTerminal: ("3", [.command, .option])
+        case .tabPlan: ("4", [.command, .option])
         case .palette: ("j", .command)
         case .inbox: ("i", .command)
         case .copyTranscript: ("c", [.command, .option])
@@ -84,6 +90,10 @@ enum SessionShortcut: CaseIterable {
         case .shortcuts: "Keyboard shortcuts"
         case .panel: "Show or hide the session panel"
         case .more: "More actions for this AI session"
+        case .tabChanges: "Panel: Changes"
+        case .tabFiles: "Panel: Files"
+        case .tabTerminal: "Panel: Terminal"
+        case .tabPlan: "Panel: Plan"
         case .palette: "Search or run an action"
         case .inbox: "Open the Inbox"
         case .copyTranscript: "Copy the transcript as Markdown"
@@ -198,7 +208,7 @@ struct ShortcutSheet: View {
             keys([.find, .findNext, .findPrevious, .copyAnswer, .copyTranscript, .expandSteps, .collapseSteps])
         ),
         ("Session", keys([.terminal, .openIn, .review, .endSession])),
-        ("Panels", keys([.palette, .inbox, .sidebar, .panel, .more, .details, .shortcuts])),
+        ("Panels", keys([.palette, .inbox, .sidebar, .panel, .tabChanges, .tabFiles, .tabTerminal, .tabPlan, .more, .details, .shortcuts])),
         (
             "When not typing",
             [
