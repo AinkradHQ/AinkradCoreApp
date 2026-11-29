@@ -5,13 +5,26 @@ import SwiftUI
 /// glyph, runner and Open session), then what was decided since this Mac opened. The first waiting card answers the keys.
 struct InboxView: View {
     @Bindable var model: AgentsModel
+    @State private var tab = InboxTab.all
+
+    private func status(_ r: ApprovalRequest) -> ApprovalRequest.Status {
+        r.status(now: Date(), sessionOver: model.sessions.session(r.session)?.over ?? false)
+    }
 
     var body: some View {
-        let pending = model.pending
-        let decided = model.decided
+        let allPending = model.pending
+        let allDecided = model.decided
+        let pending = tab.pending(allPending)
+        let decided = tab.decided(allDecided, status: status)
         CoreDialogPanel("Approvals", width: Space.s8 * 22) {
             VStack(alignment: .leading, spacing: Space.s3) {
-                verdict(pending.count)
+                verdict(allPending.count)
+                CoreTabs(
+                    "Inbox",
+                    tabs: InboxTab.allCases.map { t in
+                        let n = InboxTab.count(t, pending: allPending, decided: allDecided, status: status)
+                        return CoreTab(t, n > 0 ? "\(t.title) \(n)" : t.title)
+                    }, selection: $tab)
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.s4) {
                         ForEach(Array(pending.enumerated()), id: \.element.id) { i, r in
@@ -20,12 +33,16 @@ struct InboxView: View {
                                 ApprovalCardView(model: model, request: r, keys: i == 0)
                             }
                         }
+                        if pending.isEmpty && decided.isEmpty {
+                            Text("Nothing here.").foregroundStyle(GlassInk.secondary).padding(.vertical, Space.s3)
+                        }
                         if !decided.isEmpty {
                             VStack(alignment: .leading, spacing: Space.s2) {
-                                Text("Answered since this Mac opened").coreFont(
-                                    size: MacTextSize.headline, weight: .semibold
-                                )
-                                .agentHeading()
+                                Text(tab == .problems ? "Not answered in time" : "Answered since this Mac opened")
+                                    .coreFont(
+                                        size: MacTextSize.headline, weight: .semibold
+                                    )
+                                    .agentHeading()
                                 ForEach(decided) { r in ApprovalCardView(model: model, request: r) }
                             }
                         }
@@ -42,6 +59,9 @@ struct InboxView: View {
             }
             .foregroundStyle(GlassInk.primary)
         }
+        #if DEBUG
+        .onAppear { if let t = model.debugInboxTab.flatMap(InboxTab.init(rawValue:)) { tab = t } }
+        #endif
     }
 
     private var elevatedUntil: Date? { model.shell.elevatedUntil.flatMap { $0 > Date() ? $0 : nil } }

@@ -392,13 +392,11 @@ struct EntryRow: View, Equatable {
                 since: entry.at)
         case .plan(_, let text): PlanCard(text: text, seq: entry.seq)
         case .turnEnded(let cost, let tokens):
-            // The quietest line in the column (Ahmed, 2026-11-15): the time and the exact numbers wait in the tooltip.
-            line(ConversationWords.turn(turn, cost: cost), time: false)
-                .help(
-                    [
-                        entry.at.formatted(date: .omitted, time: .shortened),
-                        tokens.map { "\(AgentWords.tokens($0)) tokens" }, AgentWords.exactCost(cost),
-                    ].compactMap { $0 }.joined(separator: " · "))
+            TurnFooterLine(
+                words: TurnFooter.words(seconds: turn?.seconds, cost: cost, tokens: tokens),
+                help: [entry.at.formatted(date: .omitted, time: .shortened), AgentWords.exactCost(cost)]
+                    .compactMap { $0 }.joined(separator: " · "),
+                copy: actions.map { a in { a.copyTurn(entry.seq) } })
         case .approvalRequest, .approvalDecided: EmptyView()  // drawn as one card by the transcript
         case .ended(_, let reason):
             line([ConversationWords.event(entry.kind, runner: runner) ?? ""])

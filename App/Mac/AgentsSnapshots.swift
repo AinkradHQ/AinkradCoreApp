@@ -156,6 +156,28 @@ enum AgentsSnapshots {
         only { a.openSession(id(3)) }
         await shot("route-none-not-admin")
 
+        // The CodeDen-style layout: the sidebar grouped by project and by status, the ⌘J palette, the turn footer with the
+        // follow-up chips, and the Inbox tabs.
+        let groupKey = "agents.sidebar.grouping"
+        UserDefaults.standard.set("project", forKey: groupKey)
+        only { a.openSession(id(1)) }
+        await shot("sidebar-by-project")
+        UserDefaults.standard.set("status", forKey: groupKey)
+        await shot("sidebar-by-status")
+        UserDefaults.standard.set("project", forKey: groupKey)
+        a.debugPaletteQuery = "rate"
+        await shot("palette-query")
+        a.debugPaletteQuery = nil
+        only { a.openSession(id(13)) }
+        await shot("turn-footer-follow-ups", wait: 2)
+        for tab in ["all", "answers", "problems"] {
+            a.debugInboxTab = tab
+            only { a.openInbox() }
+            await shot("inbox-tab-\(tab)")
+        }
+        a.debugInboxTab = nil
+        shell.closeDialog()
+
         // Both panes side by side, as the workspace shows them.
         only {
             a.openList()

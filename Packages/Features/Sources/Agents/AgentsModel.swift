@@ -58,6 +58,8 @@ public final class AgentsModel {
     public let sessions = SessionsStore()
     public internal(set) var transcripts: [String: TranscriptStore] = [:]
     public internal(set) var runners: [RunnerInfo] = []
+    /// The Core's project names by id, for the sidebar's By Project groups. Empty until read, or for a device that may not.
+    public internal(set) var projectNames: [Int64: String] = [:]
     /// Chains a session can start from. Empty for a device that is not an admin: the sheet then offers a harness only.
     public internal(set) var chains: [ChainOption] = []
     public internal(set) var link: AgentsLink = .live
@@ -139,6 +141,8 @@ public final class AgentsModel {
     @ObservationIgnored public var openNoteInLore: (@MainActor (String) -> Void)?
     @ObservationIgnored var raiseBudgetHook: ((AgentSessionInfo) -> Void)?
     @ObservationIgnored var titleLoading: Set<String> = []
+    /// A palette hit in another session: the entry to bring into view when its screen opens, by session.
+    @ObservationIgnored var pendingJump: [String: Int64] = [:]
 
     var api: (any AgentsAPI)?
     /// Each open session's spend from Core's ledger (`SessionSpend.swift`).
@@ -158,6 +162,10 @@ public final class AgentsModel {
     @ObservationIgnored var registered: Set<String> = []
     @ObservationIgnored var launcherIDs: Set<String> = []
     #if DEBUG
+    /// Opens the ⌘J palette on this query in the snapshot walk; nil closes it.
+    public var debugPaletteQuery: String?
+    /// Which Inbox tab the snapshot walk shows (`all`, `answers`, `reviews`, `problems`).
+    public var debugInboxTab: String?
     @ObservationIgnored var held: [AgentSessionInfo] = []
     /// Which source the New session sheet opens on in the snapshot walk (`chain`, `agent` or `busy`).
     @ObservationIgnored public var debugSource: String?
@@ -294,6 +302,7 @@ public final class AgentsModel {
         guard let api else { return }
         await sessions.reload(api, keeping: Set(transcripts.keys))
         if let r = try? await api.runners() { runners = r }
+        if let names = try? await api.projectNames() { projectNames = names }
         setChains((try? await api.chains()) ?? [])
         agentNames = (try? await api.agents()) ?? []
         await loadBindings()

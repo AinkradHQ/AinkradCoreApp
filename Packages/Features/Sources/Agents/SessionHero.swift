@@ -52,26 +52,71 @@ struct SessionHero: View {
         .accessibilityLabel(model.title(session))
     }
 
-    /// "Write a status report for the fleet · Claude Code · mac-studio": the title in full, then where it runs, quieter.
+    /// One line: the title (it truncates first), the state in a word with its square, then two chips that drop at narrow widths:
+    /// "Tool · Model" (opens the model menu) and "$cost · context used of window".
     private var titleLine: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
+        let st = AgentWords.status(session, waiting: model.waiting(session.id))
+        let cost = model.ledgers[session.id]?.isPlan == true ? nil : AgentWords.cost(session.usage?.costMicros)
+        let used = model.contextTokens(session.id)
+        let facts = HeaderWords.costChip(
+            cost: cost, used: used, window: ContextWindow.tokens(model: session.model))
+        return HStack(alignment: .center, spacing: Space.s2) {
             Text(model.title(session)).coreFont(size: MacTextSize.body, weight: .semibold).lineLimit(1)
-                .truncationMode(.tail)
-            // Where it runs only when it fits whole: never a clipped "(".
+                .truncationMode(.tail).frame(minWidth: Space.s8 * 3, alignment: .leading)
+            HStack(spacing: Space.s1 + 2) {
+                coreShape(Space.s1 / 2).fill(palette.tone(st.tone).ink).frame(width: 8, height: 8)
+                    .accessibilityHidden(true)
+                Text(st.label).coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2).lineLimit(1)
+            }
+            .fixedSize().layoutPriority(2)
             ViewThatFits(in: .horizontal) {
-                Text([AgentWords.toolName(session.harness), model.runnerName(session.runner)].joined(separator: " · "))
-                    .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2).lineLimit(1).fixedSize()
+                chips(facts, ranOn: true)
+                chips(facts, ranOn: false)
+                toolChip
                 Color.clear.frame(width: 0, height: 0)
             }
-            // Where it ran when that was not the Core (E15): an overflowed or pinned session, or one with heavy jobs.
-            RanOnChip(
-                model.shell.hardwareDeck.place(
-                    session: session.id, runner: session.runner, placeReason: session.placeReason,
-                    placedOn: session.placedOn))
+            .layoutPriority(1)
         }
         .help(model.title(session) + "\n" + subtitle)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private func chips(_ facts: String?, ranOn: Bool) -> some View {
+        HStack(spacing: Space.s2) {
+            toolChip
+            if let facts {
+                CoreChip(facts, minWidth: 0).help("What it cost so far, and how much of the context window is used")
+            }
+            if ranOn {
+                // Where it ran when that was not the Core (E15): an overflowed or pinned session, or one with heavy jobs.
+                RanOnChip(
+                    model.shell.hardwareDeck.place(
+                        session: session.id, runner: session.runner, placeReason: session.placeReason,
+                        placedOn: session.placedOn))
+            }
+        }
+        .fixedSize()
+    }
+
+    /// "Claude Code · Sonnet": for Claude Code a menu that switches the model; other tools show it as a label.
+    @ViewBuilder private var toolChip: some View {
+        let label = AgentWords.toolName(session.harness) + " · " + (session.model ?? "default model")
+        if session.harness == "claude", model.canWrite(session) {
+            CoreDropdown(
+                items: ComposerView.claudeModels.map { m in
+                    CoreDropdownItem(
+                        m.title, checked: (session.model ?? "").lowercased().contains(m.id), note: m.note
+                    ) { Task { await model.say(session.id, "/model \(m.id)") } }
+                }
+            ) {
+                CoreChip(label, symbol: "sparkles", minWidth: 0)
+            }
+            .help("Switch the model for the rest of this session (\(SessionShortcut.model.label))")
+            .fixedSize()
+        } else {
+            CoreChip(label, symbol: "sparkles", minWidth: 0).help(label)
+        }
     }
 
     /// A session with nothing in it yet is the quick "New AI Session" page (its Advanced… button is on the page).

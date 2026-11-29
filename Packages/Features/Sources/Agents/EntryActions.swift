@@ -8,6 +8,8 @@ struct EntryActions: Sendable {
     var canSend = false
     var edit: @MainActor @Sendable (String) -> Void = { _ in }
     var send: @MainActor @Sendable (String) -> Void = { _ in }
+    /// Copies the turn that ends at this entry's seq, as Markdown.
+    var copyTurn: @MainActor @Sendable (Int64) -> Void = { _ in }
 
     @MainActor static func make(_ model: AgentsModel, _ session: AgentSessionInfo, ui: SessionUI? = nil) -> EntryActions
     {
@@ -19,7 +21,8 @@ struct EntryActions: Sendable {
                 model.drafts[id] = text
                 ui?.focusComposer += 1
             },
-            send: { text in Task { await model.say(id, text) } })
+            send: { text in Task { await model.say(id, text) } },
+            copyTurn: { seq in model.copyTurn(id, endingAt: seq) })
     }
 }
 

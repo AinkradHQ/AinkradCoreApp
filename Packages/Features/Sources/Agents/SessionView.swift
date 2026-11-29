@@ -121,6 +121,13 @@ struct SessionView: View {
             .focusEffectDisabled()
             .onAppear {
                 focusStart(s)
+                // A palette hit in another session: bring its line into view once the transcript is in.
+                if let seq = model.pendingJump.removeValue(forKey: sessionID) {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(450))
+                        focusSeq = seq
+                    }
+                }
                 // ⌘ held shows every button's key; only the pane in front shows them.
                 let ui = ui
                 let shell = model.shell
@@ -199,6 +206,16 @@ struct SessionView: View {
                 }
             }
             .animation(Motion.out(Motion.ui), value: ui.shortcuts)
+            .overlay {
+                if ui.palette {
+                    CommandPaletteView(model: model, choose: { paletteChoose($0, s) }, close: { closePalette(s) })
+                        .transition(.opacity)
+                }
+            }
+            .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: ui.palette)
+            #if DEBUG
+            .onChange(of: model.debugPaletteQuery) { _, q in ui.palette = q != nil }
+            #endif
             .environment(\.sessionUI, ui)
             .environment(\.sessionOver, s.over)
             .onChange(of: ui.jumpTo) { _, seq in if let seq { focusSeq = seq } }
@@ -278,6 +295,7 @@ struct SessionView: View {
             TranscriptView(model: model, store: model.transcripts[sessionID], session: s, jump: jump, focus: focusSeq)
                 .frame(maxWidth: .infinity)
             PinnedApprovals(model: model, session: s).readingColumn().padding(.horizontal, Space.s4)
+            FollowUpBar(chips: followUps(s)) { fill($0, s) }.readingColumn().padding(.horizontal, Space.s4)
             ComposerView(model: model, session: s, focused: $composing) { run($0, s) }
                 .frame(maxWidth: .infinity)
         }
@@ -366,8 +384,49 @@ struct SessionView: View {
         // A narrow pane keeps the sidebar hidden whatever this says.
         case .sidebar: toggleSidebar()
         case .shortcuts: ui.shortcuts.toggle()
+        case .palette: ui.palette.toggle()
+        case .inbox: model.openInbox()
+        case .copyTranscript: model.copyTranscript(s.id)
+        case .followUp1, .followUp2, .followUp3:
+            guard let chip = followUps(s).first(where: { $0.id == key }) else { return false }
+            fill(chip, s)
         }
         return true
+    }
+
+    /// The chips above the composer: only while the field is empty, so a chip never overwrites what you are typing.
+    private func followUps(_ s: AgentSessionInfo) -> [FollowUp] {
+        guard model.canReply(s), (model.drafts[s.id] ?? "").isEmpty else { return [] }
+        return FollowUps.chips(
+            entries: entries, idle: s.live && s.idle, filesChanged: model.filesTouched(s.id).count, branch: s.branch)
+    }
+
+    /// A chip puts its words in the message field and leaves the sending to you.
+    private func fill(_ chip: FollowUp, _ s: AgentSessionInfo) {
+        model.drafts[s.id] = chip.prompt
+        ui.focusComposer += 1
+    }
+
+    private func closePalette(_ s: AgentSessionInfo) {
+        ui.palette = false
+        focusStart(s)
+    }
+
+    private func paletteChoose(_ a: PaletteAction, _ s: AgentSessionInfo) {
+        closePalette(s)
+        switch a {
+        case .openSession(let id): model.switchSession(from: sessionID, to: id)
+        case .showEntry(let id, let seq):
+            if id == sessionID {
+                focusSeq = seq
+            } else {
+                model.pendingJump[id] = seq
+                model.switchSession(from: sessionID, to: id)
+            }
+        case .newSession: model.openNewSession()
+        case .openInbox: model.openInbox()
+        case .copyTranscript: model.copyTranscript(sessionID)
+        }
     }
 
     /// The newest plan the agent proposed, if the conversation has one.

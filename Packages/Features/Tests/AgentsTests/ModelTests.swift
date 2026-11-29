@@ -65,10 +65,10 @@ struct ModelTests {
 
     @Test func startupFindsTheThreeWaitingApprovalsAndPutsThemInTheBell() async {
         let (m, _, _, n) = await make()
-        #expect(m.sessions.items.count == 11)
+        #expect(m.sessions.items.count == 12)
         #expect(m.pending.count == 3)
         #expect(m.shell.bell.items.filter { $0.kind == .approval }.count == 3)
-        #expect(m.count(.needsYou) == 3 && m.count(.active) == 5 && m.count(.ended) == 6)
+        #expect(m.count(.needsYou) == 3 && m.count(.active) == 6 && m.count(.ended) == 6)
         #expect(n.posted.isEmpty)  // what was waiting when the app opened is in the bell, not a banner
         #expect(m.shown().prefix(3).allSatisfy { m.waiting($0.id) })
     }
@@ -176,7 +176,7 @@ struct ModelTests {
     @Test func anUnknownEventKindIsSkipped() async {
         let (m, _, _, _) = await make()
         await m.handle(.event(AgentEvent(kind: "agent.from_the_future", session: "as_x")))
-        #expect(m.sessions.items.count == 11)
+        #expect(m.sessions.items.count == 12)
     }
 
     @Test func theComposerSendsOnlyWhileRunningOrFinishedWell() async throws {
@@ -372,7 +372,7 @@ struct ModelTests {
     @Test func launcherAndPaneHeadsFollowTheSessions() async {
         let (m, _, _, _) = await make()
         #expect(m.shell.launcher.entry("agents.list") != nil && m.shell.launcher.entry("agents.new")?.isAction == true)
-        #expect(m.shell.launcher.entries.filter { $0.id.hasPrefix("agents.s-") }.count == 11)
+        #expect(m.shell.launcher.entries.filter { $0.id.hasPrefix("agents.s-") }.count == 12)
         m.openSession("as_01JC4X7Q3MZ8N5V2K9R001")
         #expect(m.shell.panes.first?.chip?.label == "Needs you")
     }

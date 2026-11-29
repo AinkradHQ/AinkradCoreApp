@@ -13,19 +13,28 @@ struct SessionSwitcher: View {
     /// Recent sessions shown under the live ones.
     static let recent = 20
 
-    @State private var filter = ""
-    @FocusState private var filterFocused: Bool
+    @Environment(\.sessionUI) private var ui
+    /// By Project or By Status, and which project groups are folded: both kept on this Mac.
+    @AppStorage("agents.sidebar.grouping") private var grouping = SidebarGrouping.project
+    @AppStorage("agents.sidebar.folded") private var folded = ""
 
     /// One line of the sidebar, flat (a lazy column does not redraw a list nested in its rows).
     private struct Item: Identifiable {
         let id: String
-        let header: String?
-        let session: AgentSessionInfo?
+        var header: String?
+        var session: AgentSessionInfo?
+        var project: ProjectGroup?
     }
 
     var body: some View {
         let index = model.makeIndex()
-        let items = Self.items(Self.groups(index), filter: filter) { model.title($0) }
+        let rows = Self.groups(index)
+        let items =
+            grouping == .status
+            ? Self.items(rows)
+            : Self.projectItems(
+                SidebarGroups.byProject(
+                    rows.flatMap(\.rows), names: model.projectNames, needsYou: index.needsYou), folded: folded)
         let waiting = index.needsYou
         VStack(alignment: .leading, spacing: Space.s2) {
             HStack(spacing: Space.s2) {
@@ -37,11 +46,22 @@ struct SessionSwitcher: View {
             }
             // Room at the left for the fixed sidebar toggle (SessionView), as in the mockup.
             .padding(.leading, Space.s8).padding(.trailing, Space.s2)
-            filterField
+            searchField
+            inboxRow
+            CoreSegmented(
+                "Group AI sessions",
+                segments: SidebarGrouping.allCases.map { CoreSegment($0, $0.title) }, selection: $grouping,
+                fill: true)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Space.s1) {
                     ForEach(items) { item in
-                        if let h = item.header {
+                        if let g = item.project {
+                            ProjectHeader(group: g, folded: SidebarGroups.isFolded(folded, g.id), waiting: waiting) {
+                                withAnimation(Motion.calm(Motion.out(Motion.ui), reduce)) {
+                                    folded = SidebarGroups.toggled(folded, g.id)
+                                }
+                            }
+                        } else if let h = item.header {
                             Text(h).coreFont(size: MacTextSize.meta, weight: .semibold).foregroundStyle(palette.text2)
                                 .padding(.horizontal, Space.s2).padding(.top, Space.s2)
                                 .accessibilityAddTraits(.isHeader)
@@ -50,9 +70,8 @@ struct SessionSwitcher: View {
                         }
                     }
                     if items.isEmpty {
-                        Text(filter.isEmpty ? "No other sessions yet." : "No session matches “\(filter)”.")
-                            .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
-                            .padding(Space.s2)
+                        Text("No other sessions yet.").coreFont(size: MacTextSize.meta)
+                            .foregroundStyle(palette.text2).padding(Space.s2)
                     }
                 }
                 .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: items.map(\.id))
@@ -73,34 +92,64 @@ struct SessionSwitcher: View {
         .accessibilityLabel("Other AI sessions")
     }
 
-    /// Narrows the sidebar by title as you type; Esc clears it.
-    private var filterField: some View {
-        HStack(spacing: Space.s2) {
-            Image(systemName: "magnifyingglass").foregroundStyle(palette.text2).accessibilityHidden(true)
-            TextField("Filter", text: $filter).textFieldStyle(.plain).focused($filterFocused)
-                .onExitCommand { filter = "" }
-                .accessibilityLabel("Filter sessions")
-            if !filter.isEmpty {
-                CoreIconButton(symbol: "xmark", label: "Clear the filter") { filter = "" }
+    /// "Search or Run…": opens the ⌘J palette, which finds sessions by title and inside their conversations.
+    private var searchField: some View {
+        Button {
+            ui?.palette = true
+        } label: {
+            HStack(spacing: Space.s2) {
+                Image(systemName: "magnifyingglass").accessibilityHidden(true)
+                Text("Search or Run…").lineLimit(1)
+                Spacer(minLength: 0)
+                CoreKeycap(SessionShortcut.palette.label)
             }
+            .coreFont(size: MacTextSize.body).foregroundStyle(palette.text2)
+            .padding(.horizontal, Space.s2).frame(minHeight: MacSize.controlMd)
+            .background(GlassInk.well, in: coreShape(Radius.control))
+            .contentShape(Rectangle())
         }
-        .coreFont(size: MacTextSize.body)
-        .padding(.horizontal, Space.s2).frame(minHeight: MacSize.controlMd)
-        .coreFieldSurface(focused: filterFocused)
+        .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
+        .help("Search AI sessions and conversations, or run an action (\(SessionShortcut.palette.label))")
+        .accessibilityLabel("Search or run")
     }
 
-    /// The groups as flat lines, headers included; a filter keeps the sessions whose title holds it, and their headers.
-    private static func items(
-        _ groups: [SessionGroup], filter: String, title: (AgentSessionInfo) -> String
-    ) -> [Item] {
-        let q = filter.trimmingCharacters(in: .whitespaces).lowercased()
+    /// The Inbox, with what waits on you.
+    private var inboxRow: some View {
+        Button {
+            model.openInbox()
+        } label: {
+            HStack(spacing: Space.s2) {
+                Image(systemName: "tray").frame(width: Space.s4).accessibilityHidden(true)
+                Text("Inbox")
+                Spacer(minLength: Space.s2)
+                CountBadge(model.waitingOnYou, tone: .needsYou, label: "waiting on you")
+            }
+            .coreFont(size: MacTextSize.body)
+            .padding(.horizontal, Space.s2).frame(minHeight: MacSize.controlMd)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
+        .help("Open the Inbox: approvals and plans waiting on you (\(SessionShortcut.inbox.label))")
+        .keyHint(.inbox)
+        .accessibilityLabel("Inbox, \(model.waitingOnYou) waiting")
+    }
+
+    /// The groups as flat lines, headers included.
+    private static func items(_ groups: [SessionGroup]) -> [Item] {
+        var out: [Item] = []
+        for g in groups where !g.rows.isEmpty {
+            out.append(Item(id: "h:\(g.section)", header: g.section == .earlier ? "Recent" : g.section.title))
+            out += g.rows.map { Item(id: $0.id, session: $0) }
+        }
+        return out
+    }
+
+    /// A foldable header per project, its sessions under it unless folded.
+    private static func projectItems(_ groups: [ProjectGroup], folded: String) -> [Item] {
         var out: [Item] = []
         for g in groups {
-            let rows = q.isEmpty ? g.rows : g.rows.filter { title($0).lowercased().contains(q) }
-            guard !rows.isEmpty else { continue }
-            out.append(
-                Item(id: "h:\(g.section)", header: g.section == .earlier ? "Recent" : g.section.title, session: nil))
-            out += rows.map { Item(id: $0.id, header: nil, session: $0) }
+            out.append(Item(id: "g:\(g.id)", project: g))
+            if !SidebarGroups.isFolded(folded, g.id) { out += g.rows.map { Item(id: $0.id, session: $0) } }
         }
         return out
     }

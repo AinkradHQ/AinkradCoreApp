@@ -9,6 +9,8 @@ enum SessionShortcut: CaseIterable {
     case goAhead, changePlan, stopTurn, endSession
     case terminal, openIn, review, attach, model, compact, copyAnswer
     case expandSteps, collapseSteps, details, sidebar, shortcuts
+    /// ⌘K is the app's Launcher, so the palette takes ⌘J. The follow-up chips take ⌥1 to ⌥3 (⌃1 to ⌃9 switch workspaces).
+    case palette, inbox, copyTranscript, followUp1, followUp2, followUp3
 
     /// The key (as AppKit and SwiftUI both spell it: "\r" for Return, the private-use arrows) and its modifiers.
     var chord: (key: Character, mods: EventModifiers) {
@@ -32,6 +34,12 @@ enum SessionShortcut: CaseIterable {
         case .details: ("i", [.command, .option])
         case .sidebar: ("s", [.command, .control])
         case .shortcuts: ("/", .command)
+        case .palette: ("j", .command)
+        case .inbox: ("i", .command)
+        case .copyTranscript: ("c", [.command, .option])
+        case .followUp1: ("1", .option)
+        case .followUp2: ("2", .option)
+        case .followUp3: ("3", .option)
         }
     }
 
@@ -70,6 +78,12 @@ enum SessionShortcut: CaseIterable {
         case .details: "Show or hide the session panel"
         case .sidebar: "Show or hide your other sessions"
         case .shortcuts: "Keyboard shortcuts"
+        case .palette: "Search or run an action"
+        case .inbox: "Open the Inbox"
+        case .copyTranscript: "Copy the transcript as Markdown"
+        case .followUp1: "First follow-up"
+        case .followUp2: "Second follow-up"
+        case .followUp3: "Third follow-up"
         }
     }
 
@@ -102,6 +116,8 @@ final class SessionUI {
     var modelMenu = false
     var reviewing = false
     var shortcuts = false
+    /// The ⌘J palette is open.
+    var palette = false
     /// Bumped to ask the composer for its file picker.
     var attach = 0
     /// ⌘ is held: every button shows its key (Ahmed, 2026-11-15), as Safari shows its tab numbers.
@@ -161,7 +177,7 @@ struct ShortcutSheet: View {
                 ("↑", "Edit queued messages, or your last one (empty field)"), ("/", "Commands"),
                 ("⇧⇥", "Switch the mode: Asks first, Accepts edits, Plan"),
                 ("esc", "Stop the turn, or leave the field"),
-            ] + keys([.stopTurn, .attach, .model, .compact])
+            ] + keys([.stopTurn, .attach, .model, .compact, .followUp1, .followUp2, .followUp3])
         ),
         (
             "Approvals and plans",
@@ -169,9 +185,12 @@ struct ShortcutSheet: View {
         ),
     ]
     private static let right: [(String, [Row])] = [
-        ("Conversation", keys([.find, .findNext, .findPrevious, .copyAnswer, .expandSteps, .collapseSteps])),
+        (
+            "Conversation",
+            keys([.find, .findNext, .findPrevious, .copyAnswer, .copyTranscript, .expandSteps, .collapseSteps])
+        ),
         ("Session", keys([.terminal, .openIn, .review, .endSession])),
-        ("Panels", keys([.sidebar, .details, .shortcuts])),
+        ("Panels", keys([.palette, .inbox, .sidebar, .details, .shortcuts])),
         (
             "When not typing",
             [

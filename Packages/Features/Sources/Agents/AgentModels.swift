@@ -42,6 +42,8 @@ public struct AgentSessionInfo: Identifiable, Equatable, Sendable {
     public var title: String?
     /// The folder or repo it works in (the Core's `folder` / `repo`), for grouping by project. Nil until the Core says.
     public var project: String?
+    /// The Core project it was started for (`project_id`); nil for a session that was not. The sidebar groups by it.
+    public var projectID: Int64?
     /// The branch it works on, when it is a repo.
     public var branch: String?
     /// False when the runner is old and runs one answer, then ends (the Core's `live`); nil when it did not say.
@@ -75,8 +77,9 @@ public struct AgentSessionInfo: Identifiable, Equatable, Sendable {
         index: Int64? = nil,
         route: SessionRoute? = nil, title: String? = nil, project: String? = nil, branch: String? = nil,
         keepsOpen: Bool? = nil, idleSince: Date? = nil, policy: String? = nil, plan: Bool = false,
-        folder: String? = nil
+        folder: String? = nil, projectID: Int64? = nil
     ) {
+        self.projectID = projectID
         self.folder = folder
         self.policy = policy
         self.plan = plan

@@ -22,6 +22,16 @@ public struct LiveAgentsAPI: AgentsAPI {
         }
     }
 
+    public func projectNames() async throws -> [Int64: String] {
+        do {
+            return try await run {
+                Dictionary(
+                    try await client.listProjects().ok.body.json.map { ($0.id, $0.name) },
+                    uniquingKeysWith: { a, _ in a })
+            }
+        } catch CoreError.forbiddenScope { return [:] }
+    }
+
     public func chains() async throws -> [ChainOption] {
         do {
             return try await run {
@@ -401,7 +411,7 @@ public struct LiveAgentsAPI: AgentsAPI {
             }, resumes: s.resumes.map(Int.init), index: s.index, route: route(s, outcome), title: s.title,
             project: (s.workspace?.value["repo"] as? String).map(projectName),
             branch: s.workspace?.value["branch"] as? String, keepsOpen: s.live, idleSince: s.idleSince,
-            policy: s.policy, plan: s.plan ?? false, folder: s.folder)
+            policy: s.policy, plan: s.plan ?? false, folder: s.folder, projectID: s.projectId)
         info.turnCostMicros = s.turnCostUsdMicros
         info.turnCostApproximate = s.turnCostApproximate ?? false
         info.canStopSubagents = s.canStopSubagents ?? false
