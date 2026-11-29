@@ -2,7 +2,7 @@ import CoreUI
 import SwiftUI
 
 /// Home of a new AI session (AI Sessions v5): "What should we work on?", one field (the composer: Attach, tool, permission, Start),
-/// Advanced… ⌥↩, three suggestions ⌃1 to ⌃3, and up to three sessions that need you or are running. The session is already
+/// Advanced… ⌥↩, three suggestions ⌥1 to ⌥3 (⌃1–⌃9 switch workspaces), and up to three sessions that need you or are running. The session is already
 /// open and waiting, so the field is its own message field and Start is its Send.
 struct NewSessionHero: View {
     @Bindable var model: AgentsModel
@@ -57,11 +57,11 @@ struct NewSessionHero: View {
                         model.drafts[session.id] = text
                         focused.wrappedValue = true
                     }
-                    .buttonStyle(CoreButtonStyle(.secondary, size: .small)).environment(\.coreKeycap, "⌃\(i + 1)")
-                    .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .control)
+                    .buttonStyle(CoreButtonStyle(.secondary, size: .small)).environment(\.coreKeycap, "⌥\(i + 1)")
+                    .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .option)
                     .opacity(shown || reduce ? 1 : 0).offset(y: shown || reduce ? 0 : Space.s1)
                     .animation(Motion.out(Motion.ui).delay(Double(i) * 0.04), value: shown)
-                    .help("Start the field with “\(text)” (⌃\(i + 1))")
+                    .help("Start the field with “\(text)” (⌥\(i + 1))")
                 }
             }
             if !recent.isEmpty {
