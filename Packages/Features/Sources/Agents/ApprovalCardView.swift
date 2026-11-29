@@ -39,29 +39,28 @@ struct ApprovalCardView: View {
         let busy = model.deciding.contains(request.key)
         let left = request.remaining(now: now)
         let ratio = left.map { $0 / Double(max(request.timeoutSecs ?? 1, 1)) } ?? 1
-        let hue =
-            (left ?? 999) <= 20 ? GlassInk.red : (left ?? 999) <= 60 ? GlassInk.amber : GlassInk.accent(paneAccent)
         let session = model.sessions.session(request.session)
         return VStack(alignment: .leading, spacing: Space.s3) {
-            HStack(alignment: .top, spacing: Space.s3) {
-                IconTile(ask.symbol, hue: GlassInk.amber, size: 44, bounce: request.id)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(ask.question).coreFont(size: MacTextSize.title, weight: .bold)
+            HStack(alignment: .center, spacing: Space.s3) {
+                CueTile(symbol: ask.symbol, tone: .warn, size: MacSize.controlMd).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(ask.question).coreFont(size: MacTextSize.body, weight: .semibold)
                         .help("\(who) wants to \(ask.verb)")
                     Text(
-                        "\(request.codeModeOp == nil ? "" : session?.project.map { "AI session in \($0) · " } ?? "AI session · ")On \(session.map { model.runnerName($0.runner) } ?? "a runner") · asked \(AgentWords.ago(request.requestedAt, now: now))"
+                        "\(who) · \(request.codeModeOp == nil ? "" : session?.project.map { "in \($0) · " } ?? "")On \(session.map { model.runnerName($0.runner) } ?? "a runner") · asked \(AgentWords.ago(request.requestedAt, now: now))"
                     )
-                    .foregroundStyle(GlassInk.secondary)
+                    .coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary)
                     .help("This AI session is waiting for your answer.")
                 }
                 Spacer(minLength: Space.s3)
-                VStack(alignment: .trailing, spacing: Space.s1) {
-                    StateBadge("Needs you", tone: .warn, symbol: "hand.raised")
-                    if let left {
-                        Text(AgentWords.clock(left))
-                            .coreFont(size: MacTextSize.large + 2, weight: .bold, design: .rounded).monospacedDigit()
-                            .foregroundStyle(GlassInk.ink(hue)).contentTransition(.numericText(countsDown: true))
-                        Text("to answer").coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary)
+                if let left {
+                    VStack(alignment: .trailing, spacing: Space.s1) {
+                        Text("Asks again in \(AgentWords.clock(left))").coreFont(size: MacTextSize.meta)
+                            .foregroundStyle(GlassInk.secondary).monospacedDigit()
+                            .contentTransition(.numericText(countsDown: true))
+                        if request.timeoutSecs != nil {
+                            CoreMeter(ratio, low: left <= 60, label: "Time left to answer").frame(width: 96)
+                        }
                     }
                 }
             }
@@ -80,9 +79,6 @@ struct ApprovalCardView: View {
                 }
                 .padding(Space.s3)
                 .background(GlassInk.well, in: coreShape(Radius.control))
-            }
-            if request.timeoutSecs != nil {
-                CoreMeter(ratio, low: ratio < 0.25, label: "Time left to answer")
             }
             if let n = model.approvalNotices[request.key] { NoticeBanner(notice: n) }
             HStack(spacing: Space.s2) {

@@ -62,8 +62,9 @@ struct ConnCue: View {
                     .help("Open Connections to allow this tool")
             }
         }
-        .padding(.horizontal, Space.s2).padding(.vertical, Space.s1)
-        .background(refused ? GlassInk.amber.opacity(0.12) : GlassInk.well, in: coreShape(Radius.control))
+        .padding(.horizontal, Space.s2).frame(minHeight: 28, alignment: .leading)
+        // A step line like every tool step; only a refused call is tinted.
+        .background(refused ? GlassInk.amber.opacity(0.12) : .clear, in: coreShape(Radius.control))
         .accessibilityElement(children: .combine)
     }
 }

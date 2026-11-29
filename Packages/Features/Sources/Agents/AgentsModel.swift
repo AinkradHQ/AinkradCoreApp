@@ -79,7 +79,8 @@ public final class AgentsModel {
     }
     /// Sessions whose queue failed to send: it waits for the person (send, edit or a new message) instead of retrying on every
     /// event (F-2).
-    @ObservationIgnored var queueHeld: Set<String> = []
+    /// Sessions whose held queue did not reach the Core: the conversation says "Not Sent" with a Retry.
+    var queueHeld: Set<String> = []
     /// A new session is being started (⌘N, Ask AI): a second press while it is in flight is ignored (F-35).
     @ObservationIgnored var starting = false
     /// Sessions whose title was looked for already, so a row scrolling in again does not ask again (F-20).

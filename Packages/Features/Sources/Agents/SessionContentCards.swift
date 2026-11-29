@@ -29,8 +29,9 @@ struct PlanCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s3) {
             HStack(spacing: Space.s3) {
-                IconTile("list.bullet.clipboard", hue: GlassInk.accent(paneAccent), size: MacSize.controlLg)
-                Text("Plan").coreFont(size: MacTextSize.title, weight: .semibold)
+                Image(systemName: "list.bullet.clipboard").coreFont(size: MacTextSize.body)
+                    .foregroundStyle(SessionInk.text2).frame(width: Space.s4)
+                Text("Plan").coreFont(size: MacTextSize.body, weight: .semibold)
                 Spacer(minLength: 0)
             }
             MarkdownText(text).frame(maxWidth: .infinity, alignment: .leading)

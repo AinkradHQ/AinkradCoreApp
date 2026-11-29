@@ -9,6 +9,8 @@ enum SessionShortcut: CaseIterable {
     case goAhead, changePlan, stopTurn, endSession
     case terminal, openIn, review, attach, model, compact, copyAnswer
     case expandSteps, collapseSteps, details, sidebar, shortcuts
+    /// The v5 header's two buttons: Show Panel (⌘\) and More (⌥⌘M).
+    case panel, more
     /// ⌘K is the app's Launcher, so the palette takes ⌘J. The follow-up chips take ⌥1 to ⌥3 (⌃1 to ⌃9 switch workspaces).
     case palette, inbox, copyTranscript, followUp1, followUp2, followUp3
 
@@ -34,6 +36,8 @@ enum SessionShortcut: CaseIterable {
         case .details: ("i", [.command, .option])
         case .sidebar: ("s", [.command, .control])
         case .shortcuts: ("/", .command)
+        case .panel: ("\\", .command)
+        case .more: ("m", [.command, .option])
         case .palette: ("j", .command)
         case .inbox: ("i", .command)
         case .copyTranscript: ("c", [.command, .option])
@@ -75,9 +79,11 @@ enum SessionShortcut: CaseIterable {
         case .copyAnswer: "Copy the last answer"
         case .expandSteps: "Open all tool steps"
         case .collapseSteps: "Fold all tool steps"
-        case .details: "Show or hide the session panel"
+        case .details: "Show or hide the details strip"
         case .sidebar: "Show or hide your other sessions"
         case .shortcuts: "Keyboard shortcuts"
+        case .panel: "Show or hide the session panel"
+        case .more: "More actions for this AI session"
         case .palette: "Search or run an action"
         case .inbox: "Open the Inbox"
         case .copyTranscript: "Copy the transcript as Markdown"
@@ -116,6 +122,8 @@ final class SessionUI {
     var modelMenu = false
     var reviewing = false
     var shortcuts = false
+    /// The header's More menu is open (⌥⌘M).
+    var more = false
     /// The ⌘J palette is open.
     var palette = false
     /// Bumped to ask the composer for its file picker.
@@ -190,7 +198,7 @@ struct ShortcutSheet: View {
             keys([.find, .findNext, .findPrevious, .copyAnswer, .copyTranscript, .expandSteps, .collapseSteps])
         ),
         ("Session", keys([.terminal, .openIn, .review, .endSession])),
-        ("Panels", keys([.palette, .inbox, .sidebar, .details, .shortcuts])),
+        ("Panels", keys([.palette, .inbox, .sidebar, .panel, .more, .details, .shortcuts])),
         (
             "When not typing",
             [
