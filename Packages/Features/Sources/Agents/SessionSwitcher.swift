@@ -9,6 +9,7 @@ struct SessionSwitcher: View {
     let current: String
     /// The All AI Sessions page is the one shown: its entry is highlighted and no conversation is.
     var listOpen = false
+    var inboxOpen = false
     @Environment(\.corePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.sessionUI) private var ui
@@ -48,6 +49,7 @@ struct SessionSwitcher: View {
                 SidebarPlace(
                     symbol: "tray", name: "Inbox",
                     help: "Open the Inbox: approvals and plans waiting on you (\(SessionShortcut.inbox.label))",
+                    on: inboxOpen,
                     action: { model.openInbox() },
                     trailing: {
                         CountBadge(model.waitingOnYou, tone: .needsYou, label: "waiting on you")

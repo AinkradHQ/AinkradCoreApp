@@ -67,6 +67,7 @@ struct SidebarPlace<Trailing: View>: View {
             }
             .coreFont(size: MacTextSize.body)
             .padding(.horizontal, Space.s2).frame(minHeight: MacSize.controlMd + 2)
+            .background(selected ? palette.navActive : .clear, in: coreShape(Radius.control))
             .contentShape(Rectangle())
         }
         .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
