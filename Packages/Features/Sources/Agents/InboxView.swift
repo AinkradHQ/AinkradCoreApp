@@ -226,7 +226,7 @@ private struct BannerPreview: View {
         HStack(alignment: .top, spacing: Space.s3) {
             AgentMark(harness: "claude")
             VStack(alignment: .leading, spacing: Space.s1 / 2) {
-                Text("claude is waiting on you").coreFont(size: MacTextSize.headline, weight: .semibold)
+                Text("Claude Code is waiting on you").coreFont(size: MacTextSize.headline, weight: .semibold)
                 Text("It wants to use Bash on mac-studio.").foregroundStyle(palette.text2)
             }
             Spacer(minLength: 0)
@@ -235,6 +235,6 @@ private struct BannerPreview: View {
         .padding(Space.s3).frame(maxWidth: Space.s8 * 12, alignment: .leading)
         .background(GlassInk.sunk(0.25), in: coreShape(Radius.cardMac))
         .help("What an approval banner looks like")
-        .accessibilityElement(children: .combine).accessibilityLabel("Preview: claude is waiting on you")
+        .accessibilityElement(children: .combine).accessibilityLabel("Preview: Claude Code is waiting on you")
     }
 }

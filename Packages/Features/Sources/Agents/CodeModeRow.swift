@@ -136,7 +136,7 @@ struct CodeModeCard: View {
             if tool == .run, !summary.isEmpty { block("Script", summary) }
             if tool == .search, !summary.isEmpty { block("Looked for", summary) }
             if status == .failed, let code = result.code {
-                Label(CodeModeWords.refusal(code), systemImage: "exclamationmark.circle")
+                Label(CodeModeWords.refusal(code), systemImage: "exclamationmark.square")
                     .coreFont(size: MacTextSize.body).foregroundStyle(palette.tone(.fail).ink)
                     .fixedSize(horizontal: false, vertical: true)
             }

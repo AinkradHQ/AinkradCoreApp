@@ -201,7 +201,7 @@ enum AgentsSnapshots {
                 detail: "The Secure Enclave could not sign the request. Try again.", symbol: "exclamationmark.triangle")
             await shot("approval-touchid-failed")
             a.debugNotice(
-                r.id, title: "Approving did not go through.", detail: "no such request waits",
+                r.id, title: "Approving did not go through.", detail: "This request was already answered or expired.",
                 symbol: "exclamationmark.triangle")
             await shot("approval-refused")
             a.debugNotice(r.id, title: "", detail: "", symbol: "")

@@ -77,10 +77,10 @@ struct RouteTests {
         var moved = AgentSessionInfo(
             id: "as_1", runner: "d", harness: "claude", state: .ended, outcome: .cancelled, createdAt: now,
             updatedAt: now, route: SessionRoute(attempt: 0, failedOverTo: "as_2", failoverClass: "quota"))
-        #expect(SessionCues.attempt(moved) == "Attempt 1 · claude · moved on: ran out of quota")
+        #expect(SessionCues.attempt(moved) == "Attempt 1 · Claude Code · moved on: ran out of quota")
         moved.route = SessionRoute(attempt: 1, failoverOf: "as_1")
         moved.state = .running
         moved.outcome = nil
-        #expect(SessionCues.attempt(moved) == "Attempt 2 · claude · working now")
+        #expect(SessionCues.attempt(moved) == "Attempt 2 · Claude Code · working now")
     }
 }

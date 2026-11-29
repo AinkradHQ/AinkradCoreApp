@@ -123,12 +123,12 @@ enum ConversationWords {
         }
         if s.keepsOpen == false && !s.over {
             return Banner(
-                symbol: "info.circle", tone: .warn, title: "One answer, then it ends",
+                symbol: "info.square", tone: .warn, title: "One answer, then it ends",
                 text: "\(runner) runs an older version. Update the runner for live AI sessions.")
         }
         if let raw = s.state.unknownRaw {
             return Banner(
-                symbol: "questionmark.circle", tone: .queue, title: raw, text: "This state is newer than this app.")
+                symbol: "questionmark.square", tone: .queue, title: raw, text: "This state is newer than this app.")
         }
         return nil
     }

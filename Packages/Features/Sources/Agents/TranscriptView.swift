@@ -68,8 +68,13 @@ struct TranscriptView: View {
                             ApprovalEntryCard(model: model, request: r)
                                 .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
                         }
-                        if session.live && !session.idle && store.load == .ready && !model.waiting(session.id) {
-                            Thinking(since: ConversationWords.turnStart(store.entries) ?? session.updatedAt)
+                        // Not while it waits for an account: the notice above says so, and nothing is thinking.
+                        if session.live && !session.idle && store.load == .ready && !model.waiting(session.id)
+                            && session.route?.waiting == nil
+                        {
+                            Thinking(
+                                since: ConversationWords.turnStart(store.entries) ?? session.updatedAt,
+                                words: session.state == .starting ? "Starting…" : "Thinking…")
                         }
                         // While an approval waits, say so where the work would show (the turn is not running).
                         if session.live, store.load == .ready,

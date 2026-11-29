@@ -25,7 +25,7 @@ enum SessionSection: Hashable, CaseIterable {
         case .needsYou: "hand.raised"
         case .running: "waveform"
         case .waiting: "text.cursor"
-        case .ended: "checkmark.circle"
+        case .ended: "checkmark.square"
         case .today, .yesterday, .thisWeek, .earlier: "clock"
         case .archive: "archivebox"
         }
