@@ -34,26 +34,34 @@ struct SessionRouteCues: View {
             VStack(spacing: Space.s2) {
                 if let w = r.waiting, session.live {
                     let t = SessionCues.waiting(w, now: Date())
-                    CoreNotice(symbol: "hourglass", title: t.title, text: t.text, tone: .warn)
+                    SessionCueCard(symbol: "hourglass", tone: .warn, title: Self.title(t.title), text: t.text) {
+                        Button("Open Accounts") { model.openAccounts() }
+                            .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                    }
                 }
                 if let m = SessionCues.moved(r) {
-                    CoreNotice(symbol: "arrow.triangle.branch", title: m.title, text: m.text, tone: .queue)
+                    SessionCueCard(
+                        symbol: "arrow.triangle.branch", tone: .queue, title: Self.title(m.title), text: m.text
+                    ) {
+                        Button("Account Chain…") { model.openAccounts() }
+                            .buttonStyle(CoreButtonStyle(.plain, size: .small))
+                    }
                 }
                 if let e = r.ended, let t = SessionCues.notMoved(e, steps: r.steps) {
-                    CoreNotice(symbol: "xmark.octagon", title: t.title, text: t.text, tone: .fail) {
+                    SessionCueCard(symbol: "xmark.octagon", tone: .fail, title: Self.title(t.title), text: t.text) {
                         // The fix, not Resume alone: free an account, then resume.
-                        HStack(spacing: Space.s2) {
-                            Button("Open Accounts") { model.openAccounts() }
-                                .buttonStyle(CoreButtonStyle(.secondary, size: .small))
-                            if session.over {
-                                Button("Resume") { model.resume(session.id) }
-                                    .buttonStyle(CoreButtonStyle(.prominent, size: .small))
-                            }
+                        Button("Open Accounts") { model.openAccounts() }
+                            .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                        if session.over {
+                            Button("Resume") { model.resume(session.id) }
+                                .buttonStyle(CoreButtonStyle(.prominent, size: .small))
+                                .environment(\.coreKeycap, "R")
                         }
                     }
                 }
                 if session.live, let u = SessionCues.upstream(r.upstreamClass) {
-                    CoreNotice(symbol: "exclamationmark.triangle", title: u, tone: .warn)
+                    SessionCueCard(symbol: "exclamationmark.triangle", tone: .warn, title: Self.title(u), text: "")
+                        { EmptyView() }
                         .help("The provider's last answer to this AI session was a problem on its side.")
                 }
                 if let run = r.run, let list = model.attempts[run], list.count > 1 {
@@ -62,6 +70,9 @@ struct SessionRouteCues: View {
             }
         }
     }
+
+    /// Title Case for the route words.
+    static func title(_ s: String) -> String { SessionNotices.title(s) }
 }
 
 /// Every attempt of one run: which account it held and how it ended. Open one to see its transcript.

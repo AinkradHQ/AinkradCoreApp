@@ -63,6 +63,7 @@ struct EditCard: View {
                         .lineLimit(1).truncationMode(.middle)
                     Text("+\(add)").foregroundStyle(palette.tone(.run).ink).monospacedDigit()
                     Text("−\(del)").foregroundStyle(palette.tone(.fail).ink).monospacedDigit()
+                    Spacer(minLength: Space.s2)
                     if let ms {
                         Text(coreUnit(coreDecimal(Double(ms) / 1000, 1), "s")).foregroundStyle(SessionInk.text2)
                             .monospacedDigit()
@@ -78,7 +79,6 @@ struct EditCard: View {
                         Text("stopped").foregroundStyle(SessionInk.text2)
                     case nil: CoreWorkingBar(width: Space.s8)
                     }
-                    Spacer(minLength: 0)
                 }
                 .coreFont(size: MacTextSize.meta).padding(.horizontal, Space.s2).frame(minHeight: 28)
                 .contentShape(Rectangle())
@@ -95,42 +95,59 @@ struct EditCard: View {
     }
 }
 
-/// The CLI's todo list as a checklist.
+/// The CLI's todo list as the Plan card (AI Sessions v5): "2 of 5 done" with a bar, and a checkbox row for each step: a rounded
+/// square, filled when done, with a breathing mark on the one in progress.
 struct TodoCard: View {
-    @Environment(\.coreAccent) private var paneAccent
     let items: [TodoItem]
+    @Environment(\.corePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var beat = false
 
     var body: some View {
         let done = items.filter { $0.status == .completed }.count
-        VStack(alignment: .leading, spacing: Space.s2) {
+        VStack(alignment: .leading, spacing: Space.s1) {
             HStack(spacing: Space.s2) {
-                Text("Tasks").coreFont(size: MacTextSize.body, weight: .semibold)
-                Text("\(done) of \(items.count)").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
-                    .monospacedDigit()
+                Image(systemName: "list.bullet").coreFont(size: MacTextSize.body).foregroundStyle(SessionInk.text2)
+                    .frame(width: Space.s4)
+                Text("Plan").coreFont(size: MacTextSize.body, weight: .semibold)
+                Text("\(done) of \(items.count) done").coreFont(size: MacTextSize.meta)
+                    .foregroundStyle(SessionInk.text2).monospacedDigit()
+                Spacer(minLength: Space.s2)
+                CoreMeter(Double(done) / Double(max(items.count, 1)), label: "Plan progress").frame(width: 120)
             }
+            .padding(.bottom, Space.s1)
             ForEach(Array(items.enumerated()), id: \.offset) { _, t in
-                HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
-                    Image(systemName: symbol(t.status)).foregroundStyle(
-                        t.status == .pending ? SessionInk.text2 : GlassInk.accent(paneAccent)
-                    )
-                    .frame(width: 16)
-                    Text(t.text).strikethrough(t.status == .completed).foregroundStyle(
-                        t.status == .completed ? SessionInk.text2 : GlassInk.primary)
+                HStack(spacing: Space.s3) {
+                    box(t.status)
+                    Text(t.text).strikethrough(t.status == .completed, color: SessionInk.text2)
+                        .foregroundStyle(t.status == .completed ? SessionInk.text2 : SessionInk.text)
+                        .fontWeight(t.status == .inProgress ? .semibold : .regular)
+                    Spacer(minLength: 0)
                 }
-                .coreFont(size: MacTextSize.body)
+                .coreFont(size: MacTextSize.body).frame(minHeight: 26)
             }
         }
-        .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-        .sessionSurface(radius: Radius.cardMac)
+        .padding(.horizontal, Space.s3).padding(.vertical, Space.s3).frame(maxWidth: .infinity, alignment: .leading)
+        .background(SessionInk.card, in: coreShape(Radius.cardMac))
+        .onAppear { beat = true }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Tasks, \(done) of \(items.count) done")
+        .accessibilityLabel("Plan, \(done) of \(items.count) done")
     }
 
-    private func symbol(_ s: TodoItem.Status) -> String {
-        switch s {
-        case .completed: "checkmark.square.fill"
-        case .inProgress: "square.inset.filled"
-        case .pending: "square"
+    /// A rounded square: an outline when open, filled with a tick when done, a breathing dot while in progress.
+    private func box(_ s: TodoItem.Status) -> some View {
+        ZStack {
+            coreShape(4).fill(s == .completed ? SessionInk.text2 : .clear).frame(width: 14, height: 14)
+            if s != .completed { coreShape(4).stroke(SessionInk.text2, lineWidth: 1.5).frame(width: 14, height: 14) }
+            if s == .completed {
+                Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy)).foregroundStyle(SessionInk.onInk)
+            } else if s == .inProgress {
+                coreShape(2).fill(SessionInk.text).frame(width: 6, height: 6)
+                    .opacity(reduce ? (beat ? 1 : 0.4) : 1)
+                    .scaleEffect(reduce ? 1 : (beat ? 1 : 0.7))
+                    .animation(.easeInOut(duration: Motion.tick).repeatForever(autoreverses: true), value: beat)
+            }
         }
+        .frame(width: 14, height: 14).accessibilityHidden(true)
     }
 }

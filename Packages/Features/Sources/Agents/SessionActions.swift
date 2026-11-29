@@ -171,7 +171,7 @@ struct SessionActions: View {
     }
 
     /// Open In…: the AI documents the session wrote come first (D-28), then the folder.
-    private var openInItems: [CoreDropdownItem] {
+    var openInItems: [CoreDropdownItem] {
         let notes = model.loreNotes?(session.id) ?? []
         guard let first = notes.first else { return folderItems }
         let doc = CoreDropdownItem(

@@ -2,24 +2,27 @@ import CoreUI
 import Shell
 import SwiftUI
 
-/// The top of a conversation: one slim line with the session's title, tool and runner on the left and the actions on the
-/// right (Ahmed, 2026-11-15: the tab cut the title short; the state is said once, in the conversation, not here too). Below 1300 pt, where there is no side panel, the Details button (test-fixes decision 1, variant B)
-/// shows or hides a strip of runner, account, order, tokens and cost under it, remembered on this Mac.
+/// The top of a conversation, one line (AI Sessions v5): the title, a state square and word, the project chip, "Tool · Model",
+/// the runner and the cost; at the right Show Panel (⌘\) and More (⌥⌘M). The row of bare keycaps is gone: a key is never a
+/// label. The details strip (runner, account, order, tokens) opens from More and shows under the line.
 struct SessionHero: View {
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
-    /// The window is wide: the side panel carries the details, so no strip and no Details button.
+    /// The panel is open beside the conversation (so no strip).
     var panel = false
-    /// A narrow pane: the actions show as icons (their names in the tooltips), so they never squeeze the title.
+    /// A narrow pane: the chips give way before the title does.
     var compact = false
-    /// The pane has room for the session panel: the title line ends with its toggle (⌥⌘I).
+    /// The pane has room for the session panel; without it, Show Panel is disabled and says why.
     var panelRoom = false
     /// Opens the find bar (⌘F).
-    var find: (() -> Void)?
+    var find: (@MainActor () -> Void)?
     var togglePanel: () -> Void = {}
-    @AppStorage("agents.detailsStrip") private var showDetails = true
+    @AppStorage("agents.detailsStrip") private var showDetails = false
+    @State private var renaming = false
+    @State private var draft = ""
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.corePalette) private var palette
+    @Environment(\.sessionUI) private var ui
 
     var body: some View {
         let st = AgentWords.status(session, waiting: model.waiting(session.id))
@@ -27,11 +30,11 @@ struct SessionHero: View {
             HStack(alignment: .center, spacing: Space.s3) {
                 titleLine
                 Spacer(minLength: Space.s3)
-                // The session's actions always live here (one home, one name each); the panel holds information.
-                Group {
-                    if !panel && !panelRoom { detailsButton }
-                    // Icons only; names and keys are in the tooltips (Ahmed, 2026-11-16).
-                    SessionActions(model: model, session: session, find: find, compact: true)
+                HStack(spacing: Space.s2) {
+                    panelButton
+                    SessionMore(
+                        model: model, session: session, find: find, rename: startRename, showDetails: $showDetails,
+                        panel: panel)
                 }
                 .fixedSize()
             }
@@ -52,17 +55,50 @@ struct SessionHero: View {
         .accessibilityLabel(model.title(session))
     }
 
-    /// One line: the title (it truncates first), the state in a word with its square, then two chips that drop at narrow widths:
-    /// "Tool · Model" (opens the model menu) and "$cost · context used of window".
+    /// Show Panel ⌘\ / Hide Panel ⌘\: disabled, with the reason, when the window is too narrow to hold it.
+    private var panelButton: some View {
+        Button(panel ? "Hide Panel" : "Show Panel", action: togglePanel)
+            .buttonStyle(CoreButtonStyle(.plain, size: .small)).environment(\.coreKeycap, SessionShortcut.panel.label)
+            .disabled(!panelRoom)
+            .help(
+                panelRoom
+                    ? (panel ? "Hide the session panel (⌘\\)" : "Show changes, files, terminal and plan beside the conversation (⌘\\)")
+                    : "The panel needs a wider window (at least 1,300 pt beside the conversation)."
+            )
+            .accessibilityIdentifier("session-panel-toggle")
+    }
+
+    private func startRename() {
+        draft = model.title(session)
+        renaming = true
+    }
+
+    private func commitRename() {
+        model.rename(session.id, to: draft)
+        renaming = false
+    }
+
+    /// One line: the title (it truncates first), the state in a word with its square, then chips that drop at narrow widths:
+    /// the project, "Tool · Model" (opens the model menu), the runner and the cost.
     private var titleLine: some View {
         let st = AgentWords.status(session, waiting: model.waiting(session.id))
         let cost = model.ledgers[session.id]?.isPlan == true ? nil : AgentWords.cost(session.usage?.costMicros)
-        let used = model.contextTokens(session.id)
-        let facts = HeaderWords.costChip(
-            cost: cost, used: used, window: ContextWindow.tokens(model: session.model))
         return HStack(alignment: .center, spacing: Space.s2) {
-            Text(model.title(session)).coreFont(size: MacTextSize.body, weight: .semibold).lineLimit(1)
-                .truncationMode(.tail).frame(minWidth: Space.s8 * 3, alignment: .leading)
+            if renaming {
+                CoreTextField(
+                    "", placeholder: "Name this AI session", text: $draft, autofocus: true, onSubmit: commitRename
+                )
+                .frame(minWidth: Space.s8 * 4, maxWidth: Space.s8 * 8)
+                .onKeyPress(.escape) {
+                    renaming = false
+                    return .handled
+                }
+                Button("Save", action: commitRename).buttonStyle(CoreButtonStyle(.prominent, size: .small))
+                    .environment(\.coreKeycap, "⏎")
+            } else {
+                Text(model.title(session)).coreFont(size: MacTextSize.body, weight: .semibold).lineLimit(1)
+                    .truncationMode(.tail).frame(minWidth: Space.s8 * 3, alignment: .leading)
+            }
             HStack(spacing: Space.s1 + 2) {
                 coreShape(Space.s1 / 2).fill(palette.tone(st.tone).ink).frame(width: 8, height: 8)
                     .accessibilityHidden(true)
@@ -70,9 +106,9 @@ struct SessionHero: View {
             }
             .fixedSize().layoutPriority(2)
             ViewThatFits(in: .horizontal) {
-                chips(facts, ranOn: true)
-                chips(facts, ranOn: false)
-                toolChip
+                chips(cost: cost, runner: true, tool: true)
+                chips(cost: cost, runner: false, tool: true)
+                chips(cost: nil, runner: false, tool: false)
                 Color.clear.frame(width: 0, height: 0)
             }
             .layoutPriority(1)
@@ -82,21 +118,36 @@ struct SessionHero: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func chips(_ facts: String?, ranOn: Bool) -> some View {
+    private func chips(cost: String?, runner: Bool, tool: Bool) -> some View {
         HStack(spacing: Space.s2) {
-            toolChip
-            if let facts {
-                CoreChip(facts, minWidth: 0).help("What it cost so far, and how much of the context window is used")
-            }
-            if ranOn {
+            if let project = model.projectName(session), !project.isEmpty { projectChip(PathWords.short(project)) }
+            if tool { toolChip }
+            if runner {
                 // Where it ran when that was not the Core (E15): an overflowed or pinned session, or one with heavy jobs.
                 RanOnChip(
                     model.shell.hardwareDeck.place(
                         session: session.id, runner: session.runner, placeReason: session.placeReason,
                         placedOn: session.placedOn))
+                CoreChip(model.runnerName(session.runner), symbol: "server.rack", minWidth: 0)
+                    .help("The machine it runs on")
             }
+            if let cost { CoreChip(cost, minWidth: 0).help("What it cost so far") }
         }
         .fixedSize()
+    }
+
+    /// The project's initial on a small rounded tile, then its name, in the chip well.
+    private func projectChip(_ name: String) -> some View {
+        HStack(spacing: Space.s1 + 2) {
+            Text(name.prefix(1).uppercased()).coreFont(size: MacTextSize.floor, weight: .semibold)
+                .foregroundStyle(palette.text2).frame(width: Space.s4, height: Space.s4)
+                .background(palette.uDim, in: coreShape(Space.s1)).accessibilityHidden(true)
+            Text(name).coreFont(size: MacTextSize.meta, weight: .medium).lineLimit(1)
+        }
+        .padding(.horizontal, Space.s2).frame(minHeight: MacSize.chip)
+        .background(GlassInk.well, in: coreShape(Radius.chip))
+        .help("The project this AI session works in")
+        .accessibilityElement(children: .combine)
     }
 
     /// "Claude Code · Sonnet": for Claude Code a menu that switches the model; other tools show it as a label.
@@ -110,47 +161,13 @@ struct SessionHero: View {
                     ) { Task { await model.say(session.id, "/model \(m.id)") } }
                 }
             ) {
-                CoreChip(label, symbol: "sparkles", minWidth: 0)
+                CoreChip(label, minWidth: 0)
             }
             .help("Switch the model for the rest of this session (\(SessionShortcut.model.label))")
             .fixedSize()
         } else {
-            CoreChip(label, symbol: "sparkles", minWidth: 0).help(label)
+            CoreChip(label, minWidth: 0).help(label)
         }
-    }
-
-    /// A session with nothing in it yet is the quick "New AI Session" page (its Advanced… button is on the page).
-    private var empty: Bool {
-        session.live && model.transcripts[session.id]?.entries.isEmpty == true
-            && model.transcripts[session.id]?.hasEarlier != true
-    }
-
-    /// Decision 1 (test-fixes, variant B): Details shows or hides the strip under the header; the choice is remembered.
-    @ViewBuilder private var detailsButton: some View {
-        if compact {
-            CoreIconButton(symbol: "info.square", label: "Details", selected: showDetails) { toggleDetails() }
-                .help(showDetails ? "Hide the details (⌥⌘I)" : "Show the runner, account, tokens and cost (⌥⌘I)")
-                .keyHint(.details).accessibilityIdentifier("session-details")
-        } else {
-            fullDetailsButton
-        }
-    }
-
-    private func toggleDetails() {
-        withAnimation(Motion.calm(Motion.out(Motion.ui), reduce)) { showDetails.toggle() }
-    }
-
-    private var fullDetailsButton: some View {
-        Button(action: toggleDetails) {
-            Label("Details", systemImage: "info.square")
-        }
-        .buttonStyle(CoreButtonStyle(showDetails ? .prominent : .secondary, size: .small))
-        .help(
-            showDetails
-                ? "Hide the details under the header (⌥⌘I)" : "Show the runner, account, tokens and cost (⌥⌘I)"
-        )
-        .accessibilityValue(showDetails ? "Shown" : "Hidden")
-        .keyHint(.details).accessibilityIdentifier("session-details")
     }
 
     private func strip(tone: Tone) -> some View {

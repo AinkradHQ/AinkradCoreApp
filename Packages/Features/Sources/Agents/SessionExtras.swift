@@ -1,9 +1,12 @@
 import CoreUI
 import SwiftUI
 
-/// The tool's reasoning, folded to one quiet italic line that opens to the text (Core API 95 stores Claude's thinking blocks).
+/// The tool's reasoning, folded to one quiet line ("Thought for 4 s ›") that opens to the text (Core API 95 stores Claude's
+/// thinking blocks).
 struct ThinkingBlock: View {
     let text: String
+    /// How long it thought, when the next entry's time says.
+    var seconds: Int?
     @State private var open = false
     @Environment(\.accessibilityReduceMotion) private var reduce
 
@@ -12,20 +15,22 @@ struct ThinkingBlock: View {
             Button {
                 withAnimation(Motion.calm(Motion.out(Motion.ui), reduce)) { open.toggle() }
             } label: {
-                HStack(spacing: Space.s1) {
+                HStack(spacing: Space.s2) {
+                    Image(systemName: "lightbulb").coreFont(size: MacTextSize.body).frame(width: Space.s4)
+                    Text(seconds.map { "Thought for \(ConversationWords.took($0))" } ?? "Thought")
+                        .coreFont(size: MacTextSize.body).monospacedDigit()
                     Image(systemName: "chevron.right").coreFont(size: MacTextSize.meta, weight: .semibold)
                         .rotationEffect(.degrees(open ? 90 : 0)).frame(width: Space.s3)
-                    Text("Thought").coreFont(size: MacTextSize.body).italic()
                 }
-                .foregroundStyle(SessionInk.text2).frame(minHeight: 26).contentShape(Rectangle())
+                .foregroundStyle(SessionInk.text2).padding(.horizontal, Space.s2).frame(minHeight: 28)
+                .contentShape(Rectangle())
             }
             .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
             .help(open ? "Hide what it thought" : "Show what it thought")
             if open {
-                Text(text).coreFont(size: MacTextSize.body).italic().foregroundStyle(SessionInk.text2)
+                Text(text).coreFont(size: MacTextSize.meta + 1).foregroundStyle(SessionInk.text2)
                     .lineSpacing(4).textSelection(.enabled)
-                    .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(SessionInk.row, in: coreShape(Radius.row))
+                    .padding(.leading, Space.s5).frame(maxWidth: .infinity, alignment: .leading)
                     .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: -Space.s1)))
             }
         }

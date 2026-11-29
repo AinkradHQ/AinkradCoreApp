@@ -61,7 +61,43 @@ struct ToolRunsTests {
     @Test func summaryCountsEachKindInPlainWords() {
         let steps = [done(1, "Read"), done(2, "Read"), done(3, "Edit"), done(4, "Bash", ok: false)]
             .compactMap(ToolStep.init)
-        #expect(ToolStep.summary(steps) == "Read 2 files · edited 1 file · ran 1 command")
+        #expect(ToolStep.summary(steps) == "Read 2 files, edited 1 file, ran 1 command")
+    }
+
+    @MainActor @Test func summaryReadsLikeTheMockupLine() {
+        let steps = [done(1, "Read"), done(2, "Read"), done(3, "Grep"), done(4, "Edit")].compactMap(ToolStep.init)
+        #expect(ToolStep.summary(steps) == "Read 2 files, searched 1 pattern, edited 1 file")
+        #expect(ToolStep.duration(ms: 1_200) == "1.2 s")
+        #expect(ToolStep.duration(ms: 9_000) == "9 s")
+        #expect(ToolStep.duration(ms: 110_000) == "1 min 50 s")
+        let live = [e(1, .toolUse(id: "1", name: "Bash", summary: "npm test"))].compactMap(ToolStep.init)
+        #expect(ToolStep.running(live) == "Running 1 command")
+    }
+
+    @MainActor @Test func sub_AISessionsOfOneTurnShareACard() {
+        let sub = { (seq: Int64) in
+            self.e(seq, .subAgent(id: "s\(seq)", type: "Explore", task: "Find it", prompt: "", result: nil, ok: nil, durationMs: nil))
+        }
+        let items = TranscriptItem.items([e(1, .assistant("Go")), sub(2), sub(3), done(4, "Read"), done(5, "Edit")])
+        #expect(items.map(\.id) == [1, 2, 4])
+        guard case .subs(let list) = items[1] else {
+            Issue.record("no card")
+            return
+        }
+        #expect(list.count == 2)
+        #expect(ColumnRow.rows(items) { _, _ in false }.map(\.id) == [1, -3, -5])
+    }
+
+    @MainActor @Test func liveAndStartLinesNeverSayThinking() {
+        #expect(LiveWords.working(seconds: 72, cost: 180_000) == "Working · 1:12 · $0.18 so far")
+        #expect(LiveWords.working(seconds: 5, cost: nil) == "Working · 0:05")
+        #expect(LiveWords.answer(seconds: 23) == "Waiting for Your Answer · 0:23")
+        #expect(LiveWords.starting(runner: "mac-studio", resuming: false) == "Starting on mac-studio…")
+        #expect(!LiveWords.starting(runner: "x", resuming: true).contains("Thinking"))
+        #expect(LiveWords.home("/Users/ahmed/code/orbit-web") == "~/code/orbit-web")
+        let at = Date(timeIntervalSince1970: 1_700_000_000)
+        let line = LiveWords.start(at: at, runner: "mac-studio", folder: "/Users/a/code/web", now: at, locale: Locale(identifier: "en_US"))
+        #expect(line.hasPrefix("Today ") && line.hasSuffix(" · mac-studio · ~/code/web"))
     }
 
     @Test func shortcutsMatchWithoutCaseAndHaveNoDuplicates() {
