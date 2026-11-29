@@ -314,8 +314,6 @@ struct TranscriptView: View {
                 // Keyed by the earliest loaded entry: after each page it appears afresh, so the next page loads too.
                 .id(store.heldAfter)
                 .onAppear { model.loadEarlier(session.id) }
-            } else if store.entries.isEmpty {
-                NewSessionHero(model: model, session: session).padding(.top, Space.s8 * 3)
             }
         }
     }

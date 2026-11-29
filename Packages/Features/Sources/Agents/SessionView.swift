@@ -50,7 +50,6 @@ struct SessionView: View {
     /// The conversation fades in and rises 8 pt when a session opens or the sidebar switches to it.
     @State private var shown = false
 
-    static let panelWidth: CGFloat = 1300
     static let narrow: CGFloat = 720
     /// Under this width (and no side panel) the header's actions show as icons, so they never squeeze the title.
     static let compact: CGFloat = 1100
@@ -61,7 +60,7 @@ struct SessionView: View {
                 let room = geo.size.width >= Self.sidebarRoom
                 let side = sidebarOn && room && !ScrollBench.off.contains("sidebar")
                 let rest = geo.size.width - (side ? Self.sidebarWidth + Space.s3 : 0)
-                let wide = rest >= Self.panelWidth && panelOn
+                let wide = PanelRules.fits(rest) && panelOn
                 HStack(alignment: .top, spacing: 0) {
                     if side {
                         SessionSwitcher(model: model, current: sessionID).frame(width: Self.sidebarWidth)
@@ -69,7 +68,7 @@ struct SessionView: View {
                             .transition(.move(edge: .leading).combined(with: .opacity))
                     }
                     let target = HeroLayout(panel: wide, compact: rest < Self.compact)
-                    conversation(s, hero: heroLayout ?? target, panelRoom: rest >= Self.panelWidth)
+                    conversation(s, hero: heroLayout ?? target, panelRoom: PanelRules.fits(rest))
                         .onChange(of: target, initial: true) { old, new in
                             guard heroLayout != nil, old != new else {
                                 heroLayout = new
@@ -84,12 +83,13 @@ struct SessionView: View {
                         // The fixed toggles keep their corners while their side is hidden: the column clears them.
                         .padding(.leading, room && !side ? Space.s8 + Space.s3 : 0)
                     if wide && !ScrollBench.off.contains("panel") {
-                        SessionSidePanel(model: model, session: s, find: openFind).frame(width: SessionSidePanel.width)
+                        SessionSidePanel(model: model, session: s, find: openFind, close: togglePanel)
+                            .frame(width: PanelRules.width)
                             .padding(
                                 .trailing, Space.s3
                             )
                             .padding(.top, Space.s2)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                            .transition(reduce ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                     }
                 }
                 // The sidebar toggle, as in the mockup: a plain icon fixed at the top-left corner, beside "AI Sessions"
@@ -102,7 +102,7 @@ struct SessionView: View {
                             .padding(.leading, Space.s3 + Space.s2).padding(.top, Space.s2 + Space.s2)
                     }
                 }
-                .onChange(of: rest >= Self.panelWidth, initial: true) { _, now in panelRoom = now }
+                .onChange(of: PanelRules.fits(rest), initial: true) { _, now in panelRoom = now }
             }
             // The pane holds focus when you are not writing. A live session opens with the cursor in the composer.
             .focusable()
@@ -205,6 +205,7 @@ struct SessionView: View {
             #if DEBUG
             .onChange(of: model.debugPaletteQuery) { _, q in ui.palette = q != nil }
             #endif
+            .onChange(of: PanelRules.finishedTurns(entries)) { old, new in autoOpenPanel(old, new) }
             .environment(\.sessionUI, ui)
             .environment(\.sessionOver, s.over)
             .onChange(of: ui.jumpTo) { _, seq in if let seq { focusSeq = seq } }
@@ -257,12 +258,19 @@ struct SessionView: View {
             SessionNotices(model: model, session: s)
                 .readingColumn()
                 .padding(.horizontal, Space.s4).padding(.bottom, Space.s2)
-            TranscriptView(model: model, store: model.transcripts[sessionID], session: s, jump: jump, focus: focusSeq)
+            if isFresh(s) {
+                // Nothing said yet: the hero holds the one field.
+                NewSessionHero(model: model, session: s, focused: $composing) { run($0, s) }
+            } else {
+                TranscriptView(
+                    model: model, store: model.transcripts[sessionID], session: s, jump: jump, focus: focusSeq
+                )
                 .frame(maxWidth: .infinity)
-            PinnedApprovals(model: model, session: s).readingColumn().padding(.horizontal, Space.s4)
-            FollowUpBar(chips: followUps(s)) { fill($0, s) }.readingColumn().padding(.horizontal, Space.s4)
-            ComposerView(model: model, session: s, focused: $composing) { run($0, s) }
-                .frame(maxWidth: .infinity)
+                PinnedApprovals(model: model, session: s).readingColumn().padding(.horizontal, Space.s4)
+                FollowUpBar(chips: followUps(s)) { fill($0, s) }.readingColumn().padding(.horizontal, Space.s4)
+                ComposerView(model: model, session: s, focused: $composing) { run($0, s) }
+                    .frame(maxWidth: .infinity)
+            }
         }
         .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: finding)
         .opacity(shown ? 1 : 0)

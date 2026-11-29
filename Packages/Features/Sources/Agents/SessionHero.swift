@@ -63,7 +63,7 @@ struct SessionHero: View {
             .help(
                 panelRoom
                     ? (panel ? "Hide the session panel (⌘\\)" : "Show changes, files, terminal and plan beside the conversation (⌘\\)")
-                    : "The panel needs a wider window (at least 1,300 pt beside the conversation)."
+                    : "The panel needs a wider window (at least \(Int(PanelRules.width + PanelRules.minConversation)) pt beside the sidebar)."
             )
             .accessibilityIdentifier("session-panel-toggle")
     }

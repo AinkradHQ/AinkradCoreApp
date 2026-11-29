@@ -37,10 +37,10 @@ struct DiffBlock: View {
     @Environment(\.coreAccent) private var paneAccent
     let lines: [DiffLine]
     static let fold = 14
-    /// An expanded diff stops here; the rest is one click away in Review (a 5,000-line Write froze the scroll).
+    /// An expanded diff stops here; the rest is one click away in Changes (a 5,000-line Write froze the scroll).
     static let cap = 500
     @State private var all = false
-    @Environment(\.sessionUI) private var ui
+    @Environment(\.screen) private var screen
     @Environment(\.corePalette) private var palette
 
     var body: some View {
@@ -79,12 +79,12 @@ struct DiffBlock: View {
                     }
                     .buttonStyle(CoreButtonStyle(.plain, size: .small))
                     .help(all ? "Fold the diff back to its first lines" : "Show more of the changed lines")
-                    if all, lines.count > Self.cap, let ui {
+                    if all, lines.count > Self.cap {
                         Text("Showing the first \(Self.cap) of \(lines.count) lines")
                             .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
-                        Button("Open in Review") { ui.reviewing = true }
+                        Button("Open in Changes") { screen.review() }
                             .buttonStyle(CoreButtonStyle(.secondary, size: .small)).environment(\.coreKeycap, "⇧⌘R")
-                            .help("See every changed line in Review (⇧⌘R)")
+                            .help("See every changed line in the Changes tab (⇧⌘R)")
                     }
                 }
                 .padding(Space.s2)
