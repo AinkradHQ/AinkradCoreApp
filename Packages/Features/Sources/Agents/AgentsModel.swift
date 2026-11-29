@@ -132,7 +132,7 @@ public final class AgentsModel {
     /// A write came back `forbidden_scope`: this device can read but not change.
     public internal(set) var bindingsReadOnly = false
     /// The AI Sessions sidebar entry, the filters, and what the person pinned or archived by hand (kept on this Mac).
-    var scope: SessionScope = .active
+    var scope: SessionScope = .recent
     var filters = SessionFilters()
     public internal(set) var pinned: Set<String> = []
     public internal(set) var archived: Set<String> = []
