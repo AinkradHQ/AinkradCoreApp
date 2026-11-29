@@ -106,7 +106,7 @@ struct RunLogToolbar: View {
             }
             Spacer(minLength: 0)
             if let m = logs.matchLine { Text(m).foregroundStyle(GlassInk.secondary).monospacedDigit() }
-            FilterField(text: Binding(get: { logs.search }, set: { logs.search = $0 }), label: "Search the log")
+            FilterField(text: Binding(get: { logs.search }, set: { logs.search = $0 }), label: "Search the log", placeholder: "Search the log")
             CoreIconButton(
                 symbol: "clock", label: logs.showTimes ? "Hide the time of each line" : "Show the time of each line",
                 selected: logs.showTimes

@@ -42,7 +42,6 @@ struct ProjectCard: View {
     let index: Int
     let settled: Bool
     @State private var hovering = false
-    @State private var pressed = false
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     private var lit: Bool {
@@ -67,16 +66,9 @@ struct ProjectCard: View {
         .projectCardSurface(lit: lit)
         .contentShape(coreShape(Radius.pane))
         .onTapGesture { model.openProject(project.id) }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 0).onChanged { _ in pressed = true }.onEnded { _ in pressed = false }
-        )
-        // Hover lifts the card (not a scale); a press settles it back a touch.
-        .coreScaleEffect(pressed ? 0.99 : 1)
-        .offset(y: lit && !pressed && !reduce ? -3 : 0)
         .coreRise(settled, index)
         .transition(reduce ? .opacity : .opacity.combined(with: .scale(scale: 0.98)))
         .animation(Motion.out(Motion.hover), value: lit)
-        .animation(Motion.out(Motion.press), value: pressed)
         .onHover { hovering = $0 }
         .contextMenu { CardMenu(model: model, project: project) }
         .accessibilityElement(children: .contain)
@@ -87,7 +79,7 @@ struct ProjectCard: View {
 
     private var thumbnail: some View {
         ZStack(alignment: .bottom) {
-            Color.clear.coreCard(GlassInk.well, radius: Radius.control)
+            Color.clear.coreWell(radius: Radius.control)
             ProjectPicture(project: project, colour: model.colour(project))
             // A soft floor under the hover buttons so they read on a light page.
             LinearGradient(colors: [.clear, .black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
@@ -125,24 +117,10 @@ struct ProjectCard: View {
     }
 }
 
-/// A thin line along the foot of a card's picture while the project starts: a block runs along it; under Reduce Motion the
-/// whole line breathes instead.
+/// The line along the foot of a card's picture while the project starts: CoreUI's working bar at the card's width.
 struct StartingLine: View {
-    @Environment(\.accessibilityReduceMotion) private var reduce
-    @State private var on = false
     var body: some View {
-        GeometryReader { g in
-            coreShape(2).fill(GlassInk.wellHover)
-                .overlay(alignment: .leading) {
-                    coreShape(2).fill(Color.white.opacity(0.9)).frame(width: reduce ? g.size.width : g.size.width * 0.3)
-                        .offset(x: reduce || !on ? 0 : g.size.width * 0.7)
-                }
-        }
-        .frame(height: 3).clipShape(coreShape(2))
-        .animation(reduce ? nil : .easeInOut(duration: 1.2).repeatForever(autoreverses: true), value: on)
-        .coreBreathing(reduce)
-        .onAppear { on = true }
-        .accessibilityHidden(true)
+        GeometryReader { g in CoreWorkingBar(width: g.size.width) }.frame(height: Space.s1)
     }
 }
 
@@ -152,37 +130,36 @@ struct NewProjectCard: View {
     let index: Int
     let settled: Bool
     @State private var hovering = false
-    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.coreAccent) private var paneAccent
 
     var body: some View {
         // The same bones as a project card, so the grid stays one height; the content is centred.
-        VStack(spacing: Space.s3) {
-            Color.clear.frame(height: ProjectCard.thumbHeight)
-            Color.clear.frame(height: MacSize.controlLg)
-        }
-        .padding(Space.s2)
-        .overlay {
-            VStack(spacing: Space.s2) {
-                Image(systemName: "plus").coreFont(size: MacTextSize.large)
-                    .frame(width: Space.s8 + Space.s3, height: Space.s8 + Space.s3)
-                    .coreCard(hovering ? GlassInk.wellHover : GlassInk.well, radius: Radius.cardMac)
-                    .padding(.bottom, Space.s1)
-                Text("New Project").coreFont(size: MacTextSize.title, weight: .semibold)
-                Text("Name it, add repos from GitHub").foregroundStyle(GlassInk.secondary)
+        Button {
+            if !model.readOnly { model.newProject() }
+        } label: {
+            VStack(spacing: Space.s3) {
+                Color.clear.frame(height: ProjectCard.thumbHeight)
+                Color.clear.frame(height: MacSize.controlLg)
             }
-            .accessibilityElement(children: .combine)
+            .padding(Space.s2)
+            .overlay {
+                VStack(spacing: Space.s2) {
+                    IconTile("plus", hue: GlassInk.accent(paneAccent), size: 44, bounce: hovering)
+                        .padding(.bottom, Space.s1)
+                    Text("New Project").coreFont(size: MacTextSize.title, weight: .semibold)
+                    Text("Name it, add repos from GitHub").foregroundStyle(GlassInk.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            .projectCardSurface(lit: hovering)
+            .contentShape(coreShape(Radius.pane))
         }
-        .projectCardSurface(lit: hovering)
-        .contentShape(coreShape(Radius.pane))
-        .onTapGesture { if !model.readOnly { model.newProject() } }
-        .offset(y: hovering && !reduce ? -3 : 0)
+        .buttonStyle(CoreQuietPressStyle(radius: Radius.pane))
         .coreRise(settled, index)
         .transition(.opacity)
         .animation(Motion.out(Motion.hover), value: hovering)
         .onHover { hovering = $0 }
-        .accessibilityElement(children: .contain)
         .accessibilityLabel("New Project")
-        .coreActivates { model.newProject() }
         .accessibilityIdentifier("project-card-new")
     }
 }

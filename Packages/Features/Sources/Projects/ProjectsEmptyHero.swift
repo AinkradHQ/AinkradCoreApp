@@ -12,7 +12,8 @@ struct ProjectsEmptyHero: View {
     var body: some View {
         VStack(spacing: Space.s6) {
             VStack(spacing: Space.s2) {
-                Text("What are you making?").coreFont(size: 28, weight: .bold).tracking(-0.6)
+                IconTile("square.grid.2x2", hue: GlassInk.accent(paneAccent), size: 64).padding(.bottom, Space.s1)
+                Text("What are you making?").coreFont(size: MacTextSize.large + 8, weight: .bold)
                     .accessibilityAddTraits(.isHeader)
                 Text("Pick one. Your code, notes and AI sessions then live together in one project.")
                     .foregroundStyle(palette.text2).multilineTextAlignment(.center)
@@ -28,7 +29,7 @@ struct ProjectsEmptyHero: View {
                 }
             }
             if !model.readOnly {
-                Button("Not Sure Yet? Start With a Name") { model.newProject() }
+                Button("Not sure yet? Start with a name") { model.newProject() }
                     .buttonStyle(CoreButtonStyle(.plain, size: .small))
                     .help("New Project  ⌘N")
                     .coreRise(shown, 5)
@@ -62,7 +63,7 @@ struct ProjectsEmptyHero: View {
     ]
 }
 
-/// One kind: its picture loops while the pointer is away; the tile lifts on hover and settles on press.
+/// One kind: its picture loops while the pointer is away; the tile lights on hover and settles on press.
 private struct KindTile: View {
     let kind: ProjectKind
     let title: String
@@ -70,35 +71,28 @@ private struct KindTile: View {
     let hue: Color
     let action: () -> Void
     @State private var hovering = false
-    @State private var pressed = false
     @Environment(\.corePalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s3) {
-            KindPicture(kind: kind, hue: hue).frame(maxWidth: .infinity)
-                .padding(.top, Space.s2)
-            VStack(alignment: .leading, spacing: Space.s1) {
-                Text(title).coreFont(size: MacTextSize.title, weight: .semibold)
-                Text(line).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: Space.s3) {
+                KindPicture(kind: kind, hue: hue).frame(maxWidth: .infinity)
+                    .padding(.top, Space.s2)
+                VStack(alignment: .leading, spacing: Space.s1) {
+                    Text(title).coreFont(size: MacTextSize.title, weight: .semibold)
+                    Text(line).foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .padding(Space.s3)
+            .frame(maxWidth: .infinity, minHeight: Space.s8 * 7, alignment: .topLeading)
+            .projectCardSurface(lit: hovering)
+            .contentShape(coreShape(Radius.pane))
         }
-        .padding(Space.s3)
-        .frame(maxWidth: .infinity, minHeight: Space.s8 * 7, alignment: .topLeading)
-        .projectCardSurface(lit: hovering)
-        .contentShape(coreShape(Radius.pane))
-        .onTapGesture(perform: action)
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 0).onChanged { _ in pressed = true }.onEnded { _ in pressed = false })
-        .coreScaleEffect(pressed ? 0.99 : 1)
-        .offset(y: hovering && !pressed && !reduce ? -3 : 0)
+        .buttonStyle(CoreQuietPressStyle(radius: Radius.pane))
         .animation(Motion.out(Motion.hover), value: hovering)
-        .animation(Motion.out(Motion.press), value: pressed)
         .onHover { hovering = $0 }
-        .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title). \(line)")
-        .coreActivates(action)
         .help("Start a \(title.lowercased()) project")
         .accessibilityIdentifier("projects-empty-\(kind.rawValue)")
     }

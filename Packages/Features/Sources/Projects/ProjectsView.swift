@@ -106,13 +106,17 @@ struct GalleryView: View {
         VStack(alignment: .leading, spacing: 0) {
             AppHeader {
                 Text("Projects").coreFont(size: MacTextSize.large, weight: .semibold)
-                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityAddTraits(.isHeader).padding(.trailing, Space.s2)
+                if showActions {
+                    ForEach(Array(GallerySegment.allCases.enumerated()), id: \.element) { i, s in
+                        AppFilterTile(title: label(s), count: model.count(s), on: model.segment == s, key: "⌘\(i + 1)") {
+                            model.segment = s
+                        }
+                        .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+                    }
+                }
             } actions: {
                 if showActions {
-                    CoreSegmented(
-                        "Show", segments: GallerySegment.allCases.map { CoreSegment($0, label($0)) },
-                        selection: Binding(get: { model.segment }, set: { model.segment = $0 })
-                    )
                     FilterField(
                         text: Binding(get: { model.filter }, set: { model.filter = $0 }),
                         focusRequest: model.filterFocus)
@@ -142,11 +146,10 @@ struct GalleryView: View {
     }
 
     private func label(_ s: GallerySegment) -> String {
-        let n = model.count(s)
         return switch s {
-        case .all: "All \(n)"
-        case .running: "Running \(n)"
-        case .archived: "Archived \(n)"
+        case .all: "All"
+        case .running: "Running"
+        case .archived: "Archived"
         }
     }
 
@@ -170,6 +173,7 @@ struct GalleryView: View {
     @ViewBuilder private var content: some View {
         switch model.load {
         case .loading:
+            CoreBusyBar().padding(.horizontal, Space.s4).padding(.bottom, Space.s3)
             ScrollView {
                 LazyVGrid(columns: Self.columns, spacing: Space.s6) {
                     ForEach(0..<3, id: \.self) { _ in ProjectCardSkeleton() }
@@ -179,19 +183,13 @@ struct GalleryView: View {
             .scrollIndicators(.never)
         case .notConnected:
             centered(
-                GalleryState(
+                CoreStateCard(
                     symbol: "wifi.slash", title: "Not connected",
                     line: "Projects live on your Core. They show up here once this Mac is connected.",
-                    actions: [
-                        .init(title: "Connect This Mac", prominent: true) {
-                            model.host.shell.launcher.entry("settings")?.run()
-                        }
-                    ]))
+                    primary: CoreAction("Connect This Mac") { model.host.shell.launcher.entry("settings")?.run() }))
         case .failed(let why):
-            centered(
-                GalleryState(
-                    symbol: "exclamationmark.triangle", title: "Projects did not load", line: Self.plain(why),
-                    actions: [.init(title: "Try Again", prominent: true) { model.resync() }]))
+            ConnectionBanner(.error(Self.plain(why)), retry: { model.resync() }).padding(.horizontal, Space.s4)
+            Spacer(minLength: 0)
         case .ready where !hasAny:
             ProjectsEmptyHero(model: model)
         case .ready:
@@ -233,15 +231,11 @@ struct GalleryView: View {
     /// Nothing to show for the segment or the Filter: the words, and what can be done about it.
     @ViewBuilder private var nothingHere: some View {
         if !model.filterText.isEmpty {
-            GalleryState(
+            CoreStateCard(
                 symbol: "magnifyingglass", title: "No project matches “\(model.filterText)”",
                 line: "Clear the filter, or start a project with this name.",
-                actions: [
-                    .init(title: "Clear Filter", prominent: false) { model.filter = "" },
-                    .init(
-                        title: "Create “\(model.filterText)”", prominent: true, disabled: model.newProjectBlock != nil
-                    ) { model.newProject(name: model.filterText) },
-                ]
+                secondary: CoreAction("Clear Filter") { model.filter = "" },
+                primary: CoreAction("Create “\(model.filterText)”") { model.newProject(name: model.filterText) }
             )
             .frame(maxWidth: .infinity)
         } else if model.segment != .all {
@@ -264,19 +258,23 @@ struct GalleryView: View {
 public struct FilterField: View {
     @Binding var text: String
     let label: String
+    let placeholder: String
     /// Counts up to ask for focus (⌘F).
     let focusRequest: Int
     @FocusState private var focused: Bool
-    public init(text: Binding<String>, label: String = "Filter projects", focusRequest: Int = 0) {
+    public init(
+        text: Binding<String>, label: String = "Filter projects", placeholder: String = "Filter", focusRequest: Int = 0
+    ) {
         _text = text
         self.label = label
+        self.placeholder = placeholder
         self.focusRequest = focusRequest
     }
     public var body: some View {
         HStack(spacing: Space.s2) {
             Image(systemName: "magnifyingglass").coreFont(size: MacTextSize.body, weight: .medium)
                 .foregroundStyle(GlassInk.secondary).accessibilityHidden(true)
-            TextField("", text: $text, prompt: Text("Filter").foregroundStyle(GlassInk.secondary))
+            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(GlassInk.secondary))
                 .textFieldStyle(.plain).focused($focused).frame(width: Space.s8 * 4)
                 .accessibilityLabel(label)
             if !text.isEmpty {
