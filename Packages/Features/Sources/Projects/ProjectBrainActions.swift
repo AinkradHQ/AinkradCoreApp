@@ -135,7 +135,9 @@ struct NoRoomActions: View {
                     CoreDropdownItem(place.name) { Task { await model.linkRoom(project, place) } }
                 }
             ) {
-                Label("Link Room…", systemImage: "link")
+                Label("Link Room…", systemImage: "link").padding(.horizontal, Space.s3)
+                    .frame(height: MacSize.controlMd)
+                    .background(GlassInk.well, in: coreShape(Radius.control))
             }
             .disabled(model.readOnly || (model.places ?? []).isEmpty)
             .help(

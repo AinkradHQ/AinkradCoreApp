@@ -64,7 +64,7 @@ private struct PhoneFrame: View {
             .padding(10)
             coreShape(7).fill(Color(white: 0.07)).frame(width: 56, height: 14).padding(.top, 14)
         }
-        .frame(width: 150, height: 300)
+        .frame(width: 160, height: 300)
         .background(Color(white: 0.07), in: coreShape(30))
         .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
         .accessibilityHidden(true)
