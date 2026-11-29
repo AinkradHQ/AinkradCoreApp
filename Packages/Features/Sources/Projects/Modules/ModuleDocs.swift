@@ -82,23 +82,14 @@ struct ModuleDocs: View {
         switch docs.phase {
         case .loading: PgQuiet("Loading docs…").padding(.horizontal, Space.s5)
         case .failed(let why):
-            ModuleQuiet(symbol: "exclamationmark.triangle", title: "Unable to load docs", line: why) {
-                Button("Try Again") { Task { await docs.load() } }.buttonStyle(CoreButtonStyle(.prominent))
-            }
+            ModuleQuiet(symbol: "exclamationmark.triangle", title: "Unable to load docs", line: why,
+                primary: CoreAction("Try Again") { Task { await docs.load() } })
         case .ready where docs.docs.isEmpty && aiDocs.isEmpty:
             ModuleQuiet(
                 symbol: "doc.text", title: "No docs yet",
-                line: "Write the first one, or import the Markdown docs from this project’s repos."
-            ) {
-                HStack(spacing: Space.s2) {
-                    if docs.canImport {
-                        Button("Import From Repo…") { docs.importFromRepo() }.buttonStyle(CoreButtonStyle(.secondary))
-                    }
-                    Button("New Doc") { docs.newDoc() }
-                        .buttonStyle(CoreButtonStyle(.prominent, busy: model.creatingDoc.contains(project.id)))
-                        .disabled(model.creatingDoc.contains(project.id))
-                }
-            }
+                line: "Write the first one, or import the Markdown docs from this project’s repos.",
+                secondary: docs.canImport ? CoreAction("Import From Repo…") { docs.importFromRepo() } : nil,
+                primary: CoreAction("New Doc") { if !model.creatingDoc.contains(project.id) { docs.newDoc() } })
         case .ready:
             GlassScroll {
                 VStack(alignment: .leading, spacing: Space.s1) {
@@ -150,7 +141,7 @@ struct ModuleDocs: View {
             PgHead(
                 kicker: [listed.first { $0.id == id }.map { $0.group.title }, words.map { "\($0) words" }]
                     .compactMap { $0 }.joined(separator: " · "),
-                title: currentTitle
+                title: currentTitle, symbol: "doc.text"
             ) {
                 Button {
                     docs.open(id)
@@ -167,29 +158,24 @@ struct ModuleDocs: View {
             } else {
                 PgQuiet("Loading…")
             }
-            PgBlock("Ask the AI") {
-                HStack(alignment: .top, spacing: Space.s3) {
-                    Image(systemName: "sparkles").foregroundStyle(GlassInk.blue).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: Space.s2) {
-                        Text(prompt)
-                        Button("Start AI Session") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(prompt, forType: .string)
-                            model.host.shell.showToast("Prompt copied. Paste it into the new session.")
-                            model.newSession(in: project)
-                        }
-                        .buttonStyle(CoreButtonStyle(.prominent, size: .small)).disabled(
-                            !model.canStartSession(project)
-                        )
-                        .help(
-                            model.canStartSession(project)
-                                ? "Start an AI session in \(project.name) with this prompt on the clipboard"
-                                : model.sessionBlock(project))
+            let can = model.canStartSession(project)
+            CoreNotice(
+                symbol: "sparkles", title: "Ask the AI", text: prompt, tone: .run,
+                action: {
+                    Button("Start AI Session") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(prompt, forType: .string)
+                        model.host.shell.showToast("Prompt copied. Paste it into the new session.")
+                        model.newSession(in: project)
                     }
+                    .buttonStyle(CoreButtonStyle(.prominent, size: .small)).disabled(!can)
+                    .help(
+                        can
+                            ? "Start an AI session in \(project.name) with this prompt on the clipboard"
+                            : model.sessionBlock(project))
                 }
-                .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-                .background(coreShape(Radius.row).fill(GlassInk.blue.opacity(0.14)))
-            }
+            )
+            .padding(.top, Space.s4)
         } else {
             PgQuiet("Pick a document to read it here.")
         }

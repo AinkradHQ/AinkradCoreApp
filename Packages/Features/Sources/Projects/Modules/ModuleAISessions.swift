@@ -54,7 +54,7 @@ struct ModuleAISessions: View {
 
     var body: some View {
         ModulePage(title: "AI Sessions", module: .ai) {
-            if !entries.isEmpty { ModuleSearch(placeholder: "Search sessions", text: $query) }
+            if !entries.isEmpty { FilterField(text: $query, label: "Search sessions", placeholder: "Search sessions") }
             Button {
                 model.newSession(in: project)
             } label: {
@@ -115,8 +115,12 @@ struct ModuleAISessions: View {
         }
     }
 
+    private func sessionState(_ s: ProjectLive.Session) -> (String, Tone)? {
+        s.state == .needsYou ? ("Needs you", .warn) : nil
+    }
+
     @ViewBuilder private func detail(_ s: ProjectLive.Session) -> some View {
-        ModuleHead(caption: caption(s), title: s.title) {
+        ModuleHead(caption: caption(s), title: s.title, symbol: "sparkles", state: sessionState(s)) {
             Button {
                 open(s)
             } label: {
