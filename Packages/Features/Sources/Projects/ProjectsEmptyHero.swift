@@ -29,7 +29,7 @@ struct ProjectsEmptyHero: View {
                 }
             }
             if !model.readOnly {
-                Button("Not Sure Yet? Start With a Name") { model.newProject() }
+                Button("Not sure yet? Start with a name") { model.newProject() }
                     .buttonStyle(CoreButtonStyle(.plain, size: .small))
                     .help("New Project  ⌘N")
                     .coreRise(shown, 5)
