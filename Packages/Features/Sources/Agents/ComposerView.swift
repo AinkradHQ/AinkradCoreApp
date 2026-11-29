@@ -88,12 +88,18 @@ struct ComposerView: View {
     var body: some View {
         if !enabled && session.state == .ended {
             // An ended session takes no message: one quiet line where the composer was (Start again is in the header).
-            Label(placeholder, systemImage: "lock")
-                .coreFont(size: MacTextSize.body).foregroundStyle(palette.text2)
-                .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-                .coreWell()
-                .readingColumn()
-                .padding(.horizontal, Space.s4).padding(.bottom, Space.s4)
+            // What went wrong with Start Again shows above it (F-10).
+            VStack(alignment: .leading, spacing: Space.s2) {
+                if let n = model.notices[session.id] {
+                    CoreNotice(symbol: n.symbol, title: n.title, text: n.detail, tone: n.tone)
+                }
+                Label(placeholder, systemImage: "lock")
+                    .coreFont(size: MacTextSize.body).foregroundStyle(palette.text2)
+                    .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
+                    .coreWell()
+            }
+            .readingColumn()
+            .padding(.horizontal, Space.s4).padding(.bottom, Space.s4)
         } else {
             composer
         }
@@ -181,10 +187,7 @@ struct ComposerView: View {
         .task(id: mention?.dir) {
             if let m = mention { await model.listFolder(session.id, dir: m.dir) }
         }
-        .onChange(of: text) { _, new in
-            pick = 0
-            DraftStore.save(session.id, new)
-        }
+        .onChange(of: text) { _, _ in pick = 0 }
         .onAppear {
             // A draft kept from last time comes back into an empty field.
             if text.isEmpty { draft.wrappedValue = DraftStore.load(session.id) }
@@ -274,7 +277,7 @@ struct ComposerView: View {
     /// The context meter (the mockup's): a small bar of how much of the window the conversation fills; it turns amber near
     /// the end, and a click offers /compact. The window size is a table in `ContextWindow` (the Core exposes none).
     @ViewBuilder private var contextButton: some View {
-        if let used = session.usage?.tokens, used > 0 {
+        if let used = model.contextTokens(session.id), used > 0 {
             let ctx = ConversationWords.context(used: used, window: ContextWindow.tokens(model: session.model))
             Button {
                 if enabled, ctx.fill > 0.7 { draft.wrappedValue = "/compact " } else { focused.wrappedValue = true }

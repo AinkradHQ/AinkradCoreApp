@@ -33,11 +33,16 @@ extension AgentsModel {
 
     /// ⌘N: a live session at once with the defaults and an empty composer. The best ready runner, the default tool and order.
     /// `projectID` starts it for a Core project: the Core builds the workspace from the project's repos.
-    public func startLiveSession(runner: String? = nil, prompt: String = "", projectID: Int64? = nil) async -> InlineNotice? {
+    public func startLiveSession(runner: String? = nil, prompt: String = "", projectID: Int64? = nil) async
+        -> InlineNotice?
+    {
+        guard !starting else { return nil }  // a second press while the first is in flight starts nothing more
+        starting = true
+        defer { starting = false }
         await loadRunners()
         let prefs = AgentPrefs.shared
         let pick =
-            runner ?? (prefs.runner.isEmpty ? nil : runners.first { $0.id == prefs.runner }?.id)
+            runner ?? (prefs.runner.isEmpty ? nil : runners.first { $0.id == prefs.runner && $0.online }?.id)
             ?? runners.first { $0.online && $0.runsAgents && !$0.degraded }?.id ?? runners.first { $0.online }?.id
         guard let pick else {
             return InlineNotice(
@@ -72,24 +77,24 @@ extension AgentsModel {
         Task { [weak self] in
             guard let self else { return }
             do {
-                let s = try await api.stopTurn(id)
+                let s = try await self.elevated("Stop the AI's turn.") { try await api.stopTurn(id) }
                 self.sessions.upsert(s)
                 self.syncDerived()
             } catch { self.note(id, Self.notice(error, doing: "Stopping the turn")) }
         }
     }
 
-    /// Stops one working sub-agent; the rest of the turn goes on. Its entry says how it ended when the tool reports it.
+    /// Stops one working helper; the rest of the turn goes on. Its entry says how it ended when the tool reports it.
     public func stopSubagent(_ id: String, _ subagent: String) {
         guard let api, let s = sessions.session(id), s.canStopSubagents, canStopTurn(s) else { return }
         note(id, nil)
         Task { [weak self] in
             guard let self else { return }
             do {
-                try await self.elevated("Stop a sub-agent of \(AgentWords.toolName(s.harness)).") {
+                try await self.elevated("Stop a helper of the \(AgentWords.toolName(s.harness)) session.") {
                     try await api.stopSubagent(id, subagent)
                 }
-            } catch { self.note(id, Self.notice(error, doing: "Stopping the sub-agent")) }
+            } catch { self.note(id, Self.notice(error, doing: "Stopping the helper")) }
         }
     }
 
@@ -149,8 +154,29 @@ extension AgentsModel {
 
     // MARK: side panel facts
 
+    /// What the context window holds now: the input and output of the latest turn, not the sum of every turn (F-14). Nil when no
+    /// turn is loaded, so the meter hides rather than lie.
+    func contextTokens(_ id: String) -> Int64? {
+        transcripts[id]?.entries.last { if case .turnEnded(_, let t?) = $0.kind { t > 0 } else { false } }
+            .flatMap { if case .turnEnded(_, let t) = $0.kind { t } else { nil } }
+    }
+
     /// Files this session touched, newest edit last, with the lines each added and removed.
     func filesTouched(_ id: String) -> [FileTouch] {
+        guard let t = transcripts[id] else { return [] }
+        let revision = t.revision  // reading it is what makes a view follow the transcript
+        if let c = touchCache[id], c.revision == revision { return c.files }
+        var cache = touchCache[id] ?? TouchCache()
+        cache.files = computeTouched(t.entries, &cache.counts)
+        cache.revision = revision
+        touchCache[id] = cache
+        return cache.files
+    }
+
+    /// The diff of an edit is worked out once per entry (by seq and result), not on every pass.
+    private func computeTouched(_ entries: [TranscriptEntry], _ counts: inout [Int64: (added: Int, removed: Int)])
+        -> [FileTouch]
+    {
         var order: [String] = []
         var by: [String: FileTouch] = [:]
         func add(_ path: String, _ name: String, _ added: Int, _ removed: Int) {
@@ -163,11 +189,15 @@ extension AgentsModel {
         }
         // Every edit the conversation shows counts: a diff (toolEdit), or a plain Edit/Write step whose summary is the
         // path and whose output may say "+40 -6" (the review found the panel saying "Nothing changed yet" beside them).
-        for e in transcripts[id]?.entries ?? [] {
+        for e in entries {
             switch e.kind {
             case .toolEdit(_, let name, let path, let old, let new, let ok, _) where ok != false:
-                let d = DiffLines.make(old: old, new: new)
-                add(path, name, d.filter { $0.kind == .added }.count, d.filter { $0.kind == .removed }.count)
+                let key = e.seq
+                if counts[key] == nil {
+                    let d = DiffLines.make(old: old, new: new)
+                    counts[key] = (d.filter { $0.kind == .added }.count, d.filter { $0.kind == .removed }.count)
+                }
+                add(path, name, counts[key]?.added ?? 0, counts[key]?.removed ?? 0)
             case .toolDone(_, let name, let summary, true, _, let output, _) where Self.isEdit(name):
                 let n = Self.lineCounts(output)
                 add(summary, name, n.added, n.removed)
@@ -197,6 +227,13 @@ extension AgentsModel {
         }
         return costs.enumerated().compactMap { i, c in c.map { (i + 1, $0) } }
     }
+}
+
+/// A session's files touched as of one transcript revision, and the diff counts already worked out.
+struct TouchCache {
+    var revision = -1
+    var files: [FileTouch] = []
+    var counts: [Int64: (added: Int, removed: Int)] = [:]
 }
 
 struct FileTouch: Equatable, Identifiable {

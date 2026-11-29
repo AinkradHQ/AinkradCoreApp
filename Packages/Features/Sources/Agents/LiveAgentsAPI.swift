@@ -131,6 +131,11 @@ public struct LiveAgentsAPI: AgentsAPI {
         guard !files.isEmpty, await connection.serverSupports(minor: 81) else {
             return try await send(id, text: AgentsModel.outgoing(words: text, files: files))
         }
+        // Every size is checked before the first upload: a file that is too big fails before anything is sent (F-41).
+        for url in files {
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            if size > Self.attachmentLimit { throw Self.tooBig(url) }
+        }
         var ids: [String] = []
         for url in files { ids.append(try await upload(id, url)) }
         return try await run {
@@ -150,11 +155,7 @@ public struct LiveAgentsAPI: AgentsAPI {
     /// One file to the Core, kept with the session until it is sent; returns its `at_…`.
     private func upload(_ id: String, _ url: URL) async throws -> String {
         let data = try Data(contentsOf: url)
-        guard data.count <= Self.attachmentLimit else {
-            throw CoreError.http(
-                status: 413, code: "attachment_too_large",
-                message: "\(url.lastPathComponent) is over 10 MB, the most one attached file can be.")
-        }
+        guard data.count <= Self.attachmentLimit else { throw Self.tooBig(url) }
         let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
         return try await run {
             switch try await client.addAgentAttachment(
@@ -170,6 +171,12 @@ public struct LiveAgentsAPI: AgentsAPI {
         }
     }
     static let attachmentLimit = 10 << 20
+
+    private static func tooBig(_ url: URL) -> CoreError {
+        CoreError.http(
+            status: 413, code: "attachment_too_large",
+            message: "\(url.lastPathComponent) is over 10 MB, the most one attached file can be.")
+    }
 
     public func send(_ id: String, text: String) async throws -> AgentSessionInfo {
         try await run {
@@ -317,18 +324,28 @@ public struct LiveAgentsAPI: AgentsAPI {
 
     public func events() -> AsyncStream<AgentFeed> {
         let source = connection.events()
-        return AsyncStream { out in
+        // Bounded like CoreKit's own stream: when this app falls behind, the oldest events go and a `gap` follows, so the model reads
+        // the list again instead of the queue growing without end (F-23).
+        return AsyncStream(bufferingPolicy: .bufferingNewest(1024)) { out in
             let task = Task {
+                var behind = false
+                func put(_ f: AgentFeed) {
+                    if behind {
+                        behind = false
+                        out.yield(.gap)
+                    }
+                    if case .dropped = out.yield(f) { behind = true }
+                }
                 for await update in source {
                     switch update {
-                    case .live: out.yield(.live)
-                    case .reconnecting: out.yield(.reconnecting)
-                    case .gap: out.yield(.gap)
-                    case .ended(let e): out.yield(.ended(e.localizedDescription))
+                    case .live: put(.live)
+                    case .reconnecting: put(.reconnecting)
+                    case .gap: put(.gap)
+                    case .ended(let e): put(.ended(AgentsModel.plain(e)))
                     case .event(let e):
                         guard e.kind.hasPrefix("agent.") || e.kind.hasPrefix("runner.") else { continue }
                         let p = e.payload.value
-                        out.yield(
+                        put(
                             .event(
                                 AgentEvent(
                                     kind: e.kind, session: p["session"] as? String, request: p["request"] as? String,

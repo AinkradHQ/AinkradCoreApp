@@ -253,7 +253,19 @@ struct AgentsListView: View {
                                 }
                             }
                         }
-                        if model.sessions.hasMore {
+                        if model.sessions.loadMoreFailed || model.sessions.reloadFailed {
+                            // A read that failed says so and offers the retry (F-18, F-19).
+                            let older = model.sessions.loadMoreFailed
+                            VStack(alignment: .leading, spacing: Space.s2) {
+                                CoreNotice(
+                                    symbol: "exclamationmark.triangle",
+                                    title: older ? "Older AI sessions did not load." : "This list may be out of date.",
+                                    text: "Check the connection and try again.", tone: .warn)
+                                Button("Try Again") { if older { model.loadMore() } else { model.retryList() } }
+                                    .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                            }
+                            .padding(Space.s3)
+                        } else if model.sessions.hasMore {
                             // The next page loads when this scrolls into view: only what is on screen costs anything.
                             Text("Older AI sessions load as you scroll").coreFont(size: MacTextSize.meta)
                                 .foregroundStyle(palette.text2).frame(maxWidth: .infinity).padding(Space.s3)

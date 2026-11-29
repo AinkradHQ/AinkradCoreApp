@@ -36,7 +36,7 @@ struct ApprovalCardView: View {
     private var ask: ApprovalWords.Ask { ApprovalWords.ask(request.tool) }
 
     private func card(now: Date) -> some View {
-        let busy = model.deciding.contains(request.id)
+        let busy = model.deciding.contains(request.key)
         let left = request.remaining(now: now)
         let ratio = left.map { $0 / Double(max(request.timeoutSecs ?? 1, 1)) } ?? 1
         let hue =
@@ -92,7 +92,7 @@ struct ApprovalCardView: View {
                 .frame(height: 6)
                 .animation(.linear(duration: 1), value: ratio)
             }
-            if let n = model.approvalNotices[request.id] { NoticeBanner(notice: n) }
+            if let n = model.approvalNotices[request.key] { NoticeBanner(notice: n) }
             HStack(spacing: Space.s2) {
                 answer(approve: false, busy: busy)
                 if busy {

@@ -35,11 +35,14 @@ enum ReviewState: String, Equatable {
 @MainActor @Observable
 final class ReviewStore {
     static let shared = ReviewStore()
-    private var marks: [String: [String: ReviewState]] = [:]
+    /// Read from `state` while a view draws, so loading what is saved must not notify: only `set` does, through `changes`.
+    @ObservationIgnored private var marks: [String: [String: ReviewState]] = [:]
+    private var changes = 0
 
     private func key(_ session: String) -> String { "agents.review." + session }
 
     func state(_ session: String, _ path: String) -> ReviewState {
+        _ = changes
         if marks[session] == nil {
             let saved = UserDefaults.standard.dictionary(forKey: key(session)) as? [String: String] ?? [:]
             marks[session] = saved.compactMapValues(ReviewState.init(rawValue:))
@@ -51,6 +54,7 @@ final class ReviewStore {
         _ = state(session, path)
         marks[session, default: [:]][path] = s
         UserDefaults.standard.set(marks[session]?.mapValues(\.rawValue), forKey: key(session))
+        changes += 1
     }
 }
 

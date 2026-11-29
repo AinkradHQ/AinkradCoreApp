@@ -18,7 +18,10 @@ public struct FolderListing: Equatable, Sendable {
     public var dir: String
     public var entries: [FolderEntry]
     public var truncated: Bool
-    public init(dir: String, entries: [FolderEntry], truncated: Bool = false) {
+    /// Why the folder could not be listed, in words; nil when it was.
+    public var failure: String?
+    public init(dir: String, entries: [FolderEntry], truncated: Bool = false, failure: String? = nil) {
+        self.failure = failure
         self.dir = dir
         self.entries = entries
         self.truncated = truncated
