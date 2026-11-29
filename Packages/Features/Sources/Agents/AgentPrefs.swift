@@ -148,18 +148,20 @@ struct AgentSettingsView: View {
                     }
                 }
                 GlassSection(
-                    "Defaults", sub: "What New session (⌘N) starts with.", symbol: "gearshape",
+                    "Defaults", sub: "What New AI Session (⌘N) starts with.", symbol: "gearshape",
                     hue: GlassInk.accent(paneAccent),
-                    index: 2
+                    index: 3
                 ) {
-                    SettingRow("Harness", symbol: "cpu") {
+                    SettingRow("Tool", symbol: "cpu") {
                         CoreSegmented(
-                            "Harness",
+                            "Tool",
                             segments: [
-                                CoreSegment("claude", "claude", symbol: "sparkles"),
-                                CoreSegment("codex", "codex", symbol: "chevron.left.forwardslash.chevron.right"),
-                                CoreSegment("opencode", "opencode", symbol: "curlybraces"),
-                                CoreSegment("agy", "agy", symbol: "terminal"),
+                                CoreSegment("claude", AgentWords.toolName("claude"), symbol: "sparkles"),
+                                CoreSegment(
+                                    "codex", AgentWords.toolName("codex"),
+                                    symbol: "chevron.left.forwardslash.chevron.right"),
+                                CoreSegment("opencode", AgentWords.toolName("opencode"), symbol: "curlybraces"),
+                                CoreSegment("agy", AgentWords.toolName("agy"), symbol: "terminal"),
                             ], selection: $prefs.harness, fill: true)
                     }
                     SettingRow("Mode", symbol: "hand.raised") {
@@ -172,11 +174,11 @@ struct AgentSettingsView: View {
                             ], selection: $prefs.mode, fill: true)
                     }
                     SettingRow("Runner", symbol: "server.rack") {
-                        CoreSegmented(
-                            "Runner",
-                            segments: [CoreSegment("", "Best ready", symbol: "wand.and.stars")]
-                                + (model?.runners ?? []).map { CoreSegment($0.id, $0.name, symbol: "server.rack") },
-                            selection: $prefs.runner, fill: true)
+                        CoreSelect(
+                            nil, selection: $prefs.runner,
+                            options: [CoreSelectOption("", "Best ready", symbol: "wand.and.stars")]
+                                + (model?.runners ?? []).map { CoreSelectOption($0.id, $0.name, symbol: "server.rack") }
+                        )
                     }
                     SettingRow("Model", symbol: "brain") {
                         ModelField(text: $prefs.model)
@@ -198,16 +200,11 @@ private struct ModelField: View {
             Image(systemName: text.isEmpty ? "sparkles" : "brain.head.profile")
                 .foregroundStyle(text.isEmpty ? GlassInk.secondary : GlassInk.accent(paneAccent))
                 .contentTransition(.symbolEffect(.replace)).coreBounce(text.count)
-            TextField("The harness default", text: $text).textFieldStyle(.plain).focused($focused)
+            TextField("The tool's default", text: $text).textFieldStyle(.plain).focused($focused)
                 .autocorrectionDisabled()
             if !text.isEmpty {
-                Button {
-                    text = ""
-                } label: {
-                    Image(systemName: "xmark").coreFont(size: 10, weight: .bold).frame(width: 22, height: 22)
-                        .background(GlassInk.well, in: coreShape(Radius.chip))
-                }
-                .buttonStyle(.plain).help("Use the harness default").transition(.scale.combined(with: .opacity))
+                CoreIconButton(symbol: "xmark", label: "Use the tool's default") { text = "" }
+                    .help("Use the tool's default").transition(.opacity)
             }
         }
         .padding(.horizontal, Space.s3)

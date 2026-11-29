@@ -83,6 +83,7 @@ struct CodeModeCard: View {
     @Binding var expanded: Bool
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.corePalette) private var palette
+    @Environment(\.sessionOver) private var over
 
     private var result: CodeModeResult { CodeModeResult.parse(output) }
     private var title: String {
@@ -164,6 +165,8 @@ struct CodeModeCard: View {
     @ViewBuilder private var trailing: some View {
         HStack(spacing: Space.s2) {
             switch status {
+            case .running where over:
+                Text("stopped").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
             case .running:
                 Text("running").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
                 CoreWorkingBar(width: Space.s8)

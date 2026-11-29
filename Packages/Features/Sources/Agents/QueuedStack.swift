@@ -1,7 +1,9 @@
 import CoreUI
 import SwiftUI
 
-/// The session screen's colours (direction A, approved 2026-11-16, `Designs/core/session-v2/a.css`). The page itself follows
+/// The session screen's colours, kept as one name. Where CoreUI has the same role (text, quiet text, the wells, red) the
+/// value points at it; the page, chrome, code, float and graphite stay local until CoreUI has an equivalent.
+/// (direction A, approved 2026-11-16, `Designs/core/session-v2/a.css`). The page itself follows
 /// the Appearance setting (Look: transparency and blur, Ahmed 2026-11-16); the fills on it are tints, no lines.
 enum SessionInk {
     private static func hex(_ v: UInt32, _ a: Double = 1) -> Color {
@@ -15,17 +17,17 @@ enum SessionInk {
     static let page = GlassInk.adaptive(hex(0x262624), day: hex(0xFAF9F5))
     /// The sidebar and the side panel, floating over the page.
     static let chrome = GlassInk.adaptive(hex(0x1F1F1D, 0.86), day: hex(0xF1EFE8, 0.82))
-    static let text = GlassInk.adaptive(hex(0xECEAE3), day: hex(0x1F1E1B))
-    static let text2 = GlassInk.adaptive(hex(0xA9A59C), day: hex(0x66625A))
-    static let hover = GlassInk.adaptive(light(0.06), day: ink(0.05))
-    static let selected = GlassInk.adaptive(light(0.09), day: ink(0.08))
-    static let field = GlassInk.adaptive(light(0.06), day: ink(0.05))
-    static let fieldOn = GlassInk.adaptive(light(0.09), day: ink(0.07))
-    static let row = GlassInk.adaptive(light(0.06), day: ink(0.05))
+    static let text = GlassInk.primary
+    static let text2 = GlassInk.secondary
+    static let hover = GlassInk.well
+    static let selected = GlassInk.wellHover
+    static let field = GlassInk.well
+    static let fieldOn = GlassInk.wellHover
+    static let row = GlassInk.well
     static let rowHover = hover
     // Tints, not solid colours, so they sit on whatever the Appearance setting (Look) shows behind them.
-    static let bubble = GlassInk.adaptive(light(0.09), day: ink(0.07))
-    static let card = GlassInk.adaptive(light(0.05), day: ink(0.04))
+    static let bubble = GlassInk.wellHover
+    static let card = GlassInk.well
     static let code = GlassInk.adaptive(.black.opacity(0.22), day: ink(0.045))
     /// The floating stack at the bottom (approval and composer).
     static let float = GlassInk.adaptive(hex(0x32322F, 0.92), day: light(0.9))
@@ -33,7 +35,7 @@ enum SessionInk {
     /// Graphite: the one filled button colour (send, stop, approve).
     static let ink = GlassInk.adaptive(hex(0xECEAE3), day: hex(0x2A2925))
     static let onInk = GlassInk.adaptive(hex(0x1F1E1B), day: hex(0xFAF9F5))
-    static let bad = GlassInk.adaptive(hex(0xF08379), day: hex(0xB33A31))
+    static let bad = GlassInk.redInk
     /// Behind the conversation by day: a little paper over the Look, so words never sit on bare wallpaper (review
     /// 2026-11-16: secondary text read at about 2:1); none by night, where the dark Look already carries it.
     static let backing = GlassInk.adaptive(.clear, day: hex(0xFAF9F5, 0.55))
@@ -114,66 +116,5 @@ struct QueuedStack: View {
         .background(SessionInk.row, in: coreShape(Radius.control))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Queued: \(m.text)")
-    }
-}
-
-/// Graphite: the screen's one filled button (send, stop, approve), dark ink by day and light ink by night; presses to 0.97,
-/// Reduce Motion darkens instead.
-struct GraphiteButtonStyle: ButtonStyle {
-    var iconOnly = false
-    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, iconOnly: iconOnly) }
-
-    private struct Face: View {
-        let configuration: ButtonStyleConfiguration
-        let iconOnly: Bool
-        @Environment(\.isEnabled) private var enabled
-        @Environment(\.accessibilityReduceMotion) private var reduce
-        @State private var hover = false
-
-        var body: some View {
-            configuration.label
-                .coreFont(size: MacTextSize.body, weight: .semibold)
-                .foregroundStyle(SessionInk.onInk)
-                .padding(.horizontal, iconOnly ? 0 : Space.s3)
-                .frame(minWidth: iconOnly ? 28 : nil, minHeight: 28)
-                .background(SessionInk.ink.opacity(hover ? 0.88 : 1), in: coreShape(Radius.control))
-                .overlay {
-                    coreShape(Radius.control).fill(.black.opacity(configuration.isPressed && reduce ? 0.18 : 0))
-                }
-                .opacity(enabled ? 1 : 0.3)
-                .scaleEffect(configuration.isPressed && !reduce ? 0.97 : 1)
-                .animation(Motion.out(Motion.hover), value: hover)
-                .animation(Motion.press(Motion.press), value: configuration.isPressed)
-                .onHover { hover = $0 }
-                .contentShape(coreShape(Radius.control))
-        }
-    }
-}
-
-/// End Session…: neutral ink at rest, red words and a red tint on hover (review 2026-11-16).
-struct EndButtonStyle: ButtonStyle {
-    var iconOnly = false
-    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, iconOnly: iconOnly) }
-
-    private struct Face: View {
-        let configuration: ButtonStyleConfiguration
-        let iconOnly: Bool
-        @Environment(\.isEnabled) private var enabled
-        @Environment(\.accessibilityReduceMotion) private var reduce
-        @State private var hover = false
-
-        var body: some View {
-            configuration.label
-                .coreFont(size: iconOnly ? MacTextSize.meta : MacTextSize.body, weight: .semibold)
-                .foregroundStyle(hover ? SessionInk.bad : SessionInk.text2)
-                .padding(.horizontal, iconOnly ? Space.s2 : Space.s3)
-                .frame(minHeight: iconOnly ? MacSize.controlSm : MacSize.controlMd)
-                .background(hover ? SessionInk.bad.opacity(0.12) : .clear, in: coreShape(Radius.control))
-                .opacity(enabled ? 1 : 0.4)
-                .scaleEffect(configuration.isPressed && !reduce ? 0.97 : 1)
-                .animation(Motion.out(Motion.hover), value: hover)
-                .onHover { hover = $0 }
-                .contentShape(coreShape(Radius.control))
-        }
     }
 }

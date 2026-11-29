@@ -18,6 +18,10 @@ struct TranscriptView: View {
     /// Runs of tool steps the person opened or folded (by first seq); ⌥⌘→ / ⌥⌘← set them all.
     @State private var runOpen: [Int64: Bool] = [:]
     @State private var runsAll: Bool?
+    /// The newest run of tool steps: it stays as you saw it (open) when it finishes, and folds when the next one starts.
+    @State private var keptRun: Int64?
+    /// Reduce Motion: a brief dip in opacity around a jump to the end, so it never snaps with no transition.
+    @State private var jumpDim = false
     @Environment(\.sessionUI) private var ui
     @Environment(\.corePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -80,13 +84,15 @@ struct TranscriptView: View {
                     .readingColumn()
                     .padding(.horizontal, Space.s4).padding(.bottom, Space.s3)
                 }
-                .shortStartsAtTop()
+                .shortStartsAtTop(follow: atEnd)
+                .opacity(jumpDim ? 0.6 : 1)
                 .scrollIndicators(.never)
                 // Soft edges by the system (drawn on the GPU while scrolling), not a mask: a mask made the whole
                 // scrolling layer render offscreen on every frame.
                 .softScrollEdges()
                 .animation(Motion.out(Motion.ui), value: store.entries.count)
                 .onChange(of: store.lastSeq) { _, _ in
+                    rememberLatestRun(store)
                     guard atEnd, !scrollQueued else { return }
                     scrollQueued = true
                     Task { @MainActor in
@@ -129,7 +135,18 @@ struct TranscriptView: View {
         ColumnRow.rows(TranscriptItem.items(Self.visible(store.entries))) { seq, es in
             // A run holding the find bar's match opens, so the mark can show.
             if let focus, es.contains(where: { $0.seq == focus }) { return true }
-            return runOpen[seq] ?? runsAll ?? ColumnRow.openByDefault(es)
+            return runOpen[seq] ?? runsAll ?? (ColumnRow.openByDefault(es) || seq == keptRun)
+        }
+    }
+
+    /// Keeps the newest run open once it has finished (U-45): older ones fold when a newer run starts.
+    private func rememberLatestRun(_ store: TranscriptStore) {
+        let rows = columnRows(store)
+        for r in rows.reversed() {
+            if case .run(let es, let open) = r.kind {
+                if open, keptRun != es[0].seq { keptRun = es[0].seq }
+                return
+            }
         }
     }
 
@@ -208,7 +225,9 @@ struct TranscriptView: View {
     /// Scrolls to the newest entry: eased, or at once under Reduce Motion.
     private func toEnd(_ proxy: ScrollViewProxy) {
         if reduce {
+            jumpDim = true
             proxy.scrollTo("end", anchor: .bottom)
+            withAnimation(.easeOut(duration: 0.18)) { jumpDim = false }
         } else {
             withAnimation(Motion.out(Motion.move)) { proxy.scrollTo("end", anchor: .bottom) }
         }
@@ -218,7 +237,10 @@ struct TranscriptView: View {
     private func header(_ store: TranscriptStore) -> some View {
         switch store.load {
         case .idle, .loading:
-            Text("Loading the transcript…").meta(palette).frame(maxWidth: .infinity)
+            VStack(spacing: Space.s2) {
+                ForEach(0..<3, id: \.self) { _ in CoreSkeleton(coreShape(Radius.control)).frame(height: 28) }
+            }
+            .accessibilityElement(children: .ignore).accessibilityLabel("Loading the transcript")
         case .failed(let why):
             VStack(alignment: .leading, spacing: Space.s2) {
                 NoticeBanner(notice: InlineNotice(title: "Could not load the transcript", detail: why, tone: .fail))
@@ -229,6 +251,8 @@ struct TranscriptView: View {
             if store.hasEarlier {
                 Text("Earlier entries load as you scroll up")
                     .meta(palette).frame(maxWidth: .infinity)
+                    // Keyed by the earliest loaded entry: after each page it appears afresh, so the next page loads too.
+                    .id(store.heldAfter)
                     .onAppear { model.loadEarlier(session.id) }
             } else if store.entries.isEmpty {
                 NewSessionHero(model: model, session: session).padding(.top, Space.s8 * 3)
@@ -317,7 +341,7 @@ struct EntryRow: View, Equatable {
                             4
                         )
                         .padding(.horizontal, Space.s4).padding(.vertical, 10)
-                        .background(SessionInk.bubble, in: coreShape(12))
+                        .background(SessionInk.bubble, in: coreShape(Radius.cardMac))
                         .textSelection(.enabled)
                         .messageActions(text: parts.words, user: true, latest: latest, actions)
                     }
@@ -366,7 +390,7 @@ struct EntryRow: View, Equatable {
             SubAgentLine(
                 info: SubAgentInfo(id: id, type: type, task: task, prompt: prompt, result: result, ok: ok, ms: ms),
                 since: entry.at)
-        case .plan(_, let text): PlanCard(text: text)
+        case .plan(_, let text): PlanCard(text: text, seq: entry.seq)
         case .turnEnded(let cost, let tokens):
             // The quietest line in the column (Ahmed, 2026-11-15): the time and the exact numbers wait in the tooltip.
             line(ConversationWords.turn(turn, cost: cost), time: false)
@@ -376,9 +400,9 @@ struct EntryRow: View, Equatable {
                         tokens.map { "\(AgentWords.tokens($0)) tokens" }, AgentWords.exactCost(cost),
                     ].compactMap { $0 }.joined(separator: " · "))
         case .approvalRequest, .approvalDecided: EmptyView()  // drawn as one card by the transcript
-        case .ended(let kind, let reason):
+        case .ended(_, let reason):
             line([ConversationWords.event(entry.kind, runner: runner) ?? ""])
-                .help("Code: \(kind)" + (reason.map { $0.isEmpty ? "" : " · \($0)" } ?? ""))
+                .help(reason.flatMap { $0.isEmpty ? nil : AgentWords.reasonWords($0) } ?? "")
         case .started, .interrupted, .gap, .note:
             line([ConversationWords.event(entry.kind, runner: runner) ?? ""])
         case .hidden: EmptyView()
@@ -416,6 +440,7 @@ struct ToolCard: View {
     @Binding var expanded: Bool
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.corePalette) private var palette
+    @Environment(\.sessionOver) private var over
 
     /// What the tool did, as a verb: "Read", "Edited", "Ran".
     static func verb(_ name: String) -> String {
@@ -427,8 +452,14 @@ struct ToolCard: View {
         case "bash", "shell": "Ran"
         case "webfetch": "Fetched"
         case "websearch": "Searched the web for"
-        default: name
+        default: name.lowercased().hasPrefix("mcp__") ? "Used" : name
         }
+    }
+
+    /// A connected tool's id (`mcp__github__get_issue`) as words ("github get issue"); other names as they are.
+    static func plain(_ name: String) -> String {
+        guard name.lowercased().hasPrefix("mcp__") else { return name }
+        return name.dropFirst(5).replacingOccurrences(of: "__", with: " ").replacingOccurrences(of: "_", with: " ")
     }
 
     private var symbol: String {
@@ -453,7 +484,7 @@ struct ToolCard: View {
                         .frame(width: Space.s4)
                     Text(Self.verb(name)).coreFont(size: MacTextSize.body).foregroundStyle(SessionInk.text2)
                     // The file, pattern or command sits in a small chip (the mockup's), so the verb reads apart from it.
-                    Text(PathWords.short(summary.isEmpty ? name : summary))
+                    Text(PathWords.short(summary.isEmpty ? Self.plain(name) : summary))
                         .coreFont(size: 12, weight: .medium, design: .monospaced).foregroundStyle(SessionInk.text)
                         .lineLimit(1).truncationMode(.middle)
                         .padding(.horizontal, Space.s2).padding(.vertical, 2)
@@ -467,12 +498,14 @@ struct ToolCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
-            .help(summary.isEmpty ? name : summary)
+            .help(summary.isEmpty ? Self.plain(name) : summary)
             if expanded {
                 VStack(alignment: .leading, spacing: Space.s2) {
                     if !summary.isEmpty {
-                        Text("$ " + summary).coreFont(size: MacTextSize.meta, design: .monospaced)
-                            .foregroundStyle(palette.text)
+                        Text((["bash", "shell"].contains(name.lowercased()) ? "$ " : "") + summary).coreFont(
+                            size: MacTextSize.meta, design: .monospaced
+                        )
+                        .foregroundStyle(palette.text)
                     }
                     if !output.isEmpty { FoldedOutput(text: output) }
                 }
@@ -487,8 +520,9 @@ struct ToolCard: View {
         }
         .foregroundStyle(palette.text)
         .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Tool \(name): \(summary)")
+        // Folded: one element. Opened: its output reads on its own, and the header button keeps its own label.
+        .accessibilityElement(children: expanded ? .contain : .combine)
+        .accessibilityLabel(expanded ? "" : "Tool \(Self.plain(name)): \(summary)")
     }
 
     private var statusKey: Int {
@@ -501,6 +535,8 @@ struct ToolCard: View {
 
     @ViewBuilder private var trailing: some View {
         switch status {
+        case .running where over:
+            Text("stopped").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
         case .running:
             HStack(spacing: Space.s2) {
                 Text("running").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
@@ -528,12 +564,12 @@ struct ToolCard: View {
 
 extension View {
     /// A short conversation starts at the top (no empty band above it); a long one still opens at its latest message.
-    @ViewBuilder fileprivate func shortStartsAtTop() -> some View {
+    @ViewBuilder fileprivate func shortStartsAtTop(follow: Bool) -> some View {
         if ScrollBench.off.contains("anchor") {
             self
         } else if #available(macOS 15, *) {
             defaultScrollAnchor(.top, for: .alignment).defaultScrollAnchor(.bottom, for: .initialOffset)
-                .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                .defaultScrollAnchor(follow ? .bottom : .top, for: .sizeChanges)
         } else {
             defaultScrollAnchor(.bottom)
         }

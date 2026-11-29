@@ -49,9 +49,15 @@ struct TodoStrip: View {
     @State private var open = false
     @Environment(\.accessibilityReduceMotion) private var reduce
 
+    /// The newest to-do list in the transcript.
+    static func latest(_ entries: [TranscriptEntry]) -> [TodoItem]? {
+        for e in entries.reversed() { if case .toolTodos(_, let items) = e.kind, !items.isEmpty { return items } }
+        return nil
+    }
+
     /// The newest list, or nil when there is none or every item is done (a finished list is history, not a strip).
     static func items(_ entries: [TranscriptEntry]) -> [TodoItem]? {
-        guard let list = TasksCard.latest(entries), list.contains(where: { $0.status != .completed }) else {
+        guard let list = TodoStrip.latest(entries), list.contains(where: { $0.status != .completed }) else {
             return nil
         }
         return list
@@ -101,9 +107,9 @@ struct PlanTab: View {
                 if case .plan(_, let t) = e.kind { return t }
                 return nil
             }.first
-            let todos = TasksCard.latest(entries)
+            let todos = TodoStrip.latest(entries)
             if plan == nil && todos == nil {
-                Text("No plan yet. Switch to Plan mode (⇧⇥) and the agent writes one before it edits anything.")
+                Text("No plan yet. Switch to Plan mode (⇧⇥) and the AI writes one before it edits anything.")
                     .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
             }
             if let todos {
@@ -239,8 +245,9 @@ struct FilesTab: View {
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: Space.s2)
                 if changed {
-                    coreShape(2).fill(GlassInk.accent(paneAccent)).frame(width: 6, height: 6).accessibilityLabel(
-                        "Changed")
+                    coreShape(Space.s1 / 2).fill(GlassInk.accent(paneAccent)).frame(width: 6, height: 6)
+                        .accessibilityLabel(
+                            "Changed")
                 }
             }
             .padding(.leading, CGFloat(l.depth) * Space.s4 + Space.s1).padding(.trailing, Space.s2)

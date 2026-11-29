@@ -50,6 +50,7 @@ struct ToolRunsTests {
         #expect(ComposerAction.of(running: false, hasText: true, canSend: true) == .send)
         #expect(ComposerAction.of(running: false, hasText: false, canSend: false) == .idle)
         #expect(ComposerAction.of(running: false, hasText: true, canSend: false) == .idle)
+        #expect(ComposerAction.of(running: false, hasText: true, canSend: true, over: true) == .over)
     }
 
     @Test func connectionCuesNeverJoinARun() {

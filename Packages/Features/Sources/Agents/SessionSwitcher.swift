@@ -14,6 +14,7 @@ struct SessionSwitcher: View {
     static let recent = 20
 
     @State private var filter = ""
+    @FocusState private var filterFocused: Bool
 
     /// One line of the sidebar, flat (a lazy column does not redraw a list nested in its rows).
     private struct Item: Identifiable {
@@ -31,8 +32,8 @@ struct SessionSwitcher: View {
                 Text("AI Sessions").coreFont(size: MacTextSize.body, weight: .semibold)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                CoreIconButton(symbol: "plus", label: "New AI session") { model.openNewSession() }
-                    .help("Start a new AI session")
+                CoreIconButton(symbol: "plus", label: "New AI Session") { model.openNewSession() }
+                    .help("Start a new AI session (⌘N)").keyHint("⌘N")
             }
             // Room at the left for the fixed sidebar toggle (SessionView), as in the mockup.
             .padding(.leading, Space.s8).padding(.trailing, Space.s2)
@@ -60,7 +61,7 @@ struct SessionSwitcher: View {
             Button {
                 model.openList()
             } label: {
-                Label("All sessions", systemImage: "list.bullet").frame(maxWidth: .infinity, alignment: .leading)
+                Label("All AI Sessions", systemImage: "list.bullet").frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(CoreButtonStyle(.plain, size: .medium))
             .help("Open the full list: search, filters and the archive")
@@ -76,7 +77,7 @@ struct SessionSwitcher: View {
     private var filterField: some View {
         HStack(spacing: Space.s2) {
             Image(systemName: "magnifyingglass").foregroundStyle(palette.text2).accessibilityHidden(true)
-            TextField("Filter", text: $filter).textFieldStyle(.plain)
+            TextField("Filter", text: $filter).textFieldStyle(.plain).focused($filterFocused)
                 .onExitCommand { filter = "" }
                 .accessibilityLabel("Filter sessions")
             if !filter.isEmpty {
@@ -85,7 +86,7 @@ struct SessionSwitcher: View {
         }
         .coreFont(size: MacTextSize.body)
         .padding(.horizontal, Space.s2).frame(minHeight: MacSize.controlMd)
-        .background(SessionInk.field, in: coreShape(Radius.control))
+        .coreFieldSurface(focused: filterFocused)
     }
 
     /// The groups as flat lines, headers included; a filter keeps the sessions whose title holds it, and their headers.
@@ -112,7 +113,7 @@ struct SessionSwitcher: View {
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
                 // A small square in the state's colour; the state's name is in the tooltip and for VoiceOver.
-                coreShape(2).fill(palette.tone(st.tone).ink).frame(width: 6, height: 6)
+                coreShape(Space.s1 / 2).fill(palette.tone(st.tone).ink).frame(width: 6, height: 6)
                     .alignmentGuide(.firstTextBaseline) { d in d[.bottom] }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.title(s)).coreFont(size: MacTextSize.body, weight: on ? .semibold : .regular)
@@ -125,7 +126,7 @@ struct SessionSwitcher: View {
             }
             .padding(.horizontal, Space.s2).padding(.vertical, Space.s1 + 2)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(on ? SessionInk.selected : .clear, in: coreShape(Radius.control))
+            .background(on ? palette.navActive : .clear, in: coreShape(Radius.control))
             .contentShape(Rectangle())
         }
         .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))

@@ -129,17 +129,7 @@ struct ModeChip: View {
                     }
                 }
             ) {
-                HStack(spacing: Space.s1) {
-                    Image(systemName: mode.symbol)
-                    if labels {
-                        Text(mode.title)
-                        Image(systemName: "chevron.up.chevron.down").coreFont(size: MacTextSize.meta - 1)
-                    }
-                }
-                .coreFont(size: MacTextSize.meta, weight: .medium)
-                .foregroundStyle(mode == .plan ? SessionInk.text : SessionInk.text2)
-                .padding(.horizontal, Space.s2).frame(minHeight: MacSize.chip)
-                .background(mode == .plan ? SessionInk.selected : SessionInk.row, in: coreShape(Radius.chip))
+                CoreChip(mode.title, symbol: mode.symbol, minWidth: 0)
             }
             .help(mode.help + " (⇧⇥ switches)")
             .accessibilityLabel("Mode: \(mode.title)")

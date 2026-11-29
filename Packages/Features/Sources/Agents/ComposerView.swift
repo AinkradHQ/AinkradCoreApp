@@ -135,18 +135,23 @@ struct ComposerView: View {
                         minHeight: Space.s8 + Space.s3, maxHeight: Space.s8 * 5, keys: keys, onFiles: add)
                 }
                 .coreFont(size: MacTextSize.body)
+                if over {
+                    CoreFieldError(
+                        "Too long to send (\(coreDecimal(Double(bytes) / 1024, 1)) of 16 KB). Shorten it or attach it as a file."
+                    )
+                }
                 HStack(spacing: Space.s2) {
                     CoreIconButton(symbol: "paperclip", label: "Attach a file") { attach() }
                         .disabled(!enabled).help("Attach a file: adds its path to the message (⇧⌘A)").keyHint(.attach)
-                    // Icon-first (the mockup's): the chips show their words only while you write.
-                    modelPicker(labels: on)
-                    ModeChip(model: model, session: session, labels: on)
-                    if session.canSetEffort, enabled { effortChip(labels: on) }
+                    // The chips always show their words, as in the mockup: the row never grows and shrinks as focus moves.
+                    modelPicker(labels: true)
+                    ModeChip(model: model, session: session, labels: true)
+                    if session.canSetEffort, enabled { effortChip(labels: true) }
                     Spacer(minLength: Space.s2)
                     contextButton
                     if Dictation.available, enabled { micButton }
                     if bytes > AgentsModel.messageLimit / 2 {
-                        Text("\(coreDecimal(Double(bytes) / 1024, 1)) / 16 KiB")
+                        Text("\(coreDecimal(Double(bytes) / 1024, 1)) / 16 KB")
                             .coreFont(size: MacTextSize.meta).monospacedDigit()
                             .foregroundStyle(over ? palette.tone(.fail).ink : palette.text2)
                     }
@@ -227,7 +232,7 @@ struct ComposerView: View {
         let act = ComposerAction.of(
             running: model.canStopTurn(session),
             hasText: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || !files.isEmpty, canSend: model.canSend(session.id))
+                || !files.isEmpty, canSend: model.canSend(session.id), over: over)
         return Button {
             if act == .stop { model.stopTurn(session.id) } else { submit() }
         } label: {
@@ -235,9 +240,9 @@ struct ComposerView: View {
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: MacSize.controlSm - Space.s2)
         }
-        .buttonStyle(GraphiteButtonStyle(iconOnly: true))
-        .disabled(act == .idle)
-        .keyHint(act == .stop ? "esc" : act == .idle ? "" : "⏎")
+        .buttonStyle(CoreButtonStyle(.prominent))
+        .disabled(act == .idle || act == .over)
+        .keyHint(act == .stop ? "esc" : act == .idle || act == .over ? "" : "⏎")
         .help(act.help)
         .accessibilityLabel(act.name)
         .animation(Motion.out(Motion.ui), value: act)
@@ -256,21 +261,11 @@ struct ComposerView: View {
                 },
                 isPresented: Binding(get: { ui?.modelMenu ?? false }, set: { ui?.modelMenu = $0 })
             ) {
-                HStack(spacing: Space.s1) {
-                    Image(systemName: "sparkles")
-                    if labels {
-                        Text(label)
-                        Image(systemName: "chevron.up.chevron.down").coreFont(size: MacTextSize.meta - 1)
-                    }
-                }
-                .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: labels)
-                .coreFont(size: MacTextSize.meta, weight: .medium)
-                .padding(.horizontal, Space.s2).frame(minHeight: MacSize.chip)
-                .background(GlassInk.well, in: coreShape(Radius.chip))
+                CoreChip(label, symbol: "sparkles", minWidth: 0)
             }
             .help("Switch the model for the rest of this session (⇧⌘M)").keyHint(.model)
         } else {
-            CoreChip(labels ? label : "", symbol: "sparkles", minWidth: 0).help(label)
+            CoreChip(label, symbol: "sparkles", minWidth: 0).help(label)
         }
     }
 
@@ -325,16 +320,7 @@ struct ComposerView: View {
                 }
             }
         ) {
-            HStack(spacing: Space.s1) {
-                Image(systemName: "gauge.with.dots.needle.67percent")
-                if labels {
-                    Text(Effort.title(session.effort))
-                    Image(systemName: "chevron.up.chevron.down").coreFont(size: MacTextSize.meta - 1)
-                }
-            }
-            .coreFont(size: MacTextSize.meta, weight: .medium).foregroundStyle(SessionInk.text2)
-            .padding(.horizontal, Space.s2).frame(minHeight: MacSize.chip)
-            .background(SessionInk.row, in: coreShape(Radius.chip))
+            CoreChip(Effort.title(session.effort), symbol: "gauge.with.dots.needle.67percent", minWidth: 0)
         }
         .help("Effort: \(Effort.title(session.effort)). How hard the tool thinks before it answers.")
         .accessibilityLabel("Effort: \(Effort.title(session.effort))")
@@ -352,7 +338,8 @@ struct ComposerView: View {
         } label: {
             Label("Steer", systemImage: "arrow.turn.down.right")
         }
-        .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+        .buttonStyle(CoreButtonStyle(.secondary, size: .small)).keyboardShortcut(.return, modifiers: .option)
+        .environment(\.coreKeycap, "⌥⏎")
         .help("Stop the turn now and send this message instead (the queue waits)")
     }
 
@@ -437,6 +424,7 @@ struct ComposerView: View {
 
     /// Return or the button: while a turn runs the message waits in the queue; otherwise it goes now.
     private func submit() {
+        voice.stop()  // a late partial result must not put the sent words back in the field
         if model.canStopTurn(session) { model.enqueue(session.id) } else { Task { await model.send(session.id) } }
     }
 
@@ -481,14 +469,18 @@ private struct AttachmentChip: View {
         ["png", "jpg", "jpeg", "gif", "heic", "webp", "tiff"].contains(url.pathExtension.lowercased())
     }
 
+    private var glyph: some View {
+        Image(systemName: "doc").coreFont(size: MacTextSize.body).foregroundStyle(GlassInk.secondary)
+            .frame(width: 28, height: 28).background(GlassInk.well, in: coreShape(Radius.chip))
+    }
+
     var body: some View {
         HStack(spacing: Space.s2) {
-            if isImage, let img = NSImage(contentsOf: url) {
-                Image(nsImage: img).resizable().scaledToFill().frame(width: 28, height: 28)
-                    .clipShape(coreShape(Radius.chip))
+            if isImage {
+                FileImage(url: url, maxPixel: 96) { glyph }
+                    .frame(width: 28, height: 28).clipShape(coreShape(Radius.chip))
             } else {
-                Image(systemName: "doc").coreFont(size: MacTextSize.body).foregroundStyle(GlassInk.secondary)
-                    .frame(width: 28, height: 28).background(GlassInk.well, in: coreShape(Radius.chip))
+                glyph
             }
             Text(url.lastPathComponent).coreFont(size: MacTextSize.meta).lineLimit(1).truncationMode(.middle)
                 .frame(maxWidth: Space.s8 * 5, alignment: .leading)
@@ -503,9 +495,10 @@ private struct AttachmentChip: View {
 
 /// What the composer's one button does now.
 enum ComposerAction: Equatable {
-    case stop, queue, send, idle
+    case stop, queue, send, idle, over
 
-    static func of(running: Bool, hasText: Bool, canSend: Bool) -> Self {
+    static func of(running: Bool, hasText: Bool, canSend: Bool, over: Bool = false) -> Self {
+        if over { return .over }
         if hasText && canSend { return running ? .queue : .send }
         if running { return .stop }
         return .idle
@@ -515,7 +508,7 @@ enum ComposerAction: Equatable {
         switch self {
         case .stop: "Stop turn"
         case .queue: "Queue"
-        case .send, .idle: "Send"
+        case .send, .idle, .over: "Send"
         }
     }
 
@@ -525,6 +518,7 @@ enum ComposerAction: Equatable {
         case .queue: "Queue it: it goes out when this turn ends (Return). Esc stops the turn."
         case .send: "Send the message (Return)"
         case .idle: "Type a message to send"
+        case .over: "Too long to send: the limit is 16 KB. Shorten it or attach it as a file."
         }
     }
 }

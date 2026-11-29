@@ -4,12 +4,16 @@ import SwiftUI
 
 /// What a plan card can do in the open session (set by SessionView): go ahead with the plan, or start a change to it.
 struct PlanActions {
+    /// The newest plan's entry; older plan cards are history and show no buttons.
+    var latest: Int64?
     var goAhead: () -> Void
     var change: () -> Void
 }
 
 extension EnvironmentValues {
     @Entry var planActions: PlanActions? = nil
+    /// The session has ended or is lost: a tool step or helper still "running" in it never will, so it reads "stopped".
+    @Entry var sessionOver = false
 }
 
 /// A plan the agent proposes (ExitPlanMode): titled, its Markdown in full (headings, steps, tables, code), and in a live
@@ -17,7 +21,10 @@ extension EnvironmentValues {
 struct PlanCard: View {
     @Environment(\.coreAccent) private var paneAccent
     let text: String
-    @Environment(\.planActions) private var actions
+    /// This card's entry seq; its buttons show only on the newest plan.
+    var seq: Int64?
+    @Environment(\.planActions) private var env
+    private var actions: PlanActions? { env.flatMap { $0.latest == nil || $0.latest == seq ? $0 : nil } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s3) {
@@ -29,22 +36,12 @@ struct PlanCard: View {
             MarkdownText(text).frame(maxWidth: .infinity, alignment: .leading)
             if let actions {
                 HStack(spacing: Space.s2) {
-                    Button(action: actions.goAhead) {
-                        HStack(spacing: Space.s2) {
-                            Text("Go Ahead")
-                            Text("⌘⏎").coreFont(size: MacTextSize.meta).opacity(0.7)
-                        }
-                    }
-                    .buttonStyle(GraphiteButtonStyle())
-                    .help("Approve the plan: the agent starts building it (⌘⏎)").keyHint(.goAhead)
-                    Button(action: actions.change) {
-                        HStack(spacing: Space.s2) {
-                            Text("Change Plan…")
-                            Text("⇧⌘⏎").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
-                        }
-                    }
-                    .buttonStyle(CoreButtonStyle(.secondary, size: .medium))
-                    .help("Write what to change in the plan (⇧⌘⏎)").keyHint(.changePlan)
+                    Button("Go Ahead", action: actions.goAhead)
+                        .buttonStyle(CoreButtonStyle(.prominent)).environment(\.coreKeycap, "⌘⏎")
+                        .help("Approve the plan: the AI starts building it (⌘⏎)").keyHint(.goAhead)
+                    Button("Change Plan…", action: actions.change)
+                        .buttonStyle(CoreButtonStyle(.secondary, size: .medium)).environment(\.coreKeycap, "⇧⌘⏎")
+                        .help("Write what to change in the plan (⇧⌘⏎)").keyHint(.changePlan)
                 }
             }
         }
@@ -84,9 +81,10 @@ struct MessageFilesView: View {
         HStack(spacing: Space.s2) {
             ForEach(paths, id: \.self) { p in
                 let url = URL(fileURLWithPath: p)
-                if MessageFiles.imageTypes.contains(url.pathExtension.lowercased()), let img = NSImage(contentsOf: url)
+                if MessageFiles.imageTypes.contains(url.pathExtension.lowercased()),
+                    FileManager.default.fileExists(atPath: p)
                 {
-                    Image(nsImage: img).resizable().scaledToFill()
+                    FileImage(url: url, maxPixel: 512) { CoreChip(url.lastPathComponent, symbol: "doc", minWidth: 0) }
                         .frame(width: Space.s8 * 4, height: Space.s8 * 3)
                         .clipShape(coreShape(Radius.cardMac))
                         .help(p)

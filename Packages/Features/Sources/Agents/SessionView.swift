@@ -77,9 +77,8 @@ struct SessionView: View {
                             }
                             Task { @MainActor in
                                 try? await Task.sleep(for: .milliseconds(290))
-                                var t = Transaction()
-                                t.disablesAnimations = true
-                                withTransaction(t) { heroLayout = new }
+                                // A short fade, not a hard swap, once the slide has finished.
+                                withAnimation(Motion.calm(Motion.out(Motion.hover), reduce)) { heroLayout = new }
                             }
                         }
                         // The fixed toggles keep their corners while their side is hidden: the column clears them.
@@ -188,6 +187,7 @@ struct SessionView: View {
                 case "r" where s.state == .lost: model.resume(s.id)
                 case "r" where s.over: model.startAgain(s.id)
                 case "w" where s.outcome == .succeeded: model.wake(s.id)
+                case "k" where model.stopping[s.id] == .cancelling && s.live: model.confirmKill(s.id)
                 default: return .ignored
                 }
                 return .handled
@@ -200,6 +200,7 @@ struct SessionView: View {
             }
             .animation(Motion.out(Motion.ui), value: ui.shortcuts)
             .environment(\.sessionUI, ui)
+            .environment(\.sessionOver, s.over)
             .onChange(of: ui.jumpTo) { _, seq in if let seq { focusSeq = seq } }
             .onChange(of: ui.focusComposer) { _, _ in
                 ui.focusField()
@@ -213,7 +214,12 @@ struct SessionView: View {
             .clipShape(coreShape(Radius.cardMac))
             .accessibilityElement(children: .contain)
         } else {
-            Text("This AI session is not in the list anymore.").foregroundStyle(palette.text2).padding(Space.s4)
+            CoreStateCard(
+                symbol: "bubble.left", title: "This AI Session Is Gone",
+                line: "It is not in your list anymore. It may have been removed on another Mac.",
+                primary: CoreAction("All AI Sessions", key: .primary) { model.openList() }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -235,6 +241,7 @@ struct SessionView: View {
                 )
                 .readingColumn()
                 .padding(.horizontal, Space.s4).padding(.bottom, Space.s2)
+                .transition(.opacity)
                 .onChange(of: findQuery) { _, _ in
                     findIndex = 0
                     focusSeq = hits.first
@@ -242,7 +249,14 @@ struct SessionView: View {
             }
             // One notice at a time, most urgent first; with none, the route cues (fallback, account) may speak.
             Group {
-                if let b = ConversationWords.banner(
+                if case .ended(let why) = model.link {
+                    CoreNotice(symbol: "wifi.slash", title: "Live updates stopped", text: why, tone: .fail) {
+                        Button("Reconnect") { if let api = model.api { model.attach(api) } }
+                            .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                            .help("Follow the Core again and reload this AI session")
+                    }
+                    .transition(.opacity)
+                } else if let b = ConversationWords.banner(
                     s, runner: model.runnerName(s.runner), reconnecting: model.link == .reconnecting,
                     notice: nil)
                 {
@@ -267,6 +281,7 @@ struct SessionView: View {
             ComposerView(model: model, session: s, focused: $composing) { run($0, s) }
                 .frame(maxWidth: .infinity)
         }
+        .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: finding)
         .opacity(shown ? 1 : 0)
         .offset(y: shown || reduce ? 0 : 8)
         .onAppear { withAnimation(Motion.calm(Motion.out(Motion.ui), reduce)) { shown = true } }
@@ -393,6 +408,7 @@ struct SessionView: View {
 
     private func planActions(_ s: AgentSessionInfo) -> PlanActions {
         PlanActions(
+            latest: latestPlan,
             goAhead: {
                 let plan = model.transcripts[s.id]?.approvalList.first {
                     $0.tool.lowercased() == "exitplanmode" && $0.status(now: Date(), sessionOver: s.over) == .pending
@@ -455,7 +471,18 @@ struct PinnedApprovals: View {
                 .filter { $0.status(now: ctx.date, sessionOver: session.over) == .pending }
             if !pending.isEmpty {
                 VStack(spacing: Space.s2) {
-                    ForEach(pending) { r in ApprovalEntryCard(model: model, request: r, floating: true) }
+                    // One card at a time: the rest wait behind it, so a pile never pushes the conversation out of view.
+                    if let first = pending.first { ApprovalEntryCard(model: model, request: first, floating: true) }
+                    if pending.count > 1 {
+                        Button(action: { model.openInbox() }) {
+                            HStack(spacing: Space.s2) {
+                                Text("\(pending.count - 1) more waiting").coreFont(size: MacTextSize.meta)
+                                CountBadge(pending.count - 1, tone: .needsYou)
+                            }
+                        }
+                        .buttonStyle(CoreButtonStyle(.plain, size: .small))
+                        .help("Open the Approvals window to answer them all")
+                    }
                 }
                 .padding(.bottom, Space.s2)
                 // It rises out of the message field (8 pt, from 98%), and fades away once answered.

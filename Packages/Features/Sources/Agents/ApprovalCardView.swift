@@ -52,7 +52,7 @@ struct ApprovalCardView: View {
                         "\(request.codeModeOp == nil ? "" : session?.project.map { "AI session in \($0) · " } ?? "AI session · ")On \(session.map { model.runnerName($0.runner) } ?? "a runner") · asked \(AgentWords.ago(request.requestedAt, now: now))"
                     )
                     .foregroundStyle(GlassInk.secondary)
-                    .help("Session \(request.session) · tool \(request.tool) · request \(request.id)")
+                    .help("This AI session is waiting for your answer.")
                 }
                 Spacer(minLength: Space.s3)
                 VStack(alignment: .trailing, spacing: Space.s1) {
@@ -82,15 +82,7 @@ struct ApprovalCardView: View {
                 .background(GlassInk.well, in: coreShape(Radius.control))
             }
             if request.timeoutSecs != nil {
-                GeometryReader { g in
-                    ZStack(alignment: .leading) {
-                        coreShape(3).fill(GlassInk.track.opacity(0.6))
-                        coreShape(3).fill(hue)
-                            .frame(width: g.size.width * min(1, max(0, ratio)))
-                    }
-                }
-                .frame(height: 6)
-                .animation(.linear(duration: 1), value: ratio)
+                CoreMeter(ratio, low: ratio < 0.25, label: "Time left to answer")
             }
             if let n = model.approvalNotices[request.key] { NoticeBanner(notice: n) }
             HStack(spacing: Space.s2) {
@@ -101,7 +93,7 @@ struct ApprovalCardView: View {
                 }
                 Spacer(minLength: 0)
                 if model.sessionTools, request.codeModeOp == nil {
-                    Button("Always for this project") { Task { await model.approveAlways(request) } }
+                    Button("Always for This Project") { Task { await model.approveAlways(request) } }
                         .buttonStyle(CoreButtonStyle(.secondary, size: .small)).disabled(busy)
                         .help("Approve this and every request like it in this project from now on. Safe requests only.")
                 }
@@ -213,7 +205,10 @@ enum ApprovalWords {
             Ask(verb: "read files", symbol: "doc.text.magnifyingglass", wellSymbol: "doc.text")
         case "webfetch", "websearch", "fetch": Ask(verb: "reach the internet", symbol: "globe", wellSymbol: "link")
         case "secrets", "secret": Ask(verb: "use a secret", symbol: "key.fill", wellSymbol: "key")
-        default: Ask(verb: "use \(tool)", symbol: "lock.shield.fill", wellSymbol: "chevron.right")
+        default:
+            Ask(
+                verb: tool.lowercased().hasPrefix("mcp__") ? "use a connected tool" : "use \(tool)",
+                symbol: "lock.shield.fill", wellSymbol: "chevron.right")
         }
     }
 }

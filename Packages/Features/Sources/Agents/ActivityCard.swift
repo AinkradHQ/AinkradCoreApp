@@ -42,10 +42,10 @@ struct ActivityCard: View {
                                 .frame(width: 64, alignment: .leading)
                             GeometryReader { g in
                                 HStack(spacing: 1) {
-                                    coreShape(2).fill(SessionInk.ink.opacity(0.7))
+                                    coreShape(Space.s1 / 2).fill(SessionInk.ink.opacity(0.7))
                                         .frame(width: g.size.width * CGFloat(list.count - bad) / CGFloat(top))
                                     if bad > 0 {
-                                        coreShape(2).fill(SessionInk.bad)
+                                        coreShape(Space.s1 / 2).fill(SessionInk.bad)
                                             .frame(width: g.size.width * CGFloat(bad) / CGFloat(top))
                                     }
                                 }

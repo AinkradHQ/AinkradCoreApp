@@ -139,9 +139,10 @@ struct ToolRunHeader: View {
     let open: Bool
     let toggle: () -> Void
     @Environment(\.corePalette) private var palette
+    @Environment(\.sessionOver) private var over
 
     private var steps: [ToolStep] { entries.compactMap(ToolStep.init) }
-    private var running: Bool { steps.contains { $0.ok == nil } }
+    private var running: Bool { !over && steps.contains { $0.ok == nil } }
     private var failed: Int { steps.filter { $0.ok == false }.count }
     /// What the last unfinished step is doing: its command, path or pattern.
     private var current: String? {

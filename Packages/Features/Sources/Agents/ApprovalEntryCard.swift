@@ -70,7 +70,7 @@ struct ApprovalEntryCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // Needs-you is shown by the amber tile and the badge, not by a tinted card.
         .background {
-            coreShape(12).fill(floating ? SessionInk.float : SessionInk.card)
+            coreShape(Radius.cardMac).fill(floating ? SessionInk.float : SessionInk.card)
                 .shadow(color: floating ? SessionInk.floatShadow : .clear, radius: 16, y: 12)
         }
         .animation(reduce ? nil : Motion.out(Motion.ui), value: state)
@@ -99,7 +99,7 @@ struct ApprovalEntryCard: View {
         // Approve is the graphite button; Deny the quiet one beside it.
         let tile = Group {
             if approve {
-                base.buttonStyle(GraphiteButtonStyle())
+                base.buttonStyle(CoreButtonStyle(.prominent))
             } else {
                 base.buttonStyle(CoreButtonStyle(.secondary, size: .medium))
             }
