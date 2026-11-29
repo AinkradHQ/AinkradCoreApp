@@ -83,7 +83,12 @@ struct ComposerView: View {
         draft.wrappedValue = keep + "@" + base + (e.dir ? "/" : " ")
     }
 
-    private var placeholder: String { ConversationWords.placeholder(session) }
+    private var running: Bool { model.canStopTurn(session) }
+    private var placeholder: String {
+        guard enabled else { return ConversationWords.placeholder(session) }
+        return running ? "Add to the queue, or steer…" : "Reply… @ for files, / for commands"
+    }
+    private var typing: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         if !enabled && session.state == .ended {
@@ -140,26 +145,22 @@ struct ComposerView: View {
                         "Too long to send (\(coreDecimal(Double(bytes) / 1024, 1)) of 16 KB). Shorten it or attach it as a file."
                     )
                 }
-                HStack(spacing: Space.s2) {
-                    CoreIconButton(symbol: "paperclip", label: "Attach a file") { attach() }
-                        .disabled(!enabled).help("Attach a file: adds its path to the message (⇧⌘A)").keyHint(.attach)
-                    // The chips always show their words, as in the mockup: the row never grows and shrinks as focus moves.
-                    modelPicker(labels: true)
-                    ModeChip(model: model, session: session, labels: true)
-                    if session.canSetEffort, enabled { effortChip(labels: true) }
+                HStack(spacing: Space.s1) {
+                    attachButton
+                    micButton
+                    modelChip
+                    ModeChip(model: model, session: session, quiet: true)
                     Spacer(minLength: Space.s2)
-                    contextButton
-                    if Dictation.available, enabled { micButton }
                     if bytes > AgentsModel.messageLimit / 2 {
                         Text("\(coreDecimal(Double(bytes) / 1024, 1)) / 16 KB")
                             .coreFont(size: MacTextSize.meta).monospacedDigit()
                             .foregroundStyle(over ? palette.tone(.fail).ink : palette.text2)
                     }
-                    if enabled, model.canStopTurn(session), canSteer { steerButton }
-                    if enabled || model.canStopTurn(session) { actionButton }
+                    contextButton
+                    actions
                 }
             }
-            .padding(Space.s3)
+            .padding(.horizontal, Space.s3).padding(.top, Space.s3).padding(.bottom, Space.s2)
             // A plain field, no outline (Ahmed, 2026-11-15); a slightly stronger well while writing.
             // A card floating over the page, as chat apps' composers do; one step stronger while you write.
             .sessionFloat()
@@ -186,6 +187,7 @@ struct ComposerView: View {
                 }
             }
             .coreDimWhenDisabled(enabled || session.over)
+            if typing, enabled { ComposerKeyLineView(running: running) }
         }
         .readingColumn()
         .padding(.horizontal, Space.s4).padding(.bottom, Space.s3)
@@ -226,74 +228,115 @@ struct ComposerView: View {
         .accessibilityLabel("Commands")
     }
 
-    /// One compact button that follows what is happening (Ahmed, 2026-11-16): Stop while a turn runs and the field is empty,
-    /// Queue once you type during a turn, Send when it is idle, dimmed with nothing to send.
-    private var actionButton: some View {
+    private var attachButton: some View {
+        CoreIconButton(symbol: "paperclip", label: "Attach Files") { attach() }
+            .disabled(!enabled)
+            .help(enabled ? "Attach Files (⇧⌘A)" : "Attach Files: this AI session can't take messages now")
+            .keyHint(.attach)
+    }
+
+    /// The right of the row follows what is happening (Ahmed, 2026-11-16; the v5 mockup): Stop with the live time while a
+    /// turn runs and the field is empty; Steer and Queue beside a small Stop once you type during a turn; a disabled or ready ↑
+    /// when idle.
+    private var actions: some View {
         let act = ComposerAction.of(
-            running: model.canStopTurn(session),
-            hasText: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || !files.isEmpty, canSend: model.canSend(session.id), over: over)
-        return Button {
-            if act == .stop { model.stopTurn(session.id) } else { submit() }
-        } label: {
-            Image(systemName: act == .stop ? "stop.fill" : "arrow.up")
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: MacSize.controlSm - Space.s2)
+            running: running, hasText: typing || !files.isEmpty, canSend: model.canSend(session.id), over: over)
+        let slide: AnyTransition = reduce ? .opacity : .move(edge: .trailing).combined(with: .opacity)
+        return HStack(spacing: Space.s1) {
+            switch act {
+            case .stop:
+                ComposerStopButton(
+                    since: ConversationWords.turnStart(model.transcripts[session.id]?.entries ?? [])
+                        ?? session.updatedAt
+                ) { model.stopTurn(session.id) }
+                .transition(.opacity)
+            case .queue:
+                HStack(spacing: Space.s1) {
+                    if enabled, canSteer { steerButton }
+                    goButton(act, symbol: "text.append")
+                }
+                .transition(slide)
+                CoreIconButton(symbol: "stop.fill", label: "Stop") { model.stopTurn(session.id) }
+                    .foregroundStyle(GlassInk.red).help(ComposerAction.stop.help).keyHint("esc")
+                    .transition(.opacity)
+            default:
+                goButton(act, symbol: "arrow.up")
+            }
+        }
+        .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: act)
+    }
+
+    /// The accent square: ready (↑ Send, or Queue while a turn runs) or dimmed with the reason in its tooltip.
+    private func goButton(_ act: ComposerAction, symbol: String) -> some View {
+        let ready = enabled && (act == .send || act == .queue)
+        return Button { submit() } label: {
+            Image(systemName: symbol).frame(width: MacSize.controlSm - Space.s2)
         }
         .buttonStyle(CoreButtonStyle(.prominent))
-        .disabled(act == .idle || act == .over)
-        .keyHint(act == .stop ? "esc" : act == .idle || act == .over ? "" : "⏎")
-        .help(act.help)
+        .disabled(!ready)
+        .keyHint(ready ? "⏎" : "")
+        .help(enabled ? act.help : placeholder)
         .accessibilityLabel(act.name)
-        .animation(Motion.out(Motion.ui), value: act)
+        .id(ready)
+        .transition(reduce ? .opacity : .scale(scale: 0.7).combined(with: .opacity))
     }
 
-    /// The tool and its model; for Claude Code a menu that switches the model with the tool's own `/model` command. Other
-    /// tools show their model as a label (they have no in-session switch the app can send).
-    @ViewBuilder private func modelPicker(labels: Bool) -> some View {
-        let label = AgentWords.toolName(session.harness) + " · " + (session.model ?? "default model")
-        if session.harness == "claude", enabled {
-            CoreDropdown(
-                items: Self.claudeModels.map { m in
-                    CoreDropdownItem(
-                        m.title, checked: (session.model ?? "").lowercased().contains(m.id), note: m.note
-                    ) { Task { await model.say(session.id, "/model \(m.id)") } }
-                },
-                isPresented: Binding(get: { ui?.modelMenu ?? false }, set: { ui?.modelMenu = $0 })
-            ) {
-                CoreChip(label, symbol: "sparkles", minWidth: 0)
+    private var chipItems: [CoreDropdownItem] {
+        var items: [CoreDropdownItem] = []
+        if session.harness == "claude" {
+            items += Self.claudeModels.map { m in
+                CoreDropdownItem(m.title, checked: (session.model ?? "").lowercased().contains(m.id), note: m.note) {
+                    Task { await model.say(session.id, "/model \(m.id)") }
+                }
             }
-            .help("Switch the model for the rest of this session (⇧⌘M)").keyHint(.model)
+        }
+        if session.canSetEffort {
+            items += Effort.all.map { e in
+                CoreDropdownItem("\(e.title) Effort", checked: session.effort == e.id, note: e.note) {
+                    Task { await model.setEffort(session.id, e.id) }
+                }
+            }
+        }
+        return items
+    }
+
+    /// The model and its effort as one quiet chip: ✦, the model, three rising bars. Its menu switches the model (Claude Code,
+    /// with the tool's own `/model`) and sets the effort, for the tools that take each.
+    @ViewBuilder private var modelChip: some View {
+        let name = session.model ?? AgentWords.toolName(session.harness)
+        let effort = session.canSetEffort
+        let label = ComposerChipLabel(symbol: "sparkles", text: name) {
+            if effort { ComposerBars(on: Effort.level(session.effort), of: 3, rising: true) }
+        }
+        .frame(maxWidth: Space.s8 * 6)
+        let items = chipItems
+        if enabled, !items.isEmpty {
+            CoreDropdown(items: items, isPresented: Binding(get: { ui?.modelMenu ?? false }, set: { ui?.modelMenu = $0 })) {
+                label
+            }
+            .help("Model and Effort (⇧⌘M): \(name)\(effort ? ", " + Effort.title(session.effort) + " effort" : "")")
+            .keyHint(.model)
         } else {
-            CoreChip(label, symbol: "sparkles", minWidth: 0).help(label)
+            label.help("\(name)" + (enabled ? ": this tool has no switch the app can send" : ": this AI session can't take messages now"))
         }
     }
 
-    /// The context meter (the mockup's): a small bar of how much of the window the conversation fills; it turns amber near
-    /// the end, and a click offers /compact. The window size is a table in `ContextWindow` (the Core exposes none).
+    /// The context meter: ten bars of the latest turn's share of the window (the table in `ContextWindow`).
     @ViewBuilder private var contextButton: some View {
         if let used = model.contextTokens(session.id), used > 0 {
             let ctx = ConversationWords.context(used: used, window: ContextWindow.tokens(model: session.model))
-            Button {
+            ComposerContextMeter(fill: ctx.fill, detail: ctx.text) {
                 if enabled, ctx.fill > 0.7 { draft.wrappedValue = "/compact " } else { focused.wrappedValue = true }
-            } label: {
-                CoreMeter(ctx.fill, low: ctx.fill > 0.8, label: "Context used").frame(width: 44)
-                    .padding(.horizontal, Space.s2).frame(minHeight: MacSize.chip)
             }
-            .buttonStyle(CoreQuietPressStyle(radius: Radius.chip, scale: 0.97, hoverFill: true))
-            .help(
-                "\(Int(ctx.fill * 100))% of the context is used (\(ctx.text))"
-                    + (ctx.fill > 0.7 ? ". Click to compact." : "")
-            )
-            .accessibilityLabel("Context used: \(Int(ctx.fill * 100)) percent")
         }
     }
 
     /// Dictation, on this Mac only. The first press asks for the microphone and speech recognition.
     private var micButton: some View {
         let listening = voice.state == .listening
+        let off = !enabled || !Dictation.available
         return CoreIconButton(
-            symbol: listening ? "mic.fill" : "mic", label: listening ? "Stop dictating" : "Dictate", selected: listening
+            symbol: listening ? "mic.fill" : "mic", label: listening ? "Stop Dictating" : "Dictate", selected: listening
         ) {
             let base = text
             Task {
@@ -302,7 +345,14 @@ struct ComposerView: View {
                 }
             }
         }
-        .help(listening ? "Stop dictating" : "Dictate: speech is recognised on this Mac, nothing is sent out")
+        .disabled(off)
+        .help(
+            !enabled
+                ? "Dictate: this AI session can't take messages now"
+                : !Dictation.available
+                    ? "Dictate: speech recognition on this Mac isn't available for your language"
+                    : listening ? "Stop Dictating" : "Dictate: speech is recognised on this Mac, nothing is sent out"
+        )
         .onChange(of: voice.state) { _, now in
             if case .blocked(let why) = now {
                 model.note(session.id, InlineNotice(title: "Dictation is off", detail: why, tone: .warn))
@@ -311,36 +361,20 @@ struct ComposerView: View {
         .onDisappear { voice.stop() }
     }
 
-    /// How hard the tool thinks, for the tools that take it (the Core says which): a menu of the four levels.
-    private func effortChip(labels: Bool) -> some View {
-        CoreDropdown(
-            items: Effort.all.map { e in
-                CoreDropdownItem(e.title, checked: session.effort == e.id, note: e.note) {
-                    Task { await model.setEffort(session.id, e.id) }
-                }
-            }
-        ) {
-            CoreChip(Effort.title(session.effort), symbol: "gauge.with.dots.needle.67percent", minWidth: 0)
-        }
-        .help("Effort: \(Effort.title(session.effort)). How hard the tool thinks before it answers.")
-        .accessibilityLabel("Effort: \(Effort.title(session.effort))")
-    }
-
     /// Steer needs the tool to take an interrupt (every tool the Core can stop a turn of).
-    private var canSteer: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.canSend(session.id)
-    }
+    private var canSteer: Bool { typing && model.canSend(session.id) }
 
     /// Redirect now: stop the running turn and send this message as the next one.
     private var steerButton: some View {
         Button {
             Task { await model.steer(session.id) }
         } label: {
-            Label("Steer", systemImage: "arrow.turn.down.right")
+            Image(systemName: "arrow.turn.down.right").frame(width: MacSize.controlSm - Space.s2)
         }
         .buttonStyle(CoreButtonStyle(.secondary, size: .small)).keyboardShortcut(.return, modifiers: .option)
         .environment(\.coreKeycap, "⌥⏎")
-        .help("Stop the turn now and send this message instead (the queue waits)")
+        .help("Steer Now (⌥↩): stop the turn and send this message instead; the queue waits")
+        .accessibilityLabel("Steer Now")
     }
 
     static let claudeModels: [(id: String, title: String, note: String?)] = [
@@ -459,66 +493,4 @@ struct ComposerView: View {
     }
 
     private func remove(_ url: URL) { model.attachments[session.id] = files.filter { $0 != url } }
-}
-
-/// One attached file: an image's thumbnail or a document glyph, its name, and ✕ to remove it.
-private struct AttachmentChip: View {
-    let url: URL
-    let remove: () -> Void
-    private var isImage: Bool {
-        ["png", "jpg", "jpeg", "gif", "heic", "webp", "tiff"].contains(url.pathExtension.lowercased())
-    }
-
-    private var glyph: some View {
-        Image(systemName: "doc").coreFont(size: MacTextSize.body).foregroundStyle(GlassInk.secondary)
-            .frame(width: 28, height: 28).background(GlassInk.well, in: coreShape(Radius.chip))
-    }
-
-    var body: some View {
-        HStack(spacing: Space.s2) {
-            if isImage {
-                FileImage(url: url, maxPixel: 96) { glyph }
-                    .frame(width: 28, height: 28).clipShape(coreShape(Radius.chip))
-            } else {
-                glyph
-            }
-            Text(url.lastPathComponent).coreFont(size: MacTextSize.meta).lineLimit(1).truncationMode(.middle)
-                .frame(maxWidth: Space.s8 * 5, alignment: .leading)
-            CoreIconButton(symbol: "xmark", label: "Remove \(url.lastPathComponent)", action: remove)
-        }
-        .padding(.leading, Space.s1).padding(.trailing, Space.s1).padding(.vertical, Space.s1)
-        .background(GlassInk.wellHover, in: coreShape(Radius.control))
-        .help(url.path)
-    }
-
-}
-
-/// What the composer's one button does now.
-enum ComposerAction: Equatable {
-    case stop, queue, send, idle, over
-
-    static func of(running: Bool, hasText: Bool, canSend: Bool, over: Bool = false) -> Self {
-        if over { return .over }
-        if hasText && canSend { return running ? .queue : .send }
-        if running { return .stop }
-        return .idle
-    }
-
-    var name: String {
-        switch self {
-        case .stop: "Stop turn"
-        case .queue: "Queue"
-        case .send, .idle, .over: "Send"
-        }
-    }
-
-    var help: String {
-        switch self {
-        case .stop: "Stop the current turn (Esc or ⌘.). The session stays open."
-        case .queue: "Queue it: it goes out when this turn ends (Return). Esc stops the turn."
-        case .send: "Send the message (Return)"
-        case .idle: "Type a message to send"
-        case .over: "Too long to send: the limit is 16 KB. Shorten it or attach it as a file."
-        }
-    }
 }

@@ -60,9 +60,8 @@ extension View {
     }
 }
 
-/// Messages typed during a turn, above the field (as in Claude Code and Codex): they wait there and go out together when
-/// the turn ends. Each can go back to the field to change, be sent now, or be removed. A new one rises out of the field;
-/// a sent or removed one fades.
+/// Messages typed during a turn, above the field (as in Claude Code and Codex): numbered, they wait there and go out together
+/// when the turn ends. Send Now, Edit and Remove appear on hover. A new one rises out of the field; a sent or removed one fades.
 struct QueuedStack: View {
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
@@ -73,18 +72,13 @@ struct QueuedStack: View {
         let list = model.queued[session.id] ?? []
         VStack(alignment: .leading, spacing: Space.s1) {
             if !list.isEmpty {
-                Label(
-                    list.count == 1
-                        ? "Queued · goes out when this turn ends · ↑ to edit"
-                        : "\(list.count) queued · go out together when this turn ends · ↑ to edit",
-                    systemImage: "clock"
-                )
-                .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
-                .padding(.leading, Space.s1)
-                .transition(.opacity)
+                Label("\(list.count) queued · sends when this turn ends", systemImage: "text.append")
+                    .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
+                    .padding(.leading, Space.s1)
+                    .transition(.opacity)
             }
-            ForEach(list) { m in
-                row(m)
+            ForEach(Array(list.enumerated()), id: \.element.id) { i, m in
+                QueuedRow(model: model, session: session, message: m, number: i + 1)
                     .transition(
                         .asymmetric(
                             insertion: reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s3)),
@@ -96,25 +90,44 @@ struct QueuedStack: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Queued messages")
     }
+}
 
-    private func row(_ m: QueuedMessage) -> some View {
+private struct QueuedRow: View {
+    @Bindable var model: AgentsModel
+    let session: AgentSessionInfo
+    let message: QueuedMessage
+    let number: Int
+    @Environment(\.corePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var hover = false
+
+    var body: some View {
+        let m = message
         HStack(alignment: .center, spacing: Space.s2) {
-            Text(m.text.isEmpty ? m.files.map(\.lastPathComponent).joined(separator: ", ") : m.text).coreFont(
-                size: MacTextSize.body
-            ).foregroundStyle(palette.text).lineLimit(2)
-                .truncationMode(.tail)
+            Text("\(number)").coreFont(size: MacTextSize.meta - 1).foregroundStyle(palette.text2)
+                .frame(width: 18, height: 18).background(GlassInk.wellHover, in: coreShape(Radius.chip))
+                .accessibilityHidden(true)
+            Text(m.text.isEmpty ? m.files.map(\.lastPathComponent).joined(separator: ", ") : m.text)
+                .coreFont(size: MacTextSize.body).foregroundStyle(palette.text).lineLimit(2).truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .help(m.text)
-            CoreIconButton(symbol: "pencil", label: "Edit") { model.editQueued(session.id, m.id) }
-                .help("Back to the field to change it")
-            CoreIconButton(symbol: "arrow.up", label: "Send now") { model.sendQueuedNow(session.id, m.id) }
-                .help("Send it now: the tool reads it at its next step, without waiting for the turn to end")
-            CoreIconButton(symbol: "xmark", label: "Remove") { model.removeQueued(session.id, m.id) }
-                .help("Remove it from the queue")
+            HStack(spacing: 0) {
+                CoreIconButton(symbol: "arrow.turn.down.right", label: "Send Now") {
+                    model.sendQueuedNow(session.id, m.id)
+                }
+                .help("Send Now: the tool reads it at its next step, without waiting for the turn to end")
+                CoreIconButton(symbol: "pencil", label: "Edit") { model.editQueued(session.id, m.id) }
+                    .help("Edit (↑): back to the field to change it")
+                CoreIconButton(symbol: "xmark", label: "Remove") { model.removeQueued(session.id, m.id) }
+                    .help("Remove: take it out of the queue")
+            }
+            .opacity(hover ? 1 : 0)
         }
-        .padding(.leading, Space.s3).padding(.trailing, Space.s1).frame(minHeight: 32)
-        .background(SessionInk.row, in: coreShape(Radius.control))
+        .padding(.leading, Space.s2).padding(.trailing, Space.s1).frame(minHeight: 32)
+        .background(hover ? GlassInk.wellHover : GlassInk.well, in: coreShape(Radius.control))
+        .onHover { hover = $0 }
+        .animation(Motion.calm(Motion.out(Motion.hover), reduce), value: hover)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Queued: \(m.text)")
+        .accessibilityLabel("Queued \(number): \(m.text)")
     }
 }
