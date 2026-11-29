@@ -214,4 +214,16 @@ struct LaneL3Tests {
         let counts = InboxTab.allCases.map { InboxTab.count($0, pending: pending, decided: decided, status: status) }
         #expect(counts == [3, 2, 1, 1])
     }
+
+    /// A pending request (pinned above the composer) and hidden entries take no row, so they leave no gap in the column.
+    @MainActor @Test func pendingAndHiddenEntriesTakeNoRow() {
+        let at = Date(timeIntervalSince1970: 0)
+        let es = [
+            TranscriptEntry(seq: 1, at: at, kind: .user("go")),
+            TranscriptEntry(seq: 2, at: at, kind: .hidden),
+            TranscriptEntry(seq: 3, at: at, kind: .approvalRequest(id: "a", tool: "Bash", input: "ls", timeoutSecs: nil)),
+            TranscriptEntry(seq: 4, at: at, kind: .approvalRequest(id: "b", tool: "Bash", input: "ls", timeoutSecs: nil)),
+        ]
+        #expect(TranscriptView.visible(es, pending: { $0 == "a" }).map(\.seq) == [1, 4])
+    }
 }

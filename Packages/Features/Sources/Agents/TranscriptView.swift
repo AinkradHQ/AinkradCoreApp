@@ -132,7 +132,10 @@ struct TranscriptView: View {
     }
 
     private func columnRows(_ store: TranscriptStore) -> [ColumnRow] {
-        ColumnRow.rows(TranscriptItem.items(Self.visible(store.entries))) { seq, es in
+        let pending = { (id: String) in
+            store.approvals[id]?.status(now: Date(), sessionOver: session.over) == .pending
+        }
+        return ColumnRow.rows(TranscriptItem.items(Self.visible(store.entries, pending: pending))) { seq, es in
             // A run holding the find bar's match opens, so the mark can show.
             if let focus, es.contains(where: { $0.seq == focus }) { return true }
             return runOpen[seq] ?? runsAll ?? (ColumnRow.openByDefault(es) || seq == keptRun)
@@ -176,10 +179,13 @@ struct TranscriptView: View {
 
     /// What the column shows: an answer folds into its request's card, and the Core's "approval escalated" notes say
     /// nothing the card does not (N33: one approval, one card).
-    static func visible(_ entries: [TranscriptEntry]) -> [TranscriptEntry] {
+    /// The entries that draw something. A pending request is pinned above the composer, so its row would only add the stack's
+    /// spacing: an empty gap in the column.
+    static func visible(_ entries: [TranscriptEntry], pending: (String) -> Bool = { _ in false }) -> [TranscriptEntry] {
         entries.filter {
             switch $0.kind {
-            case .approvalDecided: false
+            case .approvalDecided, .hidden: false
+            case .approvalRequest(let id, _, _, _): !pending(id)
             case .note(let type, _): !type.hasPrefix("approval")
             default: true
             }

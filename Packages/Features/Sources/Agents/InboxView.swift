@@ -60,7 +60,9 @@ struct InboxView: View {
             .foregroundStyle(GlassInk.primary)
         }
         #if DEBUG
-        .onAppear { if let t = model.debugInboxTab.flatMap(InboxTab.init(rawValue:)) { tab = t } }
+        .onChange(of: model.debugInboxTab, initial: true) { _, t in
+            if let t = t.flatMap(InboxTab.init(rawValue:)) { tab = t }
+        }
         #endif
     }
 

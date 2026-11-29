@@ -16,7 +16,7 @@ struct AgentsListView: View {
         let groups = index.groups(scope: model.scope, filters: model.filters)
         let rows = groups.filter { !collapsed.contains($0.section) || !model.filters.search.isEmpty }.flatMap(\.rows)
         GeometryReader { geo in
-            let compact = geo.size.width < 760
+            let compact = geo.size.width < 960  // below this the fixed columns leave the title too little room
             VStack(alignment: .leading, spacing: 0) {
                 header(index)
                 if model.shouldAskAboutNotifications {

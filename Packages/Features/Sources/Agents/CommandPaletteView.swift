@@ -109,7 +109,7 @@ struct CommandPaletteView: View {
                 Spacer(minLength: Space.s2)
                 if !it.detail.isEmpty {
                     Text(it.detail).coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2).lineLimit(1)
-                        .truncationMode(.tail).layoutPriority(-1)
+                        .truncationMode(.tail).frame(maxWidth: Space.s8 * 6, alignment: .trailing)
                 }
                 if let key = it.key, on || it.group == CommandPalette.groups.actions { CoreKeycap(key) }
             }
