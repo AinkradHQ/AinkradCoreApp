@@ -44,7 +44,7 @@ struct SessionSwitcher: View {
             filterField(order: order)
             VStack(spacing: 1) {
                 SidebarPlace(
-                    symbol: "tray", name: "Inbox",
+                    symbol: "tray", name: "Inbox", selected: current.isEmpty,
                     help: "Open the Inbox: approvals and plans waiting on you (\(SessionShortcut.inbox.label))",
                     action: { model.openInbox() },
                     trailing: {

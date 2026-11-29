@@ -176,7 +176,7 @@ enum AgentsSnapshots {
             await shot("inbox-tab-\(tab)")
         }
         a.debugInboxTab = nil
-        shell.closeDialog()
+        a.closeInbox()
 
         // Both panes side by side, as the workspace shows them.
         only {
@@ -222,7 +222,7 @@ enum AgentsSnapshots {
         // The inbox, the bell, a new approval arriving.
         a.openInbox()
         await shot("inbox")
-        shell.closeDialog()
+        a.closeInbox()
         a.debugList("normal")
         await a.debugArrive(session: id(4))
         shell.bellOpen = true

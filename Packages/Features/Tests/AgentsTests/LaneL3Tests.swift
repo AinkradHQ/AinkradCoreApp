@@ -212,7 +212,12 @@ struct LaneL3Tests {
         #expect(InboxTab.all.decided(decided, status: status).count == 2)
         #expect(InboxTab.answers.decided(decided, status: status).isEmpty)
         let counts = InboxTab.allCases.map { InboxTab.count($0, pending: pending, decided: decided, status: status) }
-        #expect(counts == [3, 2, 1, 1])
+        #expect(counts == [4, 2, 1, 1])
+        let all = InboxTab.all.sections(pending: pending, decided: decided, status: status)
+        #expect(all.map(\.kind) == [.answers, .reviews, .problems, .answered])
+        #expect(all.map(\.requests.count) == [2, 1, 1, 1])
+        #expect(InboxTab.problems.sections(pending: pending, decided: decided, status: status).map(\.kind) == [.problems])
+        #expect(InboxTab.reviews.sections(pending: pending, decided: decided, status: status).map(\.kind) == [.reviews])
     }
 
     /// A pending request (pinned above the composer) and hidden entries take no row, so they leave no gap in the column.

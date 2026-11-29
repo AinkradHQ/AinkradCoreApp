@@ -6,6 +6,7 @@ import SwiftUI
 /// The module's place in the shell: panes, the dialog for new sessions and approvals, launcher entries, the bell.
 extension AgentsModel {
     static let listPane = "agents.list"
+    static let inboxPane = "agents.inbox"
     static func paneID(_ session: String) -> String { "agents.s-\(session)" }
 
     static func harnessSymbol(_ h: String) -> String {
@@ -38,7 +39,7 @@ extension AgentsModel {
         loadTitle(id)
         let head = head(s)
         shell.replacePane(
-            Self.paneID(current),
+            current.isEmpty ? Self.inboxPane : Self.paneID(current),
             with: PaneSpec(
                 id: Self.paneID(id), title: head.title, sub: head.sub, symbol: Self.harnessSymbol(s.harness),
                 chip: head.chip, minWidth: 460
@@ -130,6 +131,7 @@ extension AgentsModel {
             }
         }
         shell.updatePane(Self.listPane, title: nil, sub: nil, chip: .some(listChip))
+        shell.updatePane(Self.inboxPane, title: nil, sub: nil, chip: .some(listChip))
     }
 
     // MARK: budget
@@ -174,9 +176,17 @@ extension AgentsModel {
         }
     }
 
+    /// The Inbox is a page in the AI Sessions pane, with the session sidebar beside it; Esc closes it again.
     public func openInbox() {
-        shell.present(ShellDialog(id: "agents.inbox") { InboxView(model: self) })
+        shell.closeDialog()
+        shell.openPane(
+            PaneSpec(
+                id: Self.inboxPane, title: "Inbox", sub: "Home Core", symbol: "tray", chip: listChip,
+                minHeight: ShellMetrics.listPaneMinHeight
+            ) { InboxPage(model: self) })
     }
+
+    public func closeInbox() { shell.closePane(Self.inboxPane) }
 
     // MARK: launcher
 
