@@ -4,7 +4,7 @@ import Foundation
 /// Debug only: the focused pages of details v2 (AI Sessions, Brain, Repos, Activity, Logs), with data, empty and in error.
 extension ProjectsDemo {
     static let moduleScenes = [
-        "mod-ai", "mod-ai-empty", "mod-brain", "mod-brain-empty", "mod-repos", "mod-repos-failed", "mod-repos-empty",
+        "mod-ai", "mod-ai-empty", "mod-brain", "mod-brain-empty", "mod-brain-locked", "mod-repos", "mod-repos-failed", "mod-repos-empty",
         "mod-activity", "mod-activity-docs", "mod-activity-empty", "mod-logs", "mod-logs-failed", "mod-logs-empty",
     ]
 
@@ -25,6 +25,10 @@ extension ProjectsDemo {
         case "mod-brain-empty":
             list[3].live?.room = nil
             list[3].live?.roomID = nil
+        case "mod-brain-locked":
+            // A linked room whose overview is not written and whose lease is closed (DemoInsightsService.roomState).
+            list[3].live?.room = nil
+            list[3].live?.roomID = "demo-room"
         case "mod-repos", "mod-repos-failed":
             list[0].repos = [
                 lanterna(0, "lanterna-api", "development", minutes: 4),
@@ -53,7 +57,7 @@ extension ProjectsDemo {
 
     func showModules(_ scene: String) async {
         let pages: [String: (Int64, ProjectModule)] = [
-            "mod-ai": (1, .ai), "mod-ai-empty": (4, .ai), "mod-brain": (1, .brain), "mod-brain-empty": (4, .brain),
+            "mod-ai": (1, .ai), "mod-ai-empty": (4, .ai), "mod-brain": (1, .brain), "mod-brain-empty": (4, .brain), "mod-brain-locked": (4, .brain),
             "mod-repos": (1, .repos), "mod-repos-failed": (1, .repos), "mod-repos-empty": (4, .repos),
             "mod-activity": (1, .activity), "mod-activity-docs": (4, .activity), "mod-activity-empty": (4, .activity), "mod-logs": (1, .logs),
             "mod-logs-failed": (3, .logs), "mod-logs-empty": (4, .logs),
