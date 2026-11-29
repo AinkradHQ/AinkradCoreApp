@@ -113,7 +113,9 @@ struct ComposerView: View {
     private var composer: some View {
         let on = focused.wrappedValue
         return VStack(alignment: .leading, spacing: Space.s2) {
-            if !commands.isEmpty { palette(commands) }
+            if !commands.isEmpty {
+                CommandList(list: commands, pick: pick) { draft.wrappedValue = $0 + " " }
+            }
             if !mentionEntries.isEmpty {
                 MentionPicker(entries: mentionEntries, pick: min(pick, mentionEntries.count - 1), choose: take)
             }
@@ -200,32 +202,6 @@ struct ComposerView: View {
             if text.isEmpty { draft.wrappedValue = DraftStore.load(session.id) }
         }
         .onChange(of: ui?.attach) { _, _ in if enabled { attach() } }
-    }
-
-    private func palette(_ list: [(name: String, help: String)]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(list.enumerated()), id: \.offset) { i, c in
-                Button {
-                    draft.wrappedValue = c.name + " "
-                } label: {
-                    HStack(spacing: Space.s3) {
-                        Text(c.name).coreFont(size: MacTextSize.body, weight: .semibold, design: .monospaced)
-                        Text(c.help).foregroundStyle(palette.text2)
-                        Spacer(minLength: 0)
-                    }
-                    .coreFont(size: MacTextSize.body).padding(.horizontal, Space.s3)
-                    .frame(minHeight: MacSize.controlLg)
-                    .background(
-                        i == min(pick, list.count - 1) ? palette.uDimHover : .clear, in: coreShape(Radius.control)
-                    )
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
-            }
-        }
-        .padding(Space.s1)
-        .coreGlass(radius: Radius.row, interactive: false)
-        .accessibilityLabel("Commands")
     }
 
     private var attachButton: some View {

@@ -24,6 +24,7 @@ enum AgentsSnapshots {
         for _ in 0..<100 where a.sessions.items.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
         a.debugSeedBurn()
         func id(_ n: Int) -> String { String(format: "as_01JC4X7Q3MZ8N5V2K9R%03d", n) }
+        let showcase = id(20)
         var n = 0
         func shot(_ name: String, wait: Double = 1.2) async {
             try? await Task.sleep(for: .seconds(wait))
@@ -170,6 +171,40 @@ enum AgentsSnapshots {
         a.debugPaletteQuery = nil
         only { a.openSession(id(13)) }
         await shot("turn-footer-follow-ups", wait: 2)
+
+        // v5: the session panel on each tab, the showcase (plan, images, tables), the composer's menus and queue, and the
+        // sidebar while it loads or fails.
+        UserDefaults.standard.set(true, forKey: "agents.sessionPanel")
+        for tab in ["changes", "files", "terminal", "plan"] {
+            UserDefaults.standard.set(tab, forKey: "agents.panel.tab")
+            only { a.openSession(tab == "plan" ? showcase : id(13)) }
+            await shot("panel-\(tab)", wait: 1.5)
+        }
+        UserDefaults.standard.set(false, forKey: "agents.sessionPanel")
+        UserDefaults.standard.set("changes", forKey: "agents.panel.tab")
+        only { a.openSession(showcase) }
+        await shot("showcase", wait: 2)
+        // The showcase session has a real folder on this Mac, so "@" has files to list.
+        for (draft, name) in [("/co", "slash"), ("@", "mention")] {
+            a.drafts[showcase] = draft
+            only { a.openSession(showcase) }
+            await shot("composer-\(name)", wait: 2)
+        }
+        a.drafts[showcase] = ""
+        a.queued[showcase] = [
+            QueuedMessage(text: "Then add a test for the 429 path."), QueuedMessage(text: "And update the changelog."),
+        ]
+        a.drafts[showcase] = "Also check the OTP route"
+        only { a.openSession(showcase) }
+        await shot("composer-queue", wait: 1.5)
+        a.queued[showcase] = []
+        a.drafts[showcase] = ""
+        for mode in ["loading", "failed"] {
+            a.debugList(mode)
+            only { a.openList() }
+            await shot("sidebar-\(mode)")
+        }
+        a.debugList("normal")
         for tab in ["all", "answers", "problems"] {
             a.debugInboxTab = tab
             only { a.openInbox() }

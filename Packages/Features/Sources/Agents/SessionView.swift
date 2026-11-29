@@ -103,6 +103,8 @@ struct SessionView: View {
                     }
                 }
                 .onChange(of: PanelRules.fits(rest), initial: true) { _, now in panelRoom = now }
+                // Another pane (or a scene) changed the saved choice: follow it.
+                .onChange(of: showPanel) { _, on in if on != panelOn { withAnimation(Self.toggleMotion) { panelOn = on } } }
             }
             // The pane holds focus when you are not writing. A live session opens with the cursor in the composer.
             .focusable()

@@ -250,3 +250,70 @@ extension AgentWords {
         return family.capitalized + (version.isEmpty ? "" : " " + version)
     }
 }
+
+/// The "/" menu over the field, as in the mockup: a "Commands" header, one row per command (its glyph, the name, what it
+/// does), the keys at the foot.
+struct CommandList: View {
+    let list: [(name: String, help: String)]
+    let pick: Int
+    let choose: (String) -> Void
+    @Environment(\.corePalette) private var palette
+
+    static func symbol(_ name: String) -> String {
+        switch name {
+        case "/compact": "rectangle.compress.vertical"
+        case "/clear": "eraser"
+        case "/context": "gauge.with.dots.needle.33percent"
+        case "/cost": "dollarsign.square"
+        case "/model": "sparkles"
+        case "/init": "doc.badge.plus"
+        case "/review": "checkmark.square"
+        default: "chevron.forward.square"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Commands").coreFont(size: MacTextSize.meta, weight: .semibold).foregroundStyle(palette.text2)
+                .padding(.horizontal, Space.s2).padding(.vertical, Space.s1).accessibilityAddTraits(.isHeader)
+            ForEach(Array(list.enumerated()), id: \.offset) { i, c in
+                Button { choose(c.name) } label: {
+                    HStack(spacing: Space.s3) {
+                        Image(systemName: Self.symbol(c.name)).frame(width: 28, height: 28)
+                            .background(GlassInk.well, in: coreShape(Radius.chip)).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(c.name).coreFont(size: MacTextSize.body, weight: .semibold)
+                            Text(c.help).coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, Space.s2).padding(.vertical, Space.s1)
+                    .background(
+                        i == min(pick, list.count - 1) ? palette.uDimHover : .clear, in: coreShape(Radius.control)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
+            }
+            HStack(spacing: Space.s3) {
+                hint(["↑", "↓"], "Move")
+                hint(["↩"], "Pick")
+                hint(["⇥"], "Fill In")
+                Spacer(minLength: 0)
+                hint(["esc"], "Close")
+            }
+            .padding(.horizontal, Space.s2).padding(.top, Space.s1)
+        }
+        .padding(Space.s2)
+        .coreGlass(radius: Radius.row, interactive: false)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Commands")
+    }
+
+    private func hint(_ keys: [String], _ word: String) -> some View {
+        HStack(spacing: Space.s1) {
+            ForEach(keys, id: \.self) { CoreKeycap($0) }
+            Text(word).coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
+        }
+    }
+}
