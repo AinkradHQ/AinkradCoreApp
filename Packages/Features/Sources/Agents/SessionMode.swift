@@ -115,6 +115,8 @@ struct ModeChip: View {
     let session: AgentSessionInfo
     /// False: the icon alone (the composer shows words only while you write).
     var labels = true
+    /// The composer's quiet chip (shield and the mode word) instead of the filled `CoreChip`.
+    var quiet = false
 
     var body: some View {
         if let mode = SessionMode.of(session) {
@@ -129,7 +131,11 @@ struct ModeChip: View {
                     }
                 }
             ) {
-                CoreChip(mode.title, symbol: mode.symbol, minWidth: 0)
+                if quiet {
+                    ComposerChipLabel(symbol: "shield", text: mode.title.capitalized)
+                } else {
+                    CoreChip(mode.title, symbol: mode.symbol, minWidth: 0)
+                }
             }
             .help(mode.help + " (⇧⇥ switches)")
             .accessibilityLabel("Mode: \(mode.title)")
