@@ -7,6 +7,8 @@ import SwiftUI
 struct SessionSwitcher: View {
     @Bindable var model: AgentsModel
     let current: String
+    /// The All AI Sessions page is the one shown: its entry is highlighted and no conversation is.
+    var listOpen = false
     @Environment(\.corePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.sessionUI) private var ui
@@ -53,7 +55,7 @@ struct SessionSwitcher: View {
                     })
                 SidebarPlace(
                     symbol: "list.bullet", name: "All AI Sessions",
-                    help: "Open the full list: search, filters and the archive", action: { model.openList() },
+                    help: "Open the full list: search, filters and the archive", on: listOpen, action: { model.openList() },
                     trailing: { CountBadge(rows.count, tone: .quiet, showsZero: true, label: "AI sessions") })
                 SidebarPlace(
                     symbol: "magnifyingglass", name: "Jump To…",
@@ -270,7 +272,10 @@ struct SessionSwitcher: View {
 
     // MARK: actions
 
-    private func open(_ id: String) { model.switchSession(from: current, to: id) }
+    private func open(_ id: String) {
+        // From the list there is no conversation pane to switch: open it like a double-click does.
+        if listOpen { model.openSession(id) } else { model.switchSession(from: current, to: id) }
+    }
 
     /// ↑↓ move the highlighted row through what is listed.
     private func move(_ order: [String], _ step: Int) -> KeyPress.Result {

@@ -50,6 +50,8 @@ struct SidebarPlace<Trailing: View>: View {
     let name: String
     let help: String
     var disabledWhy: String?
+    /// The page being shown: the quiet nav fill.
+    var on = false
     let action: () -> Void
     @ViewBuilder let trailing: Trailing
     @Environment(\.corePalette) private var palette
@@ -68,6 +70,8 @@ struct SidebarPlace<Trailing: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
+        .background { if on { coreShape(Radius.control).fill(palette.navActive) } }
+        .accessibilityAddTraits(on ? .isSelected : [])
         .disabled(disabledWhy != nil)
         .help(disabledWhy ?? help)
     }
