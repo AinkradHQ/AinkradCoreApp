@@ -437,7 +437,6 @@ public enum AgentWords {
         return line.count > 90 ? String(line.prefix(89)) + "…" : line
     }
 
-    /// The prompt-less name: the harness and the id's tail, `Claude · K9R003`.
     /// A short word for the harness's tool in the AI session list ("Claude Code").
     public static func toolName(_ h: String) -> String {
         switch h.lowercased() {
@@ -446,8 +445,9 @@ public enum AgentWords {
         }
     }
 
+    /// The prompt-less name: never an id, `Untitled AI Session · Claude Code`.
     public static func fallbackTitle(_ s: AgentSessionInfo) -> String {
-        "\(harnessName(s.harness)) · \(s.id.count > 10 ? String(s.id.suffix(6)) : s.id)"
+        "Untitled AI Session · \(toolName(s.harness))"
     }
 
     /// Prompt-size words: nothing until the prompt nears the Core's limit.
