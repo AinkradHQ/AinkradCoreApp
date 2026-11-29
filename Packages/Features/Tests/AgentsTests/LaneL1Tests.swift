@@ -12,7 +12,7 @@ struct LaneL1Tests {
         let s = AgentSessionInfo(
             id: "as_01JC8ZK9R003", runner: "d", harness: "claude-code", state: .running, createdAt: Date(),
             updatedAt: Date())
-        #expect(AgentWords.fallbackTitle(s) == "Untitled AI Session · Claude Code")
+        #expect(AgentWords.fallbackTitle(s).hasPrefix("Claude Code · "))
     }
 
     @Test func endedCodesBecomeWords() {

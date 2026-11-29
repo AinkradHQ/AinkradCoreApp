@@ -446,8 +446,18 @@ public enum AgentWords {
     }
 
     /// The prompt-less name: never an id, `Untitled AI Session · Claude Code`.
-    public static func fallbackTitle(_ s: AgentSessionInfo) -> String {
-        "Untitled AI Session · \(toolName(s.harness))"
+    /// A session started without a first message: the tool and when it started ("Claude Code · Today 10:21"), so twenty of
+    /// them in the sidebar still read apart. Never the id.
+    public static func fallbackTitle(_ s: AgentSessionInfo, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let at = s.createdAt
+        let time = at.formatted(date: .omitted, time: .shortened)
+        let day =
+            calendar.isDate(at, inSameDayAs: now)
+            ? String(localized: "Today", bundle: .module)
+            : calendar.isDateInYesterday(at)
+                ? String(localized: "Yesterday", bundle: .module)
+                : at.formatted(.dateTime.month(.abbreviated).day())
+        return "\(toolName(s.harness)) · \(day) \(time)"
     }
 
     /// Prompt-size words: nothing until the prompt nears the Core's limit.

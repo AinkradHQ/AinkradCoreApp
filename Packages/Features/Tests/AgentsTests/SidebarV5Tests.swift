@@ -64,7 +64,7 @@ struct SidebarV5Tests {
     @Test func titleFallbackIsNeverAnID() {
         let s = session("as_01JCK9R003ZZ", harness: "claude-code")
         let t = AgentWords.fallbackTitle(s)
-        #expect(t == "Untitled AI Session · Claude Code")
+        #expect(t.hasPrefix("Claude Code · ") && !t.contains("as_"))
         #expect(!t.contains("K9R"))
     }
 
