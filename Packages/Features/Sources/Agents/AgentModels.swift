@@ -368,7 +368,7 @@ public enum AgentWords {
 
     /// The word for a session in a list or head: a pending approval wins over the state.
     public static func status(_ s: AgentSessionInfo, waiting: Bool) -> (label: String, tone: Tone, symbol: String) {
-        if waiting { return (String(localized: "Needs you", bundle: .module), .warn, "hand.raised") }
+        if waiting { return (String(localized: "Needs You", bundle: .module), .warn, "hand.raised") }
         if s.idleEnded { return (String(localized: "Ended (idle)", bundle: .module), .queue, "moon.zzz") }
         if case .ended = s.state, s.stoppedByBudget {
             return (endedWords("budget"), .warn, "gauge.with.dots.needle.100percent")

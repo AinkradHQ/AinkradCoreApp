@@ -47,7 +47,7 @@ struct SessionHero: View {
             }
         }
         .foregroundStyle(palette.text)
-        .readingColumn()
+        // The header spans the pane, as in the mockup: the title never squeezes into the reading column.
         .padding(.horizontal, Space.s4).padding(.top, Space.s3).padding(.bottom, Space.s2)
         .task(id: session.id) { await model.followLedger(session.id) }
         .task(id: session.id) { await model.followRoute(session.id) }
@@ -97,7 +97,7 @@ struct SessionHero: View {
                     .environment(\.coreKeycap, "⏎")
             } else {
                 Text(model.title(session)).coreFont(size: MacTextSize.body, weight: .semibold).lineLimit(1)
-                    .truncationMode(.tail).frame(minWidth: Space.s8 * 3, alignment: .leading)
+                    .truncationMode(.tail).frame(minWidth: Space.s8 * 3, alignment: .leading).layoutPriority(3)
             }
             HStack(spacing: Space.s1 + 2) {
                 coreShape(Space.s1 / 2).fill(palette.tone(st.tone).ink).frame(width: 8, height: 8)
@@ -152,7 +152,7 @@ struct SessionHero: View {
 
     /// "Claude Code · Sonnet": for Claude Code a menu that switches the model; other tools show it as a label.
     @ViewBuilder private var toolChip: some View {
-        let label = AgentWords.toolName(session.harness) + " · " + (session.model ?? "default model")
+        let label = AgentWords.toolName(session.harness) + " · " + (session.model.map(AgentWords.modelName) ?? "default model")
         if session.harness == "claude", model.canWrite(session) {
             CoreDropdown(
                 items: ComposerView.claudeModels.map { m in

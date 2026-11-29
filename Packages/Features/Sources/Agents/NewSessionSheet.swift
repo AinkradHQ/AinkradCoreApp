@@ -83,32 +83,34 @@ struct NewSessionSheet: View {
                             }
                         }
                     }
-                    HStack(alignment: .top, spacing: Space.s3) {
-                        if !coreChooses {
+                    field(coreChooses ? "Model" : "Runner and Model") {
+                        HStack(alignment: .top, spacing: Space.s3) {
+                            if !coreChooses {
+                                VStack(alignment: .leading, spacing: Space.s1) {
+                                    CoreSelect(
+                                        nil, selection: Binding(get: { runnerID ?? "" }, set: { runnerID = $0 }),
+                                        options: model.runners.map {
+                                            CoreSelectOption(
+                                                $0.id, $0.name, note: $0.online ? nil : "offline, can't start here",
+                                                enabled: $0.online)
+                                        })
+                                    hint(runnerLine)
+                                }
+                            }
                             VStack(alignment: .leading, spacing: Space.s1) {
-                                CoreSelect(
-                                    "Runner", selection: Binding(get: { runnerID ?? "" }, set: { runnerID = $0 }),
-                                    options: model.runners.map {
-                                        CoreSelectOption(
-                                            $0.id, $0.name, note: $0.online ? nil : "offline, can't start here",
-                                            enabled: $0.online)
-                                    })
-                                hint(runnerLine)
+                                if harness == "claude" {
+                                    CoreSelect(
+                                        nil, selection: modelChoice,
+                                        options: ComposerView.claudeModels.map {
+                                            CoreSelectOption($0.id, $0.title, note: $0.note)
+                                        })
+                                } else {
+                                    CoreTextField(
+                                        "", placeholder: "Default for \(AgentWords.toolName(harness))", text: $llm,
+                                        mono: true)
+                                }
+                                hint("You can change it later with /model")
                             }
-                        }
-                        VStack(alignment: .leading, spacing: Space.s1) {
-                            if harness == "claude" {
-                                CoreSelect(
-                                    "Model", selection: modelChoice,
-                                    options: ComposerView.claudeModels.map {
-                                        CoreSelectOption($0.id, $0.title, note: $0.note)
-                                    })
-                            } else {
-                                CoreTextField(
-                                    "Model", placeholder: "Default for \(AgentWords.toolName(harness))", text: $llm,
-                                    mono: true)
-                            }
-                            hint("You can change it later with /model")
                         }
                     }
                     field("Where it works") {
@@ -240,10 +242,14 @@ struct NewSessionSheet: View {
             : "Offline. Pick another, or bring it back online."
     }
 
+    /// A label at the left, its controls at the right, as in the mockup: the sheet stays short enough not to scroll.
     private func field<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: Space.s1) {
-            CoreFieldLabel(label)
-            content()
+        HStack(alignment: .top, spacing: Space.s3) {
+            Text(label).coreFont(size: MacTextSize.body).foregroundStyle(palette.text2)
+                .frame(width: Space.s8 * 4, alignment: .leading)
+                .padding(.top, Space.s2)
+            VStack(alignment: .leading, spacing: Space.s1) { content() }
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

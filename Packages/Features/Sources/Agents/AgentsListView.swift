@@ -128,7 +128,7 @@ struct AgentsListView: View {
     /// Narrow panes drop the sidebar: its entries become one select.
     private var scopeMenu: some View {
         let all: [(String, SessionScope)] = [
-            ("Active", .active), ("Needs you", .needsYou), ("Running", .running), ("Pinned", .pinned),
+            ("Active", .active), ("Needs You", .needsYou), ("Running", .running), ("Pinned", .pinned),
             ("Ended", .ended), ("Today", .today), ("Yesterday", .yesterday), ("This week", .thisWeek),
             ("Earlier", .earlier), ("Archive", .archive),
         ]

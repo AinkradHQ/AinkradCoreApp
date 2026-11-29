@@ -37,4 +37,11 @@ import Testing
         #expect(ComposerAction.idle.help == "Type a message first")
         #expect(ComposerAction.of(running: true, hasText: false, canSend: true) == .stop)
     }
+
+    @Test func modelIdsReadAsWords() {
+        #expect(AgentWords.modelName("claude-sonnet-4-5") == "Sonnet 4.5")
+        #expect(AgentWords.modelName("claude-opus-4-1-20250805") == "Opus 4.1")
+        #expect(AgentWords.modelName("opus") == "Opus")
+        #expect(AgentWords.modelName("gpt-5-codex") == "gpt-5-codex")
+    }
 }

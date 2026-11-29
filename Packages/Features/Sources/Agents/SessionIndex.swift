@@ -7,7 +7,7 @@ enum SessionSection: Hashable, CaseIterable {
     var title: String {
         switch self {
         case .pinned: "Pinned"
-        case .needsYou: "Needs you"
+        case .needsYou: "Needs You"
         case .running: "Running"
         case .waiting: "Waiting for you"
         case .ended: "Ended"

@@ -12,7 +12,7 @@ struct SessionSidebar: View {
             VStack(alignment: .leading, spacing: Space.s1) {
                 heading("Sessions")
                 item("Active", .active, hot: false)
-                item("Needs you", .needsYou, hot: true)
+                item("Needs You", .needsYou, hot: true)
                 item("Running", .running)
                 item("Pinned", .pinned)
                 item("Ended", .ended)

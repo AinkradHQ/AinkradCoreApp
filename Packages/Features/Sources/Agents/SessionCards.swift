@@ -170,7 +170,7 @@ struct ApprovalsCard: View {
         let st = r.status(now: now, sessionOver: session.over)
         let word: String =
             switch st {
-            case .pending: "Needs you"
+            case .pending: "Needs You"
             case .approved: "Allowed"
             case .denied: "Denied"
             case .expired: "Expired"

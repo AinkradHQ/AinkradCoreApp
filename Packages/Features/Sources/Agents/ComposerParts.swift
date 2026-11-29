@@ -239,3 +239,14 @@ struct ComposerContextMeter: View {
         .accessibilityLabel("Context used: \(pct) percent")
     }
 }
+
+extension AgentWords {
+    /// A model id in words: "claude-sonnet-4-5" → "Sonnet 4.5", "opus" → "Opus"; anything else as the tool sent it.
+    static func modelName(_ id: String) -> String {
+        var parts = id.lowercased().split(separator: "-").map(String.init)
+        if parts.first == "claude" { parts.removeFirst() }
+        guard let family = parts.first, ["opus", "sonnet", "haiku"].contains(family) else { return id }
+        let version = parts.dropFirst().prefix { $0.count <= 2 && Int($0) != nil }.joined(separator: ".")
+        return family.capitalized + (version.isEmpty ? "" : " " + version)
+    }
+}

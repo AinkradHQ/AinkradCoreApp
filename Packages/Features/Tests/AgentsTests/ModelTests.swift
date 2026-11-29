@@ -374,7 +374,7 @@ struct ModelTests {
         #expect(m.shell.launcher.entry("agents.list") != nil && m.shell.launcher.entry("agents.new")?.isAction == true)
         #expect(m.shell.launcher.entries.filter { $0.id.hasPrefix("agents.s-") }.count == 12)
         m.openSession("as_01JC4X7Q3MZ8N5V2K9R001")
-        #expect(m.shell.panes.first?.chip?.label == "Needs you")
+        #expect(m.shell.panes.first?.chip?.label == "Needs You")
     }
 
     @Test func detachClearsTheBell() async {

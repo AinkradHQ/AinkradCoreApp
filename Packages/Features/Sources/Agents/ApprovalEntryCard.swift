@@ -115,7 +115,7 @@ struct ApprovalEntryCard: View {
             let ok = { if case .allowed = state { return true } else { return false } }()
             StateBadge(text, tone: ok ? .run : .fail, symbol: ok ? "checkmark" : "xmark")
         } else {
-            StateBadge("Needs you", tone: .warn, symbol: "hand.raised")
+            StateBadge("Needs You", tone: .warn, symbol: "hand.raised")
         }
     }
 

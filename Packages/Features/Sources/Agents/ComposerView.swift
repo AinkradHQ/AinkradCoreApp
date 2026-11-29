@@ -303,12 +303,12 @@ struct ComposerView: View {
     /// The model and its effort as one quiet chip: ✦, the model, three rising bars. Its menu switches the model (Claude Code,
     /// with the tool's own `/model`) and sets the effort, for the tools that take each.
     @ViewBuilder private var modelChip: some View {
-        let name = session.model ?? AgentWords.toolName(session.harness)
+        let name = session.model.map(AgentWords.modelName) ?? AgentWords.toolName(session.harness)
         let effort = session.canSetEffort
         let label = ComposerChipLabel(symbol: "sparkles", text: name) {
             if effort { ComposerBars(on: Effort.level(session.effort), of: 3, rising: true) }
         }
-        .frame(maxWidth: Space.s8 * 6)
+        .fixedSize()
         let items = chipItems
         if enabled, !items.isEmpty {
             CoreDropdown(items: items, isPresented: Binding(get: { ui?.modelMenu ?? false }, set: { ui?.modelMenu = $0 })) {
