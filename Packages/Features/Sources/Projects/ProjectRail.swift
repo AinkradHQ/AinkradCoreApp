@@ -58,7 +58,7 @@ private struct RailTile: View {
                 )
                 .overlay(alignment: .topTrailing) {
                     if marked {
-                        CountBadge(1, tone: .needsYou, label: "needs you").padding(Space.s1).transition(.opacity)
+                        CountBadge(1, tone: .needsYou, label: "needs you").offset(x: Space.s1, y: -Space.s1).transition(.opacity)
                     }
                 }
                 .contentShape(coreShape(Radius.control))

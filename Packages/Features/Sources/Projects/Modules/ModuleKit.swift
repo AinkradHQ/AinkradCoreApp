@@ -47,7 +47,8 @@ struct ModuleSplit<ListContent: View, Detail: View>: View {
             list.frame(width: ModuleMetric.list).padding(.leading, Space.s5)
                 .padding(.trailing, Space.s3).padding(.bottom, Space.s3)
             GlassScroll {
-                detail.padding(.horizontal, Space.s5).padding(.vertical, Space.s4 + 2)
+                VStack(alignment: .leading, spacing: 0) { detail }
+                    .padding(.horizontal, Space.s5).padding(.vertical, Space.s4 + 2)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .id(pickID).transition(.opacity)
             }
@@ -142,6 +143,7 @@ struct ModuleRow<Trailing: View>: View {
 
     var body: some View {
         CoreRow(title, subtitle: sub, symbol: symbol, selected: selected, action: action) { trailing }
+            .lineLimit(1).help(sub.map { "\(title). \($0)" } ?? title)
             .id(id)
             .transition(.opacity)
     }
@@ -156,18 +158,23 @@ struct ModuleDot: View {
     }
 }
 
-/// The detail's head: a quiet caption, the title and the actions at the end.
+/// The detail's head: the module's tile, the title with its caption under it, a state badge, the actions at the end.
 struct ModuleHead<Actions: View>: View {
     let caption: String
     let title: String
+    var symbol = "square.grid.2x2"
+    var state: (String, Tone)?
     @ViewBuilder let actions: Actions
+    @Environment(\.coreAccent) private var paneAccent
     var body: some View {
-        HStack(alignment: .top, spacing: Space.s2) {
+        HStack(alignment: .center, spacing: Space.s3) {
+            IconTile(symbol, hue: GlassInk.accent(paneAccent), size: Space.s6 + Space.s2)
             VStack(alignment: .leading, spacing: 2) {
-                Text(caption).coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary).lineLimit(1)
                 Text(title).coreFont(size: MacTextSize.large, weight: .semibold)
                     .fixedSize(horizontal: false, vertical: true)
+                Text(caption).coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary).lineLimit(1)
             }
+            if let state { StateBadge(state.0, tone: state.1, symbol: "circle") }
             Spacer(minLength: Space.s2)
             actions
         }
@@ -175,12 +182,20 @@ struct ModuleHead<Actions: View>: View {
     }
 }
 
-/// Label and value pairs under a head: CoreUI's `InfoRow` per fact (glyph optional, `symbol` per fact is `info.circle`).
+/// Label and value pairs under a head: CoreUI's `InfoRow` per fact, each with the glyph of what it says.
 struct ModuleFacts: View {
     let facts: [(String, String)]
+    private static let symbols = [
+        "Tool": "terminal", "Runner": "desktopcomputer", "Branch": "arrow.triangle.branch", "Cost": "creditcard",
+        "Core copy": "externaldrive", "Files": "doc.on.doc", "Used by": "link", "Size": "internaldrive",
+        "Stack": "square.stack.3d.up", "Image": "shippingbox", "Port": "network", "Health": "heart.text.square",
+        "CPU": "cpu", "Memory": "memorychip", "Started": "clock", "Took": "clock", "Duration": "clock",
+    ]
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(Array(facts.enumerated()), id: \.offset) { _, f in InfoRow("info.circle", f.0, f.1) }
+            ForEach(Array(facts.enumerated()), id: \.offset) { _, f in
+                InfoRow(Self.symbols[f.0] ?? "info.circle", f.0, f.1)
+            }
         }
         .padding(.bottom, Space.s4)
     }
@@ -199,48 +214,17 @@ struct ModuleSection<Content: View>: View {
     }
 }
 
-/// An empty or error state that fills a well: CoreUI's state card. Without actions it is `CoreStateCard` itself; with
-/// custom `actions` (a row of buttons, a menu) it draws the same card around them.
-struct ModuleQuiet<Actions: View>: View {
+/// An empty or error state that fills a well: CoreUI's state card, with the actions it takes.
+struct ModuleQuiet<Extra: View>: View {
     let symbol: String
     let title: String
     let line: String
-    @ViewBuilder let actions: Actions
-    @Environment(\.corePalette) private var palette
+    var secondary: CoreAction?
+    var primary: CoreAction?
+    @ViewBuilder var extra: Extra
     var body: some View {
-        Group {
-            if Actions.self == EmptyView.self {
-                CoreStateCard(symbol: symbol, title: title, line: line)
-            } else {
-                VStack(spacing: Space.s3) {
-                    Image(systemName: symbol).coreFont(size: MacTextSize.large, weight: .semibold)
-                        .foregroundStyle(palette.text2).accessibilityHidden(true)
-                    Text(title).coreFont(size: MacTextSize.title, weight: .semibold).multilineTextAlignment(.center)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(line).foregroundStyle(palette.text2).multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                    actions
-                }
-                .padding(Space.s5).frame(maxWidth: Space.s8 * 11).coreWell()
-            }
-        }
-        .padding(Space.s6).frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-extension ModuleQuiet where Actions == EmptyView {
-    init(symbol: String, title: String, line: String) {
-        self.init(symbol: symbol, title: title, line: line) { EmptyView() }
-    }
-}
-
-/// The search box of a title row.
-struct ModuleSearch: View {
-    let placeholder: String
-    @Binding var text: String
-    var body: some View {
-        CoreTextField("", placeholder: placeholder, text: $text, compact: true).frame(width: Space.s8 * 6)
-            .accessibilityLabel(placeholder)
+        CoreStateCard(symbol: symbol, title: title, line: line, secondary: secondary, primary: primary) { extra }
+            .padding(Space.s6).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -252,5 +236,11 @@ struct ModuleWell<Content: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .coreWell(radius: Radius.cardMac)
             .padding(.horizontal, Space.s2).padding(.bottom, Space.s2)
+    }
+}
+
+extension ModuleQuiet where Extra == EmptyView {
+    init(symbol: String, title: String, line: String, secondary: CoreAction? = nil, primary: CoreAction? = nil) {
+        self.init(symbol: symbol, title: title, line: line, secondary: secondary, primary: primary) { EmptyView() }
     }
 }

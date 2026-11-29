@@ -25,8 +25,10 @@ typealias PgGroup = ModuleGroup
 struct PgHead<Tools: View>: View {
     let kicker: String
     let title: String
+    var symbol = "square.grid.2x2"
+    var state: (String, Tone)?
     @ViewBuilder var tools: Tools
-    var body: some View { ModuleHead(caption: kicker, title: title) { tools } }
+    var body: some View { ModuleHead(caption: kicker, title: title, symbol: symbol, state: state) { tools } }
 }
 
 /// A block of the detail or of Settings: a small title (and tools), then its content.

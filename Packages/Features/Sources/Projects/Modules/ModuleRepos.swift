@@ -122,7 +122,7 @@ struct ModuleRepos: View {
         let extra = project.live?.repoExtras[r.name]
         ModuleHead(
             caption: RepoWords.path(r.remoteURL) + (r.primary && project.repos.count > 1 ? " · Primary" : ""),
-            title: r.name
+            title: r.name, symbol: "arrow.triangle.branch"
         ) {
             HStack(spacing: Space.s2) {
                 Button("Change Branch…") { RepoDialogs.openBranch(model, project, r) }
