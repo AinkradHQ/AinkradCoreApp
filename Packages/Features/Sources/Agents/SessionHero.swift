@@ -97,7 +97,7 @@ struct SessionHero: View {
                     .environment(\.coreKeycap, "⏎")
             } else {
                 Text(model.title(session)).coreFont(size: MacTextSize.body, weight: .semibold).lineLimit(1)
-                    .truncationMode(.tail).frame(minWidth: Space.s8 * 3, alignment: .leading).layoutPriority(3)
+                    .truncationMode(.tail).frame(minWidth: Space.s8 * 3, alignment: .leading)
             }
             HStack(spacing: Space.s1 + 2) {
                 coreShape(Space.s1 / 2).fill(palette.tone(st.tone).ink).frame(width: 8, height: 8)

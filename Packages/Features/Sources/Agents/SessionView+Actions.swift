@@ -28,8 +28,12 @@ extension SessionView {
     /// The transcript is loaded and empty, and the session takes messages: the home hero shows instead of the conversation.
     func isFresh(_ s: AgentSessionInfo) -> Bool {
         guard let t = model.transcripts[s.id], case .ready = t.load else { return false }
-        // Hidden bookkeeping entries (a start note) never count as something said.
-        return TranscriptView.visible(t.entries).isEmpty && !t.hasEarlier && model.canWrite(s)
+        // The start line ("Today 9:32 · mac-studio") and hidden bookkeeping never count as something said.
+        let said = TranscriptView.visible(t.entries).contains {
+            if case .started = $0.kind { return false }
+            return true
+        }
+        return !said && !t.hasEarlier && model.canWrite(s)
     }
 
     /// What the transcript's cards can ask of this screen: open the panel on a tab, review, compact.
