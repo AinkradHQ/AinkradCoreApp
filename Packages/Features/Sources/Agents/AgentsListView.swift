@@ -63,7 +63,10 @@ struct AgentsListView: View {
             Text("AI Sessions").coreFont(size: MacTextSize.body, weight: .semibold).accessibilityAddTraits(.isHeader)
             Text(
                 [
-                    "\(active) active", AgentWords.cost(model.sessions.totalCostMicros).map { "\($0) in total" },
+                    "\(active) active",
+                    AgentWords.cost(model.sessions.totalCostMicros).map {
+                        model.sessions.hasMore ? "\($0) in the loaded sessions" : "\($0) in total"
+                    },
                 ].compactMap { $0 }.joined(separator: " · ")
             )
             .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)

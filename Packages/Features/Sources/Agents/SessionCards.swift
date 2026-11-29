@@ -348,7 +348,8 @@ struct UsageCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        let used = session.usage?.tokens ?? 0
+        // The latest turn's input fills the window, not the session total (F-14).
+        let used = model.contextTokens(session.id) ?? 0
         let window = ContextWindow.tokens(model: session.model)
         let ctx = ConversationWords.context(used: used, window: window)
         SideCard(

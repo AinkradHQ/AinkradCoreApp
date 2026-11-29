@@ -55,7 +55,7 @@ struct SessionSidePanel: View {
             // A soft edge where the column runs past the window (the system's, not a mask: see TranscriptView).
             .softScrollEdges()
         }
-        .task(id: session.id) { await model.followRoute(session.id) }
+        // The route is followed by SessionHero alone (F-31: one poll per session, not two).
     }
 
     /// A failed helper's brief, in the message field: sending it is the user's call.
