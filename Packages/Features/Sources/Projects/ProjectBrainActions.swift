@@ -130,14 +130,13 @@ struct NoRoomActions: View {
     let project: ProjectItem
     var body: some View {
         HStack(spacing: Space.s2) {
-            Menu {
-                ForEach(model.places ?? []) { place in
-                    Button(place.name) { Task { await model.linkRoom(project, place) } }
+            CoreDropdown(
+                items: (model.places ?? []).map { place in
+                    CoreDropdownItem(place.name) { Task { await model.linkRoom(project, place) } }
                 }
-            } label: {
+            ) {
                 Label("Link Room…", systemImage: "link")
             }
-            .menuStyle(.button).buttonStyle(CoreButtonStyle((model.places ?? []).isEmpty ? .secondary : .prominent)).fixedSize()
             .disabled(model.readOnly || (model.places ?? []).isEmpty)
             .help(
                 (model.places ?? []).isEmpty

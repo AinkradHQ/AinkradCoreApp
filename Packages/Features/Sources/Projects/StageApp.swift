@@ -25,7 +25,7 @@ struct AppStage: View {
                 content(mac: false)
             }
         }
-        .padding(.horizontal, Space.s6).padding(.vertical, Space.s4)
+        .padding(.horizontal, Space.s6).padding(.vertical, Space.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -64,7 +64,7 @@ private struct PhoneFrame: View {
             .padding(10)
             coreShape(7).fill(Color(white: 0.07)).frame(width: 56, height: 14).padding(.top, 14)
         }
-        .frame(width: 168, height: 340)
+        .frame(width: 150, height: 300)
         .background(Color(white: 0.07), in: coreShape(30))
         .shadow(color: .black.opacity(0.35), radius: 14, y: 8)
         .accessibilityHidden(true)

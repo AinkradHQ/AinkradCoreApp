@@ -1,23 +1,33 @@
 import CoreUI
 import SwiftUI
 
-/// "What are you making?": the four kinds as tiles in one row, the chosen one marked.
+/// "What are you making?": the four kinds, the chosen ones marked. A Core that keeps several kinds gets toggles (as in
+/// Settings, "What it is"); an older one a single choice.
 struct WizardKindTiles: View {
-    let kind: ProjectKind
+    let kinds: [ProjectKind]
+    let several: Bool
     let pick: (ProjectKind) -> Void
 
     var body: some View {
-        // ponytail: GlassToggleTile is the spec's interim for the picture card (gap G3); a kind is one-of, so it never turns off.
-        let kinds = ProjectKind.allCases
+        let all = ProjectKind.allCases
         return VStack(spacing: Space.s2) {
-            ForEach(Array(stride(from: 0, to: kinds.count, by: 2)), id: \.self) { i in
-                HStack(spacing: Space.s2) {
-                    ForEach(kinds[i..<min(i + 2, kinds.count)]) { k in
-                        GlassToggleTile(
-                            k.tileTitle, sub: k.tagline, symbol: k.symbol,
-                            isOn: Binding(get: { kind == k }, set: { if $0 { pick(k) } }), fill: true
-                        )
-                        .accessibilityIdentifier("project-new-kind-\(k.rawValue)")
+            if several {
+                ForEach(Array(stride(from: 0, to: all.count, by: 2)), id: \.self) { i in
+                    HStack(spacing: Space.s2) {
+                        ForEach(all[i..<min(i + 2, all.count)]) { k in
+                            GlassToggleTile(
+                                k.tileTitle, sub: k.tagline, symbol: k.symbol,
+                                isOn: Binding(get: { kinds.contains(k) }, set: { _ in pick(k) }), fill: true
+                            )
+                            .accessibilityIdentifier("project-new-kind-\(k.rawValue)")
+                        }
+                    }
+                }
+            } else {
+                VStack(spacing: 2) {
+                    ForEach(all) { k in
+                        RadioRow(k.tileTitle, subtitle: k.tagline, symbol: k.symbol, selected: kinds.first == k) { pick(k) }
+                            .accessibilityIdentifier("project-new-kind-\(k.rawValue)")
                     }
                 }
             }

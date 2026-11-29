@@ -6,7 +6,7 @@ import Foundation
 /// change, and a permanent delete.
 extension ProjectsModel {
     /// The kinds after a tap on `tapped`: several may be on, "Not software" only alone, and at least one stays on.
-    static func toggled(_ kinds: [ProjectKind], _ tapped: ProjectKind) -> [ProjectKind] {
+    nonisolated static func toggled(_ kinds: [ProjectKind], _ tapped: ProjectKind) -> [ProjectKind] {
         if tapped == .other { return [.other] }
         var on = kinds.filter { $0 != .other }
         if let i = on.firstIndex(of: tapped) {
