@@ -154,6 +154,15 @@ final class SessionUI {
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
             self?.showKeys = true
+            // The release can happen in another app (⇧⌘4 hands the keyboard to the screenshot tool) and never reach this
+            // window: check the keys themselves until ⌘ is up (Ahmed's screenshot, 2026-11-29: the hints stuck on).
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(300))
+                if !NSEvent.modifierFlags.contains(.command) || !NSApp.isActive {
+                    self?.showKeys = false
+                    return
+                }
+            }
         }
     }
 

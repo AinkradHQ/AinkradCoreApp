@@ -30,8 +30,10 @@ extension SessionView {
         guard let t = model.transcripts[s.id], case .ready = t.load else { return false }
         // The start line ("Today 9:32 · mac-studio") and hidden bookkeeping never count as something said.
         let said = TranscriptView.visible(t.entries).contains {
-            if case .started = $0.kind { return false }
-            return true
+            switch $0.kind {
+            case .started, .ended: return false  // bookkeeping lines, not something said
+            default: return true
+            }
         }
         return !said && !t.hasEarlier && model.canWrite(s)
     }
