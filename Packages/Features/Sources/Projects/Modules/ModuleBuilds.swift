@@ -60,10 +60,10 @@ struct ModuleBuilds: View {
         if let e = runs.loadError {
             LoadFailed(what: "the builds", why: e) { Task { await runs.load() } }.padding(.horizontal, Space.s5)
         } else if runs.history.isEmpty {
-            ModuleQuiet(symbol: "hammer", title: "No builds yet", line: "Build and Run makes the first one.") {
-                Button("Build and Run") { model.control(.start, project) }.buttonStyle(CoreButtonStyle(.prominent))
-                    .disabled(!can).help(can ? "Build \(project.name) and run it" : project.startBlock ?? ProjectSpaceCopy.cannot)
-            }
+            ModuleQuiet(
+                symbol: "hammer", title: "No builds yet",
+                line: can ? "Build and Run makes the first one." : project.startBlock ?? ProjectSpaceCopy.cannot,
+                primary: can ? CoreAction("Build and Run") { model.control(.start, project) } : nil)
         } else if all.isEmpty {
             PgQuiet("No build failed. Every build in the list passed.").padding(.horizontal, Space.s5)
         } else {
@@ -93,7 +93,11 @@ struct ModuleBuilds: View {
     private func title(_ r: RunRecord) -> String { runs.name(of: r.configID) }
 
     private func symbol(_ r: RunRecord) -> String {
-        r.state == "failed" ? "xmark.square" : r.live ? "square.dotted" : "checkmark.square"
+        "hammer"
+    }
+
+    private func state(_ r: RunRecord) -> (String, Tone) {
+        r.state == "failed" ? ("Failed", .fail) : r.live ? ("Building", .run) : ("Passed", .done)
     }
 
     private func took(_ r: RunRecord) -> String? {
@@ -110,7 +114,7 @@ struct ModuleBuilds: View {
     }
 
     @ViewBuilder private func detail(_ r: RunRecord) -> some View {
-        PgHead(kicker: "Built \(runsAgo(r.startedAt, now: model.now())) on \(runs.runnerName(r.runner))" + (took(r).map { " · \($0)" } ?? ""), title: title(r)) {
+        PgHead(kicker: "Built \(runsAgo(r.startedAt, now: model.now())) on \(runs.runnerName(r.runner))" + (took(r).map { " · \($0)" } ?? ""), title: title(r), symbol: "hammer", state: state(r)) {
             if r.state == "failed" {
                 Button {
                     model.newSession(

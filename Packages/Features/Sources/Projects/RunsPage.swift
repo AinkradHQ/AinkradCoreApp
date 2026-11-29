@@ -9,8 +9,6 @@ struct RunsPage: View {
     let model: ProjectsModel
     let project: ProjectItem
     @State private var runs: RunConfigsModel
-    @State private var settled = false
-    @Environment(\.coreAccent) private var paneAccent
 
     init(model: ProjectsModel, project: ProjectItem) {
         self.model = model
@@ -27,8 +25,13 @@ struct RunsPage: View {
         if model.configsService == nil {
             RunPage(model: model, project: project)
         } else {
-            VStack(spacing: Space.s2) {
-                head
+            ModulePage(
+                title: "Run setup", sub: "Start things, control their environment, and watch them run.", module: .run
+            ) {
+                CoreTabs(
+                    "Runs view", tabs: RunConfigsModel.Tab.allCases.map { CoreTab($0, $0.title) },
+                    selection: Binding(get: { runs.tab }, set: { runs.tab = $0 }))
+            } content: {
                 // The tabs cross-fade; nothing slides, so the page never moves under the pointer.
                 Group {
                     switch runs.tab {
@@ -41,9 +44,7 @@ struct RunsPage: View {
                 .id(runs.tab)
                 .transition(.opacity)
                 .animation(Motion.out(Motion.ui), value: runs.tab)
-                .coreRise(settled, 0)
             }
-            .onAppear { settled = true }
             // An edit made less than a second ago still saves when the page closes, and one held back by a lost connection
             // saves when the Core is back.
             .onDisappear { Task { [runs] in await runs.flushAll() } }
@@ -61,24 +62,6 @@ struct RunsPage: View {
             }
             .accessibilityIdentifier("project-page-Run")
         }
-    }
-
-    private var head: some View {
-        HStack(spacing: Space.s2) {
-            IconTile(
-                ProjectModule.run.symbol, hue: GlassInk.accent(paneAccent), size: Space.s6 + Space.s2, bounce: runs.tab)
-            Text("Run setup").coreFont(size: MacTextSize.large, weight: .semibold).lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-            Text("Start things, control their environment, and watch them run.")
-                .foregroundStyle(GlassInk.secondary).lineLimit(1)
-            Spacer(minLength: Space.s2)
-            CoreTabs(
-                "Runs view", tabs: RunConfigsModel.Tab.allCases.map { CoreTab($0, $0.title) },
-                selection: Binding(get: { runs.tab }, set: { runs.tab = $0 }))
-        }
-        .frame(height: ModuleMetric.head).padding(.leading, Space.s5).padding(.trailing, Space.s3)
-        .frame(maxWidth: .infinity)
-        .coreWell(radius: Radius.pane)
     }
 }
 

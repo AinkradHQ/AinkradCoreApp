@@ -132,9 +132,9 @@ struct ModuleBrain: View {
     }
 
     var body: some View {
-        ModulePage(title: linked ? "Brain · \(project.name) room" : "Brain", module: .brain) {
+        ModulePage(title: "Brain", sub: linked ? "\(project.name) room" : nil, module: .brain) {
             if linked {
-                if section != .about { ModuleSearch(placeholder: "Search the Brain", text: $query) }
+                if section != .about { FilterField(text: $query, label: "Search the Brain", placeholder: "Search the Brain") }
                 Button {
                     open()
                 } label: {
@@ -184,7 +184,7 @@ struct ModuleBrain: View {
     private func open() { model.host.shell.launcher.entry("brain")?.run() }
 
     @ViewBuilder private func detail(_ c: BrainContent) -> some View {
-        ModuleHead(caption: section.line, title: section.rawValue) {
+        ModuleHead(caption: section.line, title: section.rawValue, symbol: "brain") {
             switch section {
             case .decisions:
                 // The Brain's add route is not reachable from Projects; the Brain adds it, with this room picked.

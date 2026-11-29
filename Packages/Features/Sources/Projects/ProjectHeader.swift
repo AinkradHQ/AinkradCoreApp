@@ -35,7 +35,7 @@ struct ProjectHeader: View {
             BackButton("Projects") {
                 if let onBack { onBack() } else { model.leaveSpace(project.id) { model.closeProject() } }
             }
-            .help("Back to Projects (Esc)")
+            .environment(\.coreKeycap, "esc").help("Back to Projects (Esc)")
             ProjectMark(name: project.name, colour: model.colour(project), size: Space.s8 + Space.s1)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: Space.s2) {

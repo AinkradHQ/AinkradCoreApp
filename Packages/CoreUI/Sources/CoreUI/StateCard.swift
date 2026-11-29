@@ -14,16 +14,20 @@ public struct CoreAction {
 
 /// What a screen shows when it has nothing, is loading, or failed: an icon, a title, one plain line, then the actions with
 /// the secondary on the left and the primary on the right. The one card for empty, error and offline states.
-public struct CoreStateCard: View {
+public struct CoreStateCard<Extra: View>: View {
     let symbol: String
     let title: String
     let line: String
     let secondary: CoreAction?
     let primary: CoreAction?
+    let extra: Extra
     @Environment(\.corePalette) private var palette
+    /// `extra` is a control that is not a plain action (a menu), shown between the line and the actions.
     public init(
-        symbol: String, title: String, line: String, secondary: CoreAction? = nil, primary: CoreAction? = nil
+        symbol: String, title: String, line: String, secondary: CoreAction? = nil, primary: CoreAction? = nil,
+        @ViewBuilder extra: () -> Extra
     ) {
+        self.extra = extra()
         self.symbol = symbol
         self.title = title
         self.line = line
@@ -38,6 +42,7 @@ public struct CoreStateCard: View {
                 .accessibilityAddTraits(.isHeader)
             Text(line).foregroundStyle(palette.text2).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            extra
             if secondary != nil || primary != nil {
                 CoreDialogFooter(cancel: secondary, primary: primary)
             }
@@ -46,6 +51,12 @@ public struct CoreStateCard: View {
         .frame(maxWidth: Space.s8 * 11)
         .coreWell()
         .accessibilityElement(children: .contain)
+    }
+}
+
+extension CoreStateCard where Extra == EmptyView {
+    public init(symbol: String, title: String, line: String, secondary: CoreAction? = nil, primary: CoreAction? = nil) {
+        self.init(symbol: symbol, title: title, line: line, secondary: secondary, primary: primary) { EmptyView() }
     }
 }
 

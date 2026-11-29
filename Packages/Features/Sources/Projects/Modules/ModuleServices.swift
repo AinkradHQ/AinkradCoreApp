@@ -138,7 +138,7 @@ struct ModuleServices: View {
             kicker: [health(s), s.map { "\($0.restarts) \($0.restarts == 1 ? "restart" : "restarts")" }].compactMap {
                 $0
             }.joined(separator: " · "),
-            title: r.name
+            title: r.name, symbol: "server.rack"
         ) {
             Button {
                 model.logService = r.name
