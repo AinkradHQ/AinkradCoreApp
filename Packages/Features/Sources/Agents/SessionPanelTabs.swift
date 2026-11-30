@@ -1,38 +1,44 @@
 import CoreUI
 import SwiftUI
 
-/// The slide-in panel's four tabs, in the mockup's order: Changes, Files, Terminal, Plan. The chosen tab is remembered.
+/// The side pane's five tabs, in the mockup's order: Review, Files, Terminal, Plan, Tasks. `context` is the pane's sixth view
+/// (Context and cost, from /context or /cost); it has no tab. The chosen tab is remembered.
 enum PanelTab: String, CaseIterable, Sendable {
-    case changes, files, terminal, plan
+    case review, files, terminal, plan, tasks, context
+
+    static var allCases: [PanelTab] { [.review, .files, .terminal, .plan, .tasks] }
+    /// What the Changes tab was called before v6.
+    static var changes: PanelTab { .review }
 
     var title: String {
         switch self {
-        case .plan: "Plan"
-        case .changes: "Changes"
+        case .review: "Review"
         case .files: "Files"
         case .terminal: "Terminal"
+        case .plan: "Plan"
+        case .tasks: "Tasks"
+        case .context: "Context and Cost"
         }
     }
 
-    /// ⌥⌘1 to ⌥⌘4, in tab order.
-    var key: String { "⌥⌘" + String((Self.allCases.firstIndex(of: self) ?? 0) + 1) }
+    /// ⌥⌘1 to ⌥⌘5, in tab order.
+    var key: String { Self.allCases.firstIndex(of: self).map { "⌥⌘" + String($0 + 1) } ?? "" }
 }
 
-/// The todo list as rows: done struck through, the current one marked, the rest open boxes.
+/// The todo list as rows: done struck through, the current one outlined in the accent, the rest open boxes.
 struct TodoRows: View {
     @Environment(\.coreAccent) private var paneAccent
     let items: [TodoItem]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s1) {
+        VStack(alignment: .leading, spacing: Space.s2) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, t in
                 HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
-                    Image(
-                        systemName: t.status == .completed
-                            ? "checkmark.square.fill" : t.status == .inProgress ? "square.lefthalf.filled" : "square"
-                    )
-                    .foregroundStyle(t.status == .pending ? SessionInk.text2 : GlassInk.accent(paneAccent)).frame(
-                        width: Space.s4)
+                    Image(systemName: t.status == .completed ? "checkmark.square.fill" : "square")
+                        .foregroundStyle(
+                            t.status == .inProgress ? GlassInk.accent(paneAccent) : SessionInk.text2
+                        )
+                        .frame(width: Space.s4)
                     Text(t.text).strikethrough(t.status == .completed)
                         .foregroundStyle(t.status == .completed ? SessionInk.text2 : SessionInk.text)
                         .fixedSize(horizontal: false, vertical: true)
@@ -40,6 +46,7 @@ struct TodoRows: View {
                 }
                 .coreFont(size: MacTextSize.body)
                 .accessibilityElement(children: .combine)
+                .accessibilityValue(t.status == .inProgress ? "In progress" : "")
             }
         }
     }
@@ -97,12 +104,11 @@ struct TodoStrip: View {
     }
 }
 
-/// The Plan tab: the plan the agent proposed (when it did), its todo list, then its helpers.
+/// The Plan tab: the plan card (progress and steps), the plan the AI proposed, then the Helpers card.
 struct PlanTab: View {
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
     let entries: [TranscriptEntry]
-    var again: ((SubAgentInfo) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s3) {
@@ -117,8 +123,8 @@ struct PlanTab: View {
             }
             if let todos {
                 let done = todos.filter { $0.status == .completed }.count
-                VStack(alignment: .leading, spacing: Space.s2) {
-                    HStack {
+                VStack(alignment: .leading, spacing: Space.s3) {
+                    HStack(spacing: Space.s2) {
                         Text("Plan").coreFont(size: MacTextSize.body, weight: .semibold)
                         Text("\(done) of \(todos.count) done").coreFont(size: MacTextSize.meta).monospacedDigit()
                             .foregroundStyle(SessionInk.text2)
@@ -126,15 +132,12 @@ struct PlanTab: View {
                     CoreMeter(todos.isEmpty ? 0 : Double(done) / Double(todos.count), label: "Steps done")
                     TodoRows(items: todos)
                 }
-                .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading).coreWell()
+                .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
+                .background(SessionInk.card, in: coreShape(Radius.cardMac))
             }
             if let plan { PlanCard(text: plan) }
-            let subs = SubAgentInfo.all(entries)
-            if !subs.isEmpty {
-                SubAgentsCard(
-                    list: subs, again: again,
-                    stop: session.canStopSubagents ? { model.stopSubagent(session.id, $0.id) } : nil)
-            }
+            let helpers = SessionTask.helpers(entries)
+            if !helpers.isEmpty { HelpersCard(tasks: helpers, over: session.over) }
         }
     }
 }

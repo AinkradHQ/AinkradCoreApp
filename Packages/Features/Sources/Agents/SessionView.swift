@@ -207,7 +207,6 @@ struct SessionView: View {
             #if DEBUG
             .onChange(of: model.debugPaletteQuery) { _, q in ui.palette = q != nil }
             #endif
-            .onChange(of: PanelRules.finishedTurns(entries)) { old, new in autoOpenPanel(old, new) }
             .environment(\.sessionUI, ui)
             .environment(\.sessionOver, s.over)
             .onChange(of: ui.jumpTo) { _, seq in if let seq { focusSeq = seq } }

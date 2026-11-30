@@ -35,7 +35,7 @@ struct ScopeBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s2) {
             HStack(spacing: Space.s1) {
-                ForEach(ChangeScope.allCases, id: \.self) { s in
+                ForEach(ChangeScope.shown, id: \.self) { s in
                     let why = s.unavailable
                     Button { scope = s } label: {
                         Text(s.title).coreFont(size: MacTextSize.meta, weight: .semibold).lineLimit(1).fixedSize()
@@ -48,6 +48,12 @@ struct ScopeBar: View {
                     .help(why ?? s.title)
                     .accessibilityAddTraits(scope == s ? .isSelected : [])
                 }
+                Menu {
+                    Button("Uncommitted (\(GitRoutes.why))") {}.disabled(true)
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("More ways to list changes")
                 Spacer(minLength: 0)
             }
             HStack(spacing: Space.s2) {
@@ -64,52 +70,25 @@ struct ScopeBar: View {
     }
 }
 
-/// The commit box at the foot of Changes: a message, the three steps, and the buttons. All wait for the Core's git routes, and
-/// the box says so in its own line, not only in tooltips.
+/// The commit box at the foot of Review: a message, Commit, Push and Commit and Open PR. All wait for the Core's git routes,
+/// and the box says so in its own line, not only in tooltips.
 struct CommitBox: View {
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
     @State private var message = ""
-    @Environment(\.corePalette) private var palette
 
     var body: some View {
-        let target = session.branch.map { _ in "Open PR into development" } ?? "Open PR"
         VStack(alignment: .leading, spacing: Space.s2) {
             CoreTextField("", placeholder: model.title(session), text: $message).disabled(true)
-            HStack(spacing: Space.s1 + 2) {
-                step("Commit", "checkmark")
-                chevron
-                step("Push", "arrow.up")
-                chevron
-                step(target, "arrow.triangle.pull")
-                Spacer(minLength: 0)
-            }
             HStack(spacing: Space.s2) {
                 Button("Commit") {}.buttonStyle(CoreButtonStyle(.secondary, size: .small))
                     .environment(\.coreKeycap, "⌘↩")
                 Button("Push") {}.buttonStyle(CoreButtonStyle(.secondary, size: .small))
-                    .environment(\.coreKeycap, "⌥⌘P")
                 Spacer(minLength: 0)
                 Button("Commit and Open PR") {}.buttonStyle(CoreButtonStyle(.prominent, size: .small))
-                    .environment(\.coreKeycap, "⇧⌘↩")
             }
             .disabled(true).help(GitRoutes.why)
-            Text(GitRoutes.why).coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
+            Text(GitRoutes.why).coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
         }
-        .padding(Space.s2)
-        .coreWell(radius: Radius.row)
-    }
-
-    private var chevron: some View {
-        Image(systemName: "chevron.right").coreFont(size: MacTextSize.floor, weight: .semibold)
-            .foregroundStyle(palette.text2).accessibilityHidden(true)
-    }
-
-    private func step(_ title: String, _ symbol: String) -> some View {
-        HStack(spacing: Space.s1) {
-            Image(systemName: symbol).accessibilityHidden(true)
-            Text(title).lineLimit(1)
-        }
-        .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2).fixedSize()
     }
 }

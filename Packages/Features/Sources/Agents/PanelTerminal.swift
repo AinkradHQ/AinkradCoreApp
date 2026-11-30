@@ -12,15 +12,17 @@ struct TerminalTab: View {
     var body: some View {
         if let terminal = model.host?.embeddedTerminal(on: session.runner, session: session.id) {
             VStack(alignment: .leading, spacing: Space.s2) {
-                HStack(spacing: Space.s2) {
-                    Text(model.runnerName(session.runner)).fixedSize()
-                    Text(session.folder.map(PathWords.short) ?? session.project ?? "Fresh Folder")
-                        .lineLimit(1).truncationMode(.middle).help(session.folder ?? "")
-                    if let b = session.branch { Text(b).lineLimit(1).truncationMode(.middle).layoutPriority(-1) }
-                }
-                .coreFont(size: MacTextSize.meta, design: .monospaced).foregroundStyle(SessionInk.text2)
+                Text(
+                    [
+                        model.runnerName(session.runner),
+                        session.folder.map(PathWords.short) ?? session.project ?? "Fresh Folder", session.branch,
+                    ].compactMap { $0 }.joined(separator: " · ")
+                )
+                .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2).lineLimit(1)
+                .truncationMode(.middle).help(session.folder ?? "")
                 terminal.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipShape(coreShape(Radius.row))
+                    .padding(Space.s2).background(SessionInk.code, in: coreShape(Radius.cardMac))
+                    .clipShape(coreShape(Radius.cardMac))
                     .accessibilityLabel("Terminal in the session's folder")
             }
         } else {

@@ -84,7 +84,6 @@ struct ChangesTab: View {
         let reviewed = files.filter { store.state(session.id, $0.path) != .toReview }.count
         let denied = scope == .thisTurn ? [] : Self.denied(entries)
         VStack(alignment: .leading, spacing: Space.s2) {
-            BranchLine(session: session, count: files.count)
             ScopeBar(scope: $scope, reviewed: reviewed, total: files.count) {
                 for f in files { store.set(session.id, f.path, .accepted) }
             } revertAll: {
@@ -171,7 +170,7 @@ struct ChangesTab: View {
                         Image(systemName: "chevron.down").coreFont(size: MacTextSize.meta, weight: .semibold)
                             .foregroundStyle(palette.text2).rotationEffect(.degrees(open ? 0 : -90)).frame(width: Space.s3)
                         Text(f.path).coreFont(size: 12, design: .monospaced).lineLimit(1).truncationMode(.middle)
-                        if f.created { CoreChip("New", minWidth: 0).fixedSize() }
+                        if f.created { Text("New").foregroundStyle(palette.text2).fixedSize() }
                         Text("+\(f.added)").foregroundStyle(palette.tone(.run).ink).fixedSize()
                         Text("−\(f.removed)").foregroundStyle(palette.tone(.fail).ink).fixedSize()
                         Spacer(minLength: 0)
@@ -188,8 +187,8 @@ struct ChangesTab: View {
                 commentRow(f, writable: writable)
             }
         }
-        .padding(Space.s2)
-        .background(on ? GlassInk.wellHover : GlassInk.well, in: coreShape(Radius.row))
+        .padding(Space.s3)
+        .background(on ? GlassInk.wellHover : SessionInk.card, in: coreShape(Radius.cardMac))
         .contentShape(Rectangle())
         .onTapGesture { selected = f.path }
         .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: open)
@@ -198,13 +197,13 @@ struct ChangesTab: View {
     @ViewBuilder private func actions(_ f: FileTouch, state: ReviewState, writable: Bool) -> some View {
         let id = session.id
         if state == .accepted {
-            StateBadge(state.label, tone: state.tone, symbol: state.symbol)
+            Text("Accepted").coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.green).fixedSize()
             Button("Undo") { store.set(id, f.path, .toReview) }.buttonStyle(CoreButtonStyle(.plain, size: .small))
                 .help("Take the Accepted mark off this file")
         } else {
             if state != .toReview { StateBadge(state.label, tone: state.tone, symbol: state.symbol) }
             Button("Revert") { Task { await model.revert(id, paths: [f.path]) } }
-                .buttonStyle(CoreButtonStyle(.quietDanger, size: .small)).environment(\.coreKeycap, "⌘⌫")
+                .buttonStyle(CoreButtonStyle(.plain, size: .small)).environment(\.coreKeycap, "⌘⌫")
                 .disabled(!writable)
                 .help(
                     writable

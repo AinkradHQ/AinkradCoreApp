@@ -2,10 +2,10 @@ import CoreUI
 import Foundation
 import SwiftUI
 
-/// The side panel's pure rules (AI Sessions v5): how wide it is, when it opens by itself, which edits belong to "This Turn".
+/// The side panel's pure rules (AI Sessions v5): how wide it is, which edits belong to "This Turn".
 @MainActor enum PanelRules {
     /// The panel's width, and the least the conversation keeps beside it.
-    static let width: CGFloat = 520
+    static let width: CGFloat = 560
     static let minConversation: CGFloat = 560
 
     /// The pane (beside the sidebar) has room for the panel without squeezing the conversation under `minConversation`.
@@ -14,14 +14,6 @@ import SwiftUI
     /// How many turns have finished in the transcript.
     static func finishedTurns(_ entries: [TranscriptEntry]) -> Int {
         entries.reduce(0) { n, e in if case .turnEnded = e.kind { n + 1 } else { n } }
-    }
-
-    /// The panel opens by itself when exactly one more turn finished just now with file changes, while it is closed and
-    /// there is room. A transcript loading its history changes the count by more than one, or by an old turn: it never opens.
-    static func shouldAutoOpen(
-        finishedBefore: Int, finishedNow: Int, age: TimeInterval, changed: Int, panelOpen: Bool, room: Bool
-    ) -> Bool {
-        finishedNow == finishedBefore + 1 && age < 120 && changed > 0 && !panelOpen && room
     }
 
     /// The entries of the turn the Changes tab calls "This Turn": the running one when it has edited something, else the
@@ -79,7 +71,7 @@ import SwiftUI
         return out
     }
 
-    /// The tab a key opens: ⌥⌘1 to ⌥⌘4.
+    /// The tab a key opens: ⌥⌘1 to ⌥⌘5.
     static func tab(forDigit d: Int) -> PanelTab? { PanelTab.allCases.indices.contains(d - 1) ? PanelTab.allCases[d - 1] : nil }
 }
 
@@ -97,4 +89,7 @@ enum ChangeScope: String, CaseIterable, Sendable {
 
     /// Why the scope is off, or nil when its data exists.
     var unavailable: String? { self == .uncommitted ? GitRoutes.why : nil }
+
+    /// The two scopes the switch shows; Uncommitted waits in the menu beside it.
+    static let shown: [ChangeScope] = [.thisTurn, .all]
 }

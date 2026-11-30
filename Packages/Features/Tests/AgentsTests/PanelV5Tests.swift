@@ -17,28 +17,11 @@ struct PanelV5Tests {
     private var done: EntryKind { .turnEnded(costMicros: nil, tokens: nil) }
 
     @Test @MainActor func panelNeverSqueezesTheConversationUnder560() {
-        #expect(PanelRules.width == 520)
+        #expect(PanelRules.width == 560)
         #expect(!PanelRules.fits(PanelRules.width + PanelRules.minConversation))  // the gap is part of the room
         #expect(PanelRules.fits(PanelRules.width + PanelRules.minConversation + Space.s3))
         #expect(!PanelRules.fits(900))
         #expect(PanelRules.fits(1300))
-    }
-
-    @Test @MainActor func aFinishedTurnWithChangesOpensTheClosedPanel() {
-        func open(_ before: Int, _ nowN: Int, age: Double = 1, changed: Int = 2, on: Bool = false, room: Bool = true)
-            -> Bool
-        {
-            PanelRules.shouldAutoOpen(
-                finishedBefore: before, finishedNow: nowN, age: age, changed: changed, panelOpen: on, room: room)
-        }
-        #expect(open(0, 1), "the first turn finishing opens it")
-        #expect(open(3, 4))
-        #expect(!open(3, 4, changed: 0), "no file changes: stays closed")
-        #expect(!open(3, 4, on: true), "already open")
-        #expect(!open(3, 4, room: false), "no room beside the conversation")
-        #expect(!open(0, 12), "a history loading is not a finished turn")
-        #expect(!open(0, 1, age: 3600), "an old turn loaded late")
-        #expect(!open(4, 4), "nothing finished")
     }
 
     @Test @MainActor func thisTurnIsTheRunningTurnWhenItEditedElseTheLastFinishedOne() {
@@ -62,11 +45,23 @@ struct PanelV5Tests {
         #expect(PanelRules.diff([edit(1, "a.swift")][...], path: "a.swift").contains { $0.kind == .added })
     }
 
+    @Test @MainActor func tasksListHelpersMonitorsAndBackgroundShells() {
+        let es = [
+            entry(1, .subAgent(id: "h1", type: "explore", task: "Audit", prompt: "p", result: nil, ok: nil, durationMs: nil)),
+            entry(2, .toolUse(id: "m1", name: "Monitor", summary: "ci")),
+            entry(3, .toolUse(id: "b1", name: "Bash", summary: "npm run dev &")),
+            entry(4, .toolUse(id: "b2", name: "Bash", summary: "ls")),
+        ]
+        #expect(SessionTask.all(es).map(\.kind) == [.helper, .monitor, .shell])
+        #expect(SessionTask.all(es).allSatisfy { $0.running(over: false) })
+        #expect(SessionTask.helpers(es).count == 1)
+    }
+
     @Test @MainActor func tabsKeepTheMockupsOrderAndKeys() {
-        #expect(PanelTab.allCases.map(\.title) == ["Changes", "Files", "Terminal", "Plan"])
-        #expect(PanelTab.allCases.map(\.key) == ["⌥⌘1", "⌥⌘2", "⌥⌘3", "⌥⌘4"])
+        #expect(PanelTab.allCases.map(\.title) == ["Review", "Files", "Terminal", "Plan", "Tasks"])
+        #expect(PanelTab.allCases.map(\.key) == ["⌥⌘1", "⌥⌘2", "⌥⌘3", "⌥⌘4", "⌥⌘5"])
         #expect(PanelRules.tab(forDigit: 3) == .terminal)
-        #expect(PanelRules.tab(forDigit: 5) == nil)
+        #expect(PanelRules.tab(forDigit: 5) == .tasks)
         #expect(SessionShortcut.tabFiles.label == "⌥⌘2")
         #expect(SessionShortcut.match("2", [.command, .option]) == .tabFiles)
         #expect(SessionShortcut.match("2", .option) == .followUp2)

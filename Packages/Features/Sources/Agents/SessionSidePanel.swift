@@ -1,9 +1,10 @@
 import CoreUI
 import SwiftUI
 
-/// The conversation's right column (AI Sessions v5): a slide-in pane with four tabs, Changes ⌥⌘1, Files ⌥⌘2, Terminal ⌥⌘3 and
-/// Plan ⌥⌘4, and Close ⌘\. Changes holds the diffs and the commit box, Files a tree with a preview, Terminal a real shell, and
-/// Plan the checklist, then the Session, Activity, Approvals and Usage cards, each folding on its own.
+/// The conversation's side pane (AI Sessions v6): it opens beside the conversation only on request, with five quiet text tabs,
+/// Review ⌥⌘1, Files ⌥⌘2, Terminal ⌥⌘3, Plan ⌥⌘4 and Tasks ⌥⌘5, and Close ⌘\. Context and cost (/context, /cost) is a sixth
+/// view with no tab. Review holds the diffs and the commit box, Files a tree with a preview, Terminal a real shell, Plan the
+/// checklist and helpers, Tasks what runs in the session.
 struct SessionSidePanel: View {
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
@@ -12,34 +13,37 @@ struct SessionSidePanel: View {
 
     static let width = PanelRules.width
 
-    @AppStorage("agents.panel.tab") private var tabName = PanelTab.changes.rawValue
+    @AppStorage("agents.panel.tab") private var tabName = PanelTab.review.rawValue
 
-    private var tab: PanelTab { PanelTab(rawValue: tabName) ?? .changes }
+    private var tab: PanelTab { PanelTab(rawValue: tabName) ?? .review }
 
     var body: some View {
         let entries = model.transcripts[session.id]?.entries ?? []
         let changed = model.filesTouched(session.id).count
-        VStack(alignment: .leading, spacing: Space.s2) {
+        let running = SessionTask.all(entries).filter { $0.running(over: session.over) }.count
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Space.s1) {
                 ForEach(PanelTab.allCases, id: \.self) { t in
-                    tabButton(t, badge: t == .changes && changed > 0 ? changed : nil)
+                    tabButton(t, badge: t == .review ? changed : t == .tasks ? running : 0)
                 }
                 Spacer(minLength: Space.s1)
-                Button("Close", action: close).buttonStyle(CoreButtonStyle(.plain, size: .small)).fixedSize()
-                    .environment(\.coreKeycap, SessionShortcut.panel.label).help("Close the panel (⌘\\)")
+                Button { tabName = PanelTab.context.rawValue } label: { Image(systemName: "gauge.with.dots.needle.33percent") }
+                    .buttonStyle(CoreButtonStyle(.plain, size: .small)).help("Context and cost")
+                Button(action: close) { Image(systemName: "xmark") }
+                    .buttonStyle(CoreButtonStyle(.plain, size: .small)).help("Close the panel (⌘\\)")
             }
-            .padding(.horizontal, Space.s2).padding(.top, Space.s2)
+            .padding(.horizontal, Space.s3).frame(height: 50)
             Group {
                 switch tab {
-                case .changes: ChangesTab(model: model, session: session, entries: entries)
+                case .review: ChangesTab(model: model, session: session, entries: entries)
                 case .files: FilesTab(model: model, session: session)
                 case .terminal: TerminalTab(model: model, session: session)
+                case .tasks: TasksTab(model: model, session: session, entries: entries)
+                case .context: ContextCostPane(model: model, session: session, entries: entries)
                 case .plan:
                     ScrollView {
-                        VStack(alignment: .leading, spacing: Space.s2) {
-                            PlanTab(
-                                model: model, session: session, entries: entries,
-                                again: model.canWrite(session) ? { runAgain($0) } : nil)
+                        VStack(alignment: .leading, spacing: Space.s3) {
+                            PlanTab(model: model, session: session, entries: entries)
                             SessionCard(model: model, session: session, entries: entries)
                             ActivityCard(entries: entries)
                             ApprovalsCard(model: model, session: session, entries: entries)
@@ -56,25 +60,28 @@ struct SessionSidePanel: View {
             .transition(.opacity)
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .coreWell(radius: Radius.cardMac)
+        .coreWell(radius: ThreadPane.radius)
         .animation(Motion.out(Motion.hover), value: tab)
+        // ⌥⌘5 (Tasks) has no entry in SessionKeys; it works here while the pane is open.
+        .background {
+            Button("Tasks") { tabName = PanelTab.tasks.rawValue }.keyboardShortcut("5", modifiers: [.command, .option])
+                .opacity(0).accessibilityHidden(true)
+        }
         // The route is followed by SessionHero alone (F-31: one poll per session, not two).
     }
 
-    /// One tab: its name and its key. The chosen one is a filled well, with no outline.
-    private func tabButton(_ t: PanelTab, badge: Int?) -> some View {
+    /// One tab: its name and a count when it has one. The chosen one sits in a well, with no outline; its key is in the tooltip.
+    private func tabButton(_ t: PanelTab, badge: Int) -> some View {
         Button {
             tabName = t.rawValue
         } label: {
-            HStack(spacing: Space.s1 + 1) {
-                Text(t.title).coreFont(size: MacTextSize.meta, weight: .semibold).lineLimit(1)
-                if let badge {
-                    Text("\(badge)").coreFont(size: MacTextSize.floor, weight: .semibold).monospacedDigit()
-                        .padding(.horizontal, Space.s1).background(GlassInk.wellHover, in: coreShape(Space.s1))
+            HStack(spacing: Space.s2) {
+                Text(t.title).coreFont(size: MacTextSize.body).lineLimit(1)
+                if badge > 0 {
+                    Text("\(badge)").coreFont(size: MacTextSize.meta).monospacedDigit().foregroundStyle(SessionInk.text2)
                 }
-                Text(t.key).coreFont(size: MacTextSize.floor, design: .rounded).foregroundStyle(SessionInk.text2)
             }
-            .fixedSize().padding(.horizontal, Space.s2).frame(minHeight: MacSize.controlSm)
+            .fixedSize().padding(.horizontal, Space.s2 + Space.s1).frame(minHeight: MacSize.controlSm + Space.s1)
             .foregroundStyle(tab == t ? SessionInk.text : SessionInk.text2)
             .background(tab == t ? SessionInk.selected : .clear, in: coreShape(Radius.control))
             .contentShape(coreShape(Radius.control))
@@ -83,10 +90,6 @@ struct SessionSidePanel: View {
         .help("\(t.title) (\(t.key))")
         .accessibilityAddTraits(tab == t ? .isSelected : [])
     }
-
-    /// A failed helper's brief, in the message field: sending it is the user's call.
-    func runAgain(_ a: SubAgentInfo) {
-        model.drafts[session.id] =
-            "Run the \(SubAgentInfo.kind(a.type).lowercased()) helper again, with this brief:\n\n\(a.prompt)"
-    }
 }
+
+enum ThreadPane { static let radius: CGFloat = 14 }
