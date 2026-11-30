@@ -371,11 +371,16 @@ public final class SessionsStore {
 
     /// Sessions the Core runs for itself (a module drives them, like the Brain's distillation), which the person never
     /// started and never reads: they stay out of every list and count (Ahmed, 2026-11-30). A Core before API 113 sends no
-    /// owner, so the title the Brain gives a sealed one still counts.
+    /// owner, so the title the Brain gives a sealed one still counts. The Core's modules start theirs with no owner today
+    /// (Brain's distil/judge/tidy, Design's compose), so the agent they name counts too.
     static func background(_ s: AgentSessionInfo) -> Bool {
         s.ownerModule != nil
             || s.title?.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare("Brain distillation") == .orderedSame
+            || moduleAgents.contains { s.route?.agent?.hasPrefix($0) == true }
     }
+
+    /// ponytail: the module agent names the Core uses today; a Core that sets `owner_module` on them makes this moot.
+    static let moduleAgents = ["brain-", "design-"]
 
     static func isOlder(_ s: AgentSessionInfo, than held: AgentSessionInfo) -> Bool {
         s.updatedAt < held.updatedAt || s.lastSeq < held.lastSeq

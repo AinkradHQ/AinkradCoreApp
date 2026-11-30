@@ -20,6 +20,15 @@ struct BackgroundSessionTests {
         #expect(!SessionsStore.background(s("c", title: "Fix the login limit")))
     }
 
+    @Test func aModulesAgentHidesItsSessionWithNoOwner() {
+        var design = s("d")
+        design.route = SessionRoute(agent: "design-compose")
+        #expect(SessionsStore.background(design))
+        var mine = s("e")
+        mine.route = SessionRoute(agent: "reviewer")
+        #expect(!SessionsStore.background(mine))
+    }
+
     @Test func anUpsertOfAModuleSessionNeverShowsAndRemovesAHeldOne() {
         let store = SessionsStore()
         store.upsert(s("x"))

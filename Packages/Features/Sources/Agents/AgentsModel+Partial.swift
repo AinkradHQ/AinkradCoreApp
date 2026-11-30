@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let partialLog = Logger(subsystem: "com.ainkrad.core", category: "partial")
 
 /// The answer block an AI session is writing, as the Core streams it (Core API 114). Each one replaces the last: `text` is the
 /// whole block so far.
@@ -13,6 +16,8 @@ extension AgentsModel {
         guard e.thinking != true, let text = e.text, let seq = e.seq else { return }
         partials[id] = AnswerPartial(seq: seq, text: text)
         settlePartial(id)
+        // Lengths only, never the text: whether partials arrive and survive is what `log show` needs to tell.
+        partialLog.info("partial seq \(seq) chars \(text.count) kept \(self.partials[id] != nil)")
     }
 
     /// Drops the partial once its own entry is in (an answer at or after its seq) or the session stopped working.
