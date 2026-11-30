@@ -70,6 +70,7 @@ struct DockButton: View {
     var kind: Kind = .secondary
     let run: () -> Void
     @Environment(\.corePalette) private var palette
+    @Environment(\.coreAccent) private var accent
     @Environment(\.isEnabled) private var enabled
     @State private var hover = false
 
@@ -91,7 +92,7 @@ struct DockButton: View {
 
     private var fill: Color {
         switch kind {
-        case .primary: hover ? palette.btnPrimaryHover : palette.btnPrimary
+        case .primary: ThreadInk.accent(accent).opacity(hover ? 0.88 : 1)
         case .secondary: hover ? ThreadInk.well2.opacity(0.8) : ThreadInk.well2
         case .quiet: hover ? ThreadInk.well2 : .clear
         }

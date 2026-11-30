@@ -127,7 +127,6 @@ struct ComposerStopButton: View {
             HStack(spacing: Space.s2) {
                 coreShape(2).fill(ThreadInk.ink).frame(width: 9, height: 9)
                     .opacity(dim ? 0.45 : 1).scaleEffect(reduce || !dim ? 1 : 0.85)
-                Text("Stop")
                 TimelineView(.periodic(from: since, by: 1)) { ctx in
                     Text(ComposerKeyLine.clock(Int(ctx.date.timeIntervalSince(since)))).monospacedDigit()
                 }

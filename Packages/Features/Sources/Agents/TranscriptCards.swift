@@ -10,7 +10,7 @@ enum LiveWords {
     }
 
     /// "Waiting for your answer · 0:23".
-    static func answer(seconds: Int) -> String { "Waiting for Your Answer · \(coreClock(seconds))" }
+    static func answer(seconds: Int) -> String { "Waiting for you · \(coreClock(seconds))" }
 
     /// What a session that is not working yet says: never "Thinking".
     static func starting(runner: String, resuming: Bool) -> String {
@@ -69,11 +69,8 @@ struct LiveLine: View {
 
     var body: some View {
         HStack(spacing: Space.s3) {
-            if case .answer = kind {
-                Image(systemName: "hand.raised").foregroundStyle(ThreadInk.amber).frame(width: 44)
-            } else {
-                CoreWorkingBar(width: 44)
-            }
+            // Waiting on you is the amber words alone, as in the mockup; working keeps its breathing bar.
+            if case .answer = kind {} else { CoreWorkingBar(width: 44) }
             switch kind {
             case .working(let since, let cost): ticking(since) { LiveWords.working(seconds: $0, cost: cost) }
             case .answer(let since): ticking(since) { LiveWords.answer(seconds: $0) }
@@ -100,7 +97,9 @@ struct LiveLine: View {
     }
 
     private func text(_ s: String) -> some View {
-        Text(s).coreFont(size: ThreadText.ui).foregroundStyle(ThreadInk.ink3).monospacedDigit()
+        let waiting = { if case .answer = kind { return true } else { return false } }()
+        return Text(s).coreFont(size: ThreadText.ui, weight: waiting ? .medium : .regular)
+            .foregroundStyle(waiting ? ThreadInk.amber : ThreadInk.ink3).monospacedDigit()
     }
 }
 

@@ -92,7 +92,10 @@ struct ComposerView: View {
     var placeholder: String {
         guard enabled else { return ConversationWords.placeholder(session) }
         if asking != nil { return questions == nil ? "Answer above, or type to queue a message" : "Or type your own answer" }
-        return running ? "Add to the queue, or steer…" : "Reply… @ for files, / for commands"
+        if running { return "Add to the queue, or steer…" }
+        // Nothing said yet: the start screen's field asks for the task itself.
+        let said = model.transcripts[session.id]?.entries.contains { if case .user = $0.kind { true } else { false } } ?? true
+        return said ? "Reply… @ for files, / for commands" : "Describe the task…   @ for files, / for commands"
     }
     var typing: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -315,7 +318,7 @@ struct ComposerView: View {
             Image(systemName: "arrow.up").font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(ready ? Color.white : ThreadInk.ink3)
                 .frame(width: 30, height: 30)
-                .background(ready ? palette.btnPrimary : ThreadInk.well2, in: coreShape(8))
+                .background(ready ? ThreadInk.accent(paneAccent) : ThreadInk.well2, in: coreShape(8))
                 .contentShape(coreShape(8))
         }
         .buttonStyle(.plain)

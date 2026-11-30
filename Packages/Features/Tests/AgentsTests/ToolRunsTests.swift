@@ -129,7 +129,7 @@ struct ToolRunsTests {
     @MainActor @Test func liveAndStartLinesNeverSayThinking() {
         #expect(LiveWords.working(seconds: 72, cost: 180_000) == "Working · 1:12 · $0.18 so far")
         #expect(LiveWords.working(seconds: 5, cost: nil) == "Working · 0:05")
-        #expect(LiveWords.answer(seconds: 23) == "Waiting for Your Answer · 0:23")
+        #expect(LiveWords.answer(seconds: 23) == "Waiting for you · 0:23")
         #expect(LiveWords.starting(runner: "mac-studio", resuming: false) == "Starting on mac-studio…")
         #expect(!LiveWords.starting(runner: "x", resuming: true).contains("Thinking"))
         #expect(LiveWords.home("/Users/ahmed/code/orbit-web") == "~/code/orbit-web")

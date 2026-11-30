@@ -73,6 +73,12 @@ struct SessionHero: View {
         .accessibilityIdentifier("session-panel-toggle")
     }
 
+    /// A session nobody has written in yet is a "New Session", not a tool and a time.
+    private var headTitle: String {
+        let said = model.transcripts[session.id]?.entries.contains { if case .user = $0.kind { true } else { false } } ?? true
+        return !said && model.canWrite(session) && session.title == nil ? String(localized: "New Session", bundle: .module) : model.title(session)
+    }
+
     private func startRename() {
         draft = model.title(session)
         renaming = true
@@ -98,7 +104,7 @@ struct SessionHero: View {
                 Button("Save", action: commitRename).buttonStyle(CoreButtonStyle(.prominent, size: .small))
                     .environment(\.coreKeycap, "⏎")
             } else {
-                Text(model.title(session)).coreFont(size: 13.5, weight: .semibold).lineLimit(1)
+                Text(headTitle).coreFont(size: 13.5, weight: .semibold).lineLimit(1)
                     .truncationMode(.tail).layoutPriority(0)
                 Text(contextLine).coreFont(size: 12.5).foregroundStyle(ThreadInk.ink3).lineLimit(1)
                     .truncationMode(.tail).layoutPriority(1).help(contextHelp)

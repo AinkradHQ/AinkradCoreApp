@@ -175,15 +175,18 @@ enum AgentsSnapshots {
         // v5: the session panel on each tab, the showcase (plan, images, tables), the composer's menus and queue, and the
         // sidebar while it loads or fails.
         UserDefaults.standard.set(true, forKey: "agents.sessionPanel")
-        for tab in ["changes", "files", "terminal", "plan"] {
+        for tab in ["review", "files", "terminal", "plan", "tasks", "context"] {
             UserDefaults.standard.set(tab, forKey: "agents.panel.tab")
-            only { a.openSession(tab == "plan" ? showcase : id(13)) }
+            only { a.openSession(["plan", "tasks", "context"].contains(tab) ? showcase : id(13)) }
             await shot("panel-\(tab)", wait: 1.5)
         }
         UserDefaults.standard.set(false, forKey: "agents.sessionPanel")
-        UserDefaults.standard.set("changes", forKey: "agents.panel.tab")
+        UserDefaults.standard.set("review", forKey: "agents.panel.tab")
         only { a.openSession(showcase) }
         await shot("showcase", wait: 2)
+        // v6: a question from the AI session, in the composer.
+        only { a.openSession(id(21)) }
+        await shot("question", wait: 2)
         // The showcase session has a real folder on this Mac, so "@" has files to list.
         for (draft, name) in [("/co", "slash"), ("@", "mention")] {
             a.drafts[showcase] = draft

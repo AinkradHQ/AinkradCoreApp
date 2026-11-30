@@ -6,6 +6,7 @@ import Foundation
 /// data in the session"), so each renderer can be seen and checked in one place.
 extension FakeAgentsAPI {
     public static func addShowcase(to api: FakeAgentsAPI, now: Date = Date()) {
+        addQuestion(to: api, now: now)
         let photo = demoImage("showcase-screenshot", hue: 0.55)
         let chart = demoImage("showcase-chart", hue: 0.38, bars: true)
         var s = AgentSessionInfo(
@@ -214,6 +215,23 @@ extension FakeAgentsAPI {
                 """),
             .turnEnded(costMicros: 1_480_000, tokens: 88_400),
         ]
+    }
+
+    /// A session waiting on a question from the AI session (AskUserQuestion), so the walk shows the question in the composer.
+    static func addQuestion(to api: FakeAgentsAPI, now: Date) {
+        let q = AgentSessionInfo(
+            id: "as_01JC4X7Q3MZ8N5V2K9R021", runner: "d_mac", harness: "claude", state: .running, outcome: nil,
+            createdAt: now.addingTimeInterval(-300), updatedAt: now.addingTimeInterval(-10), endedAt: nil, lastSeq: 0,
+            usage: AgentUsageInfo(input: 21_000, output: 3_100, costMicros: 210_000), index: 21, policy: "ask")
+        let input = #"{"questions":[{"question":"Where should the rate-limit counters live?","header":"Store","multiSelect":false,"options":[{"label":"Redis (Recommended)","description":"Shared by every server; survives restarts. You already run it for sessions."},{"label":"In memory","description":"Simplest; each server counts on its own and resets on deploy."},{"label":"Postgres","description":"No new service, but adds a write on every login."}]},{"question":"How long should the window be?","header":"Window","multiSelect":false,"options":[{"label":"1 minute","description":"Matches your spec."},{"label":"5 minutes","description":"Gentler on people who mistype."}]}]}"#
+        api.add(
+            q,
+            entries: [
+                .started(harness: "claude", resumed: false),
+                .user("Add a rate limit to the login endpoint. Ask me if anything is unclear."),
+                .assistant("Two choices change how this is built, so I'd like your call before I write it."),
+                .approvalRequest(id: "aq1", tool: "AskUserQuestion", input: input, timeoutSecs: 600),
+            ])
     }
 
     /// Turn 3: the runner restarted mid-session and it resumed; the last step waits on your approval.

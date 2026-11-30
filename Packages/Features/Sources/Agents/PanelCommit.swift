@@ -60,7 +60,7 @@ struct ScopeBar: View {
                 Text("\(reviewed) of \(total) reviewed").coreFont(size: MacTextSize.meta).monospacedDigit()
                     .foregroundStyle(palette.text2)
                 Spacer(minLength: 0)
-                Button("Revert All…", action: revertAll).buttonStyle(CoreButtonStyle(.quietDanger, size: .small))
+                Button("Revert All…", action: revertAll).buttonStyle(CoreButtonStyle(.plain, size: .small))
                     .fixedSize().disabled(total == 0).help(total == 0 ? "No files to put back" : "Put every listed file back")
                 Button("Accept All", action: acceptAll).buttonStyle(CoreButtonStyle(.secondary, size: .small))
                     .environment(\.coreKeycap, "⇧A").fixedSize().disabled(total == 0)

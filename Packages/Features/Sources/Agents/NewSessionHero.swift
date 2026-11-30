@@ -47,11 +47,11 @@ struct NewSessionHero: View {
             VStack(spacing: 8) {
                 ComposerView(model: model, session: session, focused: focused, command: command)
                 HStack(spacing: Space.s2) {
-                    Button("Advanced…") { model.openNewSession(advanced: true) }
+                    Spacer(minLength: 0)
+                    Button("Options…") { model.openNewSession(advanced: true) }
                         .buttonStyle(CoreButtonStyle(.plain, size: .small)).environment(\.coreKeycap, "⌥↩")
                         .keyboardShortcut(.return, modifiers: .option)
                         .help("Choose the tool, runner, folder or repo, model, account order and budget (⌥↩)")
-                    Spacer(minLength: 0)
                 }
                 .readingColumn().padding(.horizontal, Space.s4)
             }
