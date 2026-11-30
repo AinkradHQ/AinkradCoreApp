@@ -2,74 +2,99 @@ import CoreUI
 import SwiftUI
 
 /// The Runs page (Core 0.10, E11-3), as in `Designs/core/0-10/screens/21-projects.html`: configurations, their environments,
-/// the live run with its log, and the history. A Core older than minor 95 has no run configurations, so it keeps the earlier
-/// Run page; "Setup and secrets" reaches that page (the run spec and the project's secrets) from here.
+/// the live run with its log, and the history. One run model: the project's own setup is the first configuration, the
+/// "Default" (the header Start runs it, Edit Setup changes it), and its secrets are in the Environment tab. A Core older than
+/// minor 95 has no run configurations, so it keeps the earlier Run page.
 struct RunsPage: View {
     let model: ProjectsModel
     let project: ProjectItem
     @State private var runs: RunConfigsModel
-    @State private var setup = false
-    @State private var settled = false
 
     init(model: ProjectsModel, project: ProjectItem) {
         self.model = model
         self.project = project
-        _runs = State(initialValue: RunConfigsModel(model: model, projectID: project.id))
+        let runs = RunConfigsModel(model: model, projectID: project.id)
+        #if DEBUG
+        if let t = model.demoRunTab { runs.tab = t }
+        runs.selected = model.demoRunSelected
+        #endif
+        _runs = State(initialValue: runs)
     }
 
     var body: some View {
-        if model.configsService == nil || setup {
-            VStack(alignment: .leading, spacing: Space.s2) {
-                if setup {
-                    HStack {
-                        BackButton("Runs") { setup = false }
-                        Spacer(minLength: 0)
-                    }
-                }
-                RunPage(model: model, project: project)
-            }
+        if model.configsService == nil {
+            RunPage(model: model, project: project)
         } else {
-            VStack(spacing: Space.s2) {
-                head
+            ModulePage(
+                title: "Run setup", sub: "Start things, control their environment, and watch them run.", module: .run
+            ) {
+                CoreTabs(
+                    "Runs view", tabs: RunConfigsModel.Tab.allCases.map { CoreTab($0, $0.title) },
+                    selection: Binding(get: { runs.tab }, set: { runs.tab = $0 }))
+            } content: {
+                // The tabs cross-fade; nothing slides, so the page never moves under the pointer.
                 Group {
                     switch runs.tab {
                     case .configs: ConfigurationsTab(runs: runs, project: project)
-                    case .environment: EnvironmentTab(runs: runs)
+                    case .environment: EnvironmentTab(runs: runs, project: project)
                     case .live: LiveRunsTab(runs: runs, project: project)
                     case .history: HistoryTab(runs: runs, project: project)
                     }
                 }
-                .coreRise(settled, 0)
+                .id(runs.tab)
+                .transition(.opacity)
+                .animation(Motion.out(Motion.ui), value: runs.tab)
             }
-            .onAppear { settled = true }
+            // An edit made less than a second ago still saves when the page closes, and one held back by a lost connection
+            // saves when the Core is back.
+            .onDisappear { Task { [runs] in await runs.flushAll() } }
+            .onChange(of: model.stale == nil) { _, back in if back, runs.hasPending { Task { await runs.flushAll() } } }
             .task(id: project.id) { await runs.load() }
             // The Core says a run changed: the runs are read again now.
-            .task(id: model.runTick) { if runs.loaded { await runs.refreshHistory() } }
+            .task(id: model.tick(project.id)) {
+                if runs.loaded {
+                    await runs.refreshHistory()
+                    await runs.setup.refreshRun()
+                }
+            }
             .task(id: runs.tab) {
                 if runs.tab == .live || runs.tab == .history { await runs.watchLive() }
             }
             .accessibilityIdentifier("project-page-Run")
         }
     }
+}
 
-    private var head: some View {
-        HStack(spacing: Space.s3) {
-            VStack(alignment: .leading, spacing: Space.s1) {
-                Text("Runs").coreFont(size: MacTextSize.title, weight: .semibold).accessibilityAddTraits(.isHeader)
-                Text("Start things, control their environment, and watch them run.")
-                    .foregroundStyle(GlassInk.secondary)
-            }
-            Spacer(minLength: 0)
-            CoreSegmented(
-                "Runs view", segments: RunConfigsModel.Tab.allCases.map { CoreSegment($0, $0.title) },
-                selection: Binding(get: { runs.tab }, set: { runs.tab = $0 }))
-            Button("Setup and secrets") { setup = true }
-                .buttonStyle(CoreButtonStyle(.secondary, size: .small))
-                .help("The run spec and the project's secrets")
-        }
-        .padding(Space.s3)
-        .frame(maxWidth: .infinity)
-        .coreWell(radius: Radius.pane)
+/// A titled section of the Run setup pages: CoreUI's `GlassSection` (icon tile, title, line, action at the end) in the
+/// pane's accent.
+struct RunSection<Accessory: View, Content: View>: View {
+    let title: String
+    let sub: String?
+    let symbol: String
+    let accessory: Accessory
+    let content: Content
+    @Environment(\.coreAccent) private var accent
+
+    init(
+        title: String, sub: String? = nil, symbol: String, @ViewBuilder accessory: () -> Accessory,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.sub = sub
+        self.symbol = symbol
+        self.accessory = accessory()
+        self.content = content()
+    }
+
+    var body: some View {
+        GlassSection(
+            title, sub: sub, symbol: symbol, hue: GlassInk.accent(accent), accessory: { accessory }, content: { content })
+    }
+}
+
+extension RunSection where Accessory == EmptyView {
+    init(_ title: String, sub: String? = nil, symbol: String, @ViewBuilder content: () -> Content) {
+        self.init(title: title, sub: sub, symbol: symbol, accessory: { EmptyView() }, content: content)
     }
 }
 
@@ -100,6 +125,7 @@ func runsMono(_ s: String) -> some View {
 /// "started 2 minutes ago", "4 minutes ago".
 func runsAgo(_ d: Date?, now: Date = Date()) -> String {
     guard let d else { return "" }
+    if abs(now.timeIntervalSince(d)) < 60 { return "just now" }
     let f = RelativeDateTimeFormatter()
     f.unitsStyle = .full
     return f.localizedString(for: d, relativeTo: now)
@@ -114,7 +140,7 @@ struct ConfigurationsTab: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.s2) {
-            list.frame(width: Space.s8 * 9)
+            list.frame(width: Space.s8 * 11)
             detail
         }
         .frame(maxHeight: .infinity)
@@ -128,15 +154,15 @@ struct ConfigurationsTab: View {
     }
 
     private var list: some View {
-        Island(
-            title: "Configurations",
+        RunSection(
+            title: "Configurations", symbol: "bolt",
             accessory: {
                 Button {
                     Task { await runs.create() }
                 } label: {
                     Label("New", systemImage: "plus")
                 }
-                .buttonStyle(CoreButtonStyle(.secondary, size: .small)).disabled(runs.model.readOnly || runs.busy)
+                .buttonStyle(CoreButtonStyle(.secondary)).disabled(runs.model.readOnly || runs.busy)
             }
         ) {
             if let e = runs.loadError {
@@ -144,14 +170,15 @@ struct ConfigurationsTab: View {
                     Button("Try Again") { Task { await runs.load() } }.buttonStyle(
                         CoreButtonStyle(.secondary, size: .small))
                 }
-            } else if runs.configs.isEmpty && runs.loaded {
-                Text(
-                    "No configurations yet. Add one to start this project's code with its own command and environment."
-                )
-                .foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                ScrollView {
+                GlassScroll {
                     VStack(spacing: Space.s1) {
+                        CoreRow(
+                            RunConfigsModel.defaultName, subtitle: runs.defaultLine, symbol: "square.stack.3d.up",
+                            selected: runs.selected == nil, action: { runs.selected = nil }
+                        ) {
+                            if runs.defaultRun != nil { StateBadge("Running", tone: .run, symbol: "bolt") }
+                        }
                         ForEach(runs.configs) { c in
                             CoreRow(
                                 c.name, subtitle: c.command, symbol: "bolt", selected: runs.selectedConfig?.id == c.id,
@@ -159,8 +186,15 @@ struct ConfigurationsTab: View {
                             ) {
                                 if runs.isLive(c) { StateBadge("Running", tone: .run, symbol: "bolt") }
                             }
+                            .transition(.opacity)
+                        }
+                        if runs.configs.isEmpty && runs.loaded {
+                            Text("Add a configuration to start this project's code with its own command and environment.")
+                                .foregroundStyle(GlassInk.secondary).fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, Space.s2)
                         }
                     }
+                    .animation(Motion.out(Motion.ui), value: runs.configs.map(\.id))
                 }
             }
         }
@@ -168,21 +202,21 @@ struct ConfigurationsTab: View {
 
     @ViewBuilder private var detail: some View {
         if let c = runs.selectedConfig {
-            Island(
-                title: c.name,
+            RunSection(
+                title: c.name, symbol: "bolt",
                 accessory: {
                     Button {
                         Task { await runs.duplicate(c) }
                     } label: {
                         Label("Duplicate", systemImage: "doc.on.doc")
                     }
-                    .buttonStyle(CoreButtonStyle(.plain, size: .small)).disabled(runs.model.readOnly || runs.busy)
+                    .buttonStyle(CoreButtonStyle(.plain)).disabled(runs.model.readOnly || runs.busy)
                     Button {
                         deleting = true
                     } label: {
                         Label("Delete", systemImage: "trash")
                     }
-                    .buttonStyle(CoreButtonStyle(.plain, size: .small)).disabled(runs.model.readOnly || runs.busy)
+                    .buttonStyle(CoreButtonStyle(.plain)).disabled(runs.model.readOnly || runs.busy)
                     if runs.envs.count > 1 {
                         CoreSelect(
                             nil, selection: Binding(get: { runs.runEnv }, set: { runs.runEnvChoice = $0 }),
@@ -190,19 +224,19 @@ struct ConfigurationsTab: View {
                                 CoreSelectOption($0, $0, note: $0 == runs.defaultEnv ? "Default" : nil)
                             }
                         )
-                        .frame(width: Space.s8 * 4).help("The environment Run starts in")
+                        .frame(width: Space.s8 * 5).help("The environment Run starts in")
                     }
                     Button {
                         Task { await runs.start(c, project: project) }
                     } label: {
                         Label("Run", systemImage: "play")
                     }
-                    .buttonStyle(CoreButtonStyle(.prominent, size: .small, busy: runs.busy))
+                    .buttonStyle(CoreButtonStyle(.prominent, busy: runs.busy))
                     .disabled(runs.model.readOnly || runs.busy || !runs.model.canControl(project))
                     .help("Run \(c.name) in \(runs.runEnv)")
                 }
             ) {
-                ScrollView {
+                GlassScroll {
                     VStack(alignment: .leading, spacing: Space.s4) {
                         ConfigForm(runs: runs, config: c).id(c.id)
                         if let e = runs.writeError { CoreFieldError(e) }
@@ -211,9 +245,7 @@ struct ConfigurationsTab: View {
                 }
             }
         } else {
-            Island("Configuration") {
-                Text("Pick a configuration, or add one.").foregroundStyle(GlassInk.secondary)
-            }
+            DefaultDetail(runs: runs, project: project)
         }
     }
 
@@ -221,11 +253,11 @@ struct ConfigurationsTab: View {
         HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
             Image(systemName: "info.circle").foregroundStyle(GlassInk.secondary).accessibilityHidden(true)
             Text("Uses the \(runs.envs.joined(separator: " and ")) environments.").foregroundStyle(GlassInk.secondary)
-            Button("Edit environment") { runs.tab = .environment }
+            Button("Edit Environment") { runs.tab = .environment }
                 .buttonStyle(CoreButtonStyle(.plain, size: .small))
         }
         .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-        .coreCard(GlassInk.well, radius: Radius.cardMac)
+        .coreWell(radius: Radius.cardMac)
     }
 }
 

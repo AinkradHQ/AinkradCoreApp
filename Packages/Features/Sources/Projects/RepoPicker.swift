@@ -1,3 +1,4 @@
+import AppKit
 import CoreUI
 import SwiftUI
 
@@ -16,25 +17,77 @@ struct RepoPicker: View {
     let model: ProjectsModel
     @Binding var picked: Set<String>
     @Binding var pasted: [PickRepo]
-    var height: CGFloat = Space.s8 * 7
+    /// nil: the list takes all the room it is given (the wizard).
+    var height: CGFloat? = Space.s8 * 7
     /// The repos the project already has: shown as such and left out of the picks.
     var existing: [RepoItem] = []
     @State private var query = ""
+    @FocusState private var searching: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s2) {
-            CoreTextField(
-                picked.isEmpty ? "Repos from GitHub" : "Repos from GitHub · \(picked.count) selected",
-                placeholder: "Search your repos or paste a link", text: $query, onSubmit: addTypedLink)
+            searchField
+            selectionLine
             list
         }
         .task { await model.loadCatalog() }
-        // The Core searches all of GitHub's repos for what is typed, once typing pauses.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await model.recheckCatalog() }
+        }
+        // What is typed filters the list at once; after a pause the Core also searches GitHub, and adds what it finds.
         .task(id: query) {
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await Task.sleep(for: .milliseconds(400))
             if !Task.isCancelled { await model.searchCatalog(query) }
         }
     }
+
+    /// A search field like Finder's: magnifier, the text, then what it found (or that GitHub is being asked), and a clear.
+    private var searchField: some View {
+        HStack(spacing: Space.s2) {
+            Image(systemName: "magnifyingglass").coreFont(size: MacTextSize.body, weight: .medium)
+                .foregroundStyle(GlassInk.secondary).accessibilityHidden(true)
+            TextField(
+                "", text: $query, prompt: Text("Search your repos or paste a link").foregroundStyle(GlassInk.secondary)
+            )
+            .textFieldStyle(.plain).focused($searching).onSubmit(addTypedLink)
+            .accessibilityLabel("Search repos")
+            if !trimmed.isEmpty {
+                Text(searchNote).coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary)
+                    .monospacedDigit().contentTransition(.opacity).lineLimit(1).fixedSize()
+                CoreIconButton(symbol: "xmark", label: "Clear the search") { query = "" }
+            }
+        }
+        .padding(.horizontal, Space.s3).frame(height: MacSize.controlLg)
+        .coreFieldSurface(focused: searching)
+        .onExitCommand { if query.isEmpty { searching = false } else { query = "" } }
+        .animation(Motion.out(Motion.hover), value: trimmed.isEmpty)
+        .onAppear { searching = true }
+    }
+
+    private var trimmed: String { query.trimmingCharacters(in: .whitespaces) }
+    private var shownCount: Int { groups.reduce(0) { $0 + $1.repos.count } }
+    private var searchNote: String {
+        if model.catalogBusy { return "Searching GitHub…" }
+        return shownCount == 1 ? "1 repo" : "\(shownCount) repos"
+    }
+
+    /// How many are picked, with a way to clear them; the line keeps its height so nothing below jumps.
+    private var selectionLine: some View {
+        HStack(spacing: Space.s2) {
+            Text(picked.isEmpty ? "Pick one or more" : picked.count == 1 ? "1 selected" : "\(picked.count) selected")
+                .coreFont(size: MacTextSize.meta, weight: .semibold).foregroundStyle(GlassInk.secondary)
+                .contentTransition(.numericText()).monospacedDigit()
+            if !picked.isEmpty {
+                Button("Clear") { picked.removeAll() }.buttonStyle(CoreButtonStyle(.plain, size: .small))
+                    .transition(.opacity)
+            }
+            Spacer()
+        }
+        .frame(height: MacSize.controlSm)
+        .animation(Motion.out(Motion.ui), value: picked.count)
+    }
+
+    private var shownIDs: [String] { groups.flatMap { $0.repos.map(\.id) } }
 
     private func has(_ r: PickRepo) -> Bool { existing.contains { ProjectRules.same($0.remoteURL, r.url) } }
 
@@ -70,13 +123,13 @@ struct RepoPicker: View {
     /// The search text, when it is a repo link that is not in the list yet.
     private var typedLink: PickRepo? {
         guard let r = ProjectRules.repo(fromLink: query) else { return nil }
-        if pasted.contains(where: { $0.url == r.url }) { return nil }
-        if case .ready(let all) = catalogState, all.contains(where: { $0.url == r.url }) { return nil }
+        if pasted.contains(where: { ProjectRules.same($0.url, r.url) }) { return nil }
+        if case .ready(let all) = catalogState, all.contains(where: { ProjectRules.same($0.url, r.url) }) { return nil }
         return PickRepo(org: "Pasted links", name: r.name, url: r.url)
     }
 
     private var list: some View {
-        ScrollView {
+        GlassScroll {
             VStack(alignment: .leading, spacing: Space.s1) {
                 if let why = linkProblem { CoreFieldError(why).padding(Space.s2) }
                 if let link = typedLink, !has(link) {
@@ -102,35 +155,37 @@ struct RepoPicker: View {
                             Button("Connect GitHub") { model.connectGithub() }
                                 .buttonStyle(CoreButtonStyle(.secondary, size: .small))
                         } else {
-                            Button("Try again") { Task { await model.loadCatalog() } }
+                            Button("Try Again") { Task { await model.loadCatalog() } }
                                 .buttonStyle(CoreButtonStyle(.secondary, size: .small))
                         }
                     }
                     .padding(Space.s2)
-                case .ready where groups.isEmpty && typedLink == nil && !model.catalogBusy:
-                    Text("No repo matches “\(query)”.").foregroundStyle(GlassInk.secondary).padding(Space.s2)
+                case .ready where groups.isEmpty && typedLink == nil:
+                    Text(model.catalogBusy ? "Searching GitHub for “\(trimmed)”…" : "No repo matches “\(trimmed)”.")
+                        .foregroundStyle(GlassInk.secondary).padding(Space.s3)
                 default: EmptyView()
                 }
                 ForEach(groups, id: \.org) { g in
                     Text(g.org).coreFont(size: MacTextSize.meta, weight: .semibold).foregroundStyle(GlassInk.secondary)
-                        .padding(.horizontal, Space.s2).padding(.top, Space.s2)
+                        .padding(.horizontal, Space.s3).padding(.top, Space.s3).padding(.bottom, Space.s1)
                         .accessibilityAddTraits(.isHeader)
-                    ForEach(g.repos) { r in row(r) }
+                    ForEach(g.repos) { r in row(r).transition(.opacity) }
                 }
                 more
             }
             .padding(Space.s1)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .scrollIndicators(.never)
-        .frame(height: height)
-        .coreCard(GlassInk.well, radius: Radius.cardMac)
+        .animation(Motion.out(Motion.ui), value: shownIDs)
+        .frame(minHeight: height ?? Space.s8 * 4, maxHeight: height ?? .infinity)
+        .coreWell(radius: Radius.cardMac)
         .clipShape(coreShape(Radius.cardMac))
     }
 
-    /// "Show more" for the next page, and the word that GitHub holds more than the Core reads.
+    /// "Show More" for the next page, and the word that GitHub holds more than the Core reads.
     @ViewBuilder private var more: some View {
         if model.catalogHasMore {
-            Button("Show more") { Task { await model.moreCatalog() } }
+            Button("Show More") { Task { await model.moreCatalog() } }
                 .buttonStyle(CoreButtonStyle(.secondary, size: .small)).disabled(model.catalogBusy)
                 .padding(Space.s2)
         }
@@ -143,21 +198,14 @@ struct RepoPicker: View {
     /// A checkbox and a row: either one toggles the repo. A repo the project already has is marked and cannot be picked.
     @ViewBuilder private func row(_ r: PickRepo) -> some View {
         if has(r) {
-            CoreRow(r.name, subtitle: "Already in this project", symbol: "checkmark").opacity(0.6)
-                .padding(.leading, Space.s8)
+            RepoPickRow(repo: r, detail: "Already in this project", on: true, run: nil).opacity(0.6)
         } else {
             pickRow(r)
         }
     }
 
     private func pickRow(_ r: PickRepo) -> some View {
-        let on = picked.contains(r.id)
-        return ZStack(alignment: .leading) {
-            CoreRow(r.name, subtitle: r.detail(now: now), selected: on) { toggle(r) }
-                .padding(.leading, Space.s8)
-            CoreCheckbox("", isOn: Binding(get: { on }, set: { _ in toggle(r) }))
-                .padding(.leading, Space.s3).accessibilityHidden(true)
-        }
+        RepoPickRow(repo: r, detail: r.detail(now: now), on: picked.contains(r.id)) { toggle(r) }
     }
 
     private func toggle(_ r: PickRepo) {
@@ -167,8 +215,35 @@ struct RepoPicker: View {
     /// Return in the search field: a typed link becomes a picked row.
     private func addTypedLink() {
         guard let link = typedLink else { return }
+        if let listed = model.listed(link.url) {
+            picked.insert(listed.id)
+            query = ""
+            return
+        }
         pasted.append(link)
         picked.insert(link.id)
         query = ""
+    }
+}
+
+/// One repo in the picker: the check at the left (as in Terminals' New terminal), the name and detail beside it, on a row
+/// surface; the whole row toggles it.
+private struct RepoPickRow: View {
+    let repo: PickRepo
+    let detail: String
+    let on: Bool
+    let run: (() -> Void)?
+    @Environment(\.corePalette) private var palette
+
+    var body: some View {
+        CoreCheckbox(
+            repo.name, detail: detail.isEmpty ? nil : detail, isOn: Binding(get: { on }, set: { _ in run?() }),
+            icon: "shippingbox"
+        )
+        .padding(.horizontal, Space.s3).padding(.vertical, Space.s2)
+        .frame(maxWidth: .infinity, minHeight: MacSize.controlLg + Space.s2, alignment: .leading)
+        .background(on && run != nil ? palette.navActive : palette.glassCard, in: coreShape(Radius.row))
+        .disabled(run == nil)
+        .accessibilityValue(on ? "selected" : "not selected")
     }
 }

@@ -1,43 +1,29 @@
 import SwiftUI
 
 /// Thinking and running tools: a short blue bar whose segment slides along its track, never a spinner or bouncing dots.
-/// Under Reduce Motion the segment rests in the middle and breathes through opacity. Decorative: put the words ("Thinking") beside it.
+/// Under Reduce Motion the segment rests in the middle and the bar breathes in opacity. Decorative: put the words ("Thinking") beside it.
 public struct CoreWorkingBar: View {
     @Environment(\.coreAccent) private var accent
     let width: CGFloat
     @Environment(\.corePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduce
-    @State private var beat = false
 
     public init(width: CGFloat = Space.s8 + Space.s6) { self.width = width }
 
     public var body: some View {
         let seg = width * 0.4
-        Group {
-            if reduce {
-                // Reduce Motion: the segment rests in the middle and breathes through opacity (same beat as CoreBusyBar).
-                coreShape(Space.s1 / 2).fill(palette.track)
-                    .overlay {
-                        coreShape(Space.s1 / 2).fill(GlassInk.accent(accent)).frame(width: seg)
-                            .opacity(beat ? 1 : 0.4)
-                            .animation(.easeInOut(duration: Motion.tick).repeatForever(autoreverses: true), value: beat)
-                    }
-                    .onAppear { beat = true }
-            } else {
-                TimelineView(.animation) { ctx in
-                    // A 1.2 s sweep eased at both ends: calm travel, not a tick. No pointer input anywhere.
-                    let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 1.2
-                    let p = (1 - cos(t * 2 * .pi)) / 2
-                    coreShape(Space.s1 / 2).fill(palette.track)
-                        .overlay(alignment: .leading) {
-                            coreShape(Space.s1 / 2).fill(GlassInk.accent(accent)).frame(width: seg).offset(
-                                x: (width - seg) * p)
-                        }
+        TimelineView(.animation(paused: reduce)) { ctx in
+            // A 1.2 s sweep eased at both ends: calm travel, not a tick. No pointer input anywhere.
+            let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 1.2
+            let p = reduce ? 0.5 : (1 - cos(t * 2 * .pi)) / 2
+            coreShape(Space.s1 / 2).fill(palette.track)
+                .overlay(alignment: .leading) {
+                    coreShape(Space.s1 / 2).fill(GlassInk.accent(accent)).frame(width: seg).offset(x: (width - seg) * p)
                 }
-            }
         }
         .frame(width: width, height: Space.s1)
         .clipShape(coreShape(Space.s1 / 2))
+        .coreBreathing(reduce)
         .accessibilityHidden(true)
     }
 }

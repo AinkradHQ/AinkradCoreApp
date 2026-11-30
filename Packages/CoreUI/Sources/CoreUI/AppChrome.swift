@@ -125,13 +125,17 @@ public struct AppActionTile: View {
     let hue: Color
     let prominent: Bool
     let pulse: Bool
+    let help: String?
     let run: () -> Void
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.isEnabled) private var enabled
+    /// `help` replaces the tooltip (a disabled tile can say why).
     public init(
         title: String, symbol: String, key: String, hue: Color, prominent: Bool = false, pulse: Bool = false,
-        run: @escaping () -> Void
+        help: String? = nil, run: @escaping () -> Void
     ) {
+        self.help = help
         self.title = title
         self.symbol = symbol
         self.key = key
@@ -140,25 +144,28 @@ public struct AppActionTile: View {
         self.pulse = pulse
         self.run = run
     }
+    /// Graphite is a light tile with a dark label at night (the grey fill with white text read as disabled).
+    private var graphite: Bool { hue == CoreAccent.graphite.fill }
     public var body: some View {
         Button(action: run) {
             HStack(spacing: Space.s2) {
                 Image(systemName: symbol).coreFont(size: MacTextSize.body, weight: .semibold)
                     .coreEnterBounce(hovering)
-                    .symbolEffect(.pulse, options: .repeating, isActive: pulse && !reduce)
+                    .corePulse(pulse)
                 Text(title).coreFont(size: MacTextSize.body, weight: .semibold).lineLimit(1)
             }
-            .foregroundStyle(prominent || pulse ? .white : GlassInk.primary)
+            .foregroundStyle(prominent || pulse ? (graphite ? CoreAccent.buttonInk(.graphite) : .white) : GlassInk.primary)
             .padding(.horizontal, Space.s3).frame(height: MacSize.controlMd + 4)
             .background(
-                prominent || pulse ? hue.opacity(hovering ? 0.9 : 1) : hovering ? GlassInk.wellHover : GlassInk.well,
+                prominent || pulse ? (graphite ? CoreAccent.buttonFill(.graphite) : hue).opacity(hovering ? 0.9 : 1) : hovering ? GlassInk.wellHover : GlassInk.well,
                 in: coreShape(Radius.control)
             )
             .contentShape(coreShape(Radius.control))
         }
         .buttonStyle(CoreTilePress())
         // The key runs it; it shows in the tooltip, not on the tile (Ahmed, 2026-11-15).
-        .help(key.isEmpty ? title : "\(title)  \(key)")
+        .help(help ?? (key.isEmpty ? title : "\(title)  \(key)"))
+        .coreDimWhenDisabled(enabled)
         .fixedSize()
         .onHover { hovering = $0 }
         .animation(Motion.out(Motion.hover), value: hovering)
@@ -325,16 +332,21 @@ public struct SurfaceModeTabs: View {
 public struct SettingRow<Content: View>: View {
     let title: String
     let symbol: String
+    let labelWidth: CGFloat
     let content: Content
-    public init(_ title: String, symbol: String, @ViewBuilder content: () -> Content) {
+    /// `labelWidth` is 96 pt unless a longer name needs more room.
+    public init(
+        _ title: String, symbol: String, labelWidth: CGFloat = 96, @ViewBuilder content: () -> Content
+    ) {
         self.title = title
         self.symbol = symbol
+        self.labelWidth = labelWidth
         self.content = content()
     }
     public var body: some View {
         HStack(spacing: Space.s3) {
             Label(title, systemImage: symbol).coreFont(size: MacTextSize.body, weight: .semibold)
-                .frame(width: 96, alignment: .leading)
+                .frame(width: labelWidth, alignment: .leading)
             content
         }
     }

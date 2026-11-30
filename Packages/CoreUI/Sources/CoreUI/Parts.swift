@@ -114,7 +114,7 @@ public struct BackButton: View {
     }
 }
 
-/// One choice among a few, as a rounded rectangle: the chosen one gets the blue edge and a lifted fill. No radio circle.
+/// One choice among a few, as a rounded rectangle: the chosen one gets a lifted fill and a check. No radio circle.
 /// Put several in a `VStack(spacing: 2)`; the trailing view carries a state or a count.
 public struct RadioRow<Trailing: View>: View {
     let title: String
@@ -123,6 +123,7 @@ public struct RadioRow<Trailing: View>: View {
     let selected: Bool
     let action: () -> Void
     let trailing: Trailing
+    @Environment(\.corePalette) private var palette
 
     public init(
         _ title: String, subtitle: String? = nil, symbol: String? = nil, selected: Bool, action: @escaping () -> Void,
@@ -149,6 +150,10 @@ public struct RadioRow<Trailing: View>: View {
                 }
                 Spacer(minLength: Space.s2)
                 trailing
+                if selected {
+                    Image(systemName: "checkmark").coreFont(size: MacTextSize.meta, weight: .semibold)
+                        .foregroundStyle(palette.primary).accessibilityHidden(true)
+                }
             }
             .padding(.horizontal, Space.s3).padding(.vertical, Space.s2)
             .frame(minHeight: Space.s8 + Space.s2)
@@ -199,7 +204,6 @@ private struct RadioRowSurface: View {
         configuration.label
             .foregroundStyle(palette.text)
             .background(selected ? palette.uDimHover : hover || pressed ? palette.uDim : .clear, in: shape)
-            .overlay { if selected { shape.strokeBorder(palette.primary, lineWidth: 1.5) } }
             .coreDimWhenDisabled(enabled)
             .scaleEffect(pressed && !reduce ? 0.985 : 1)
             .coreAnimation(Motion.press(Motion.press), value: pressed)

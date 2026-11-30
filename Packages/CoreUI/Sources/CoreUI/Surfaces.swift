@@ -36,7 +36,9 @@ private struct PanelModifier: ViewModifier {
         if solid {
             content.padding(padding).background(palette.panelStrong, in: coreShape(radius))
         } else {
+            // Night: a faint lift so the panel reads as a lighter surface over dark pages, whatever the Look.
             content.padding(padding)
+                .background(palette.isDay ? Color.clear : Color.white.opacity(0.05), in: coreShape(radius))
                 .modifier(
                     FrameModifier(radius: radius, rim: Space.s2, active: false, part: part, fill: true, edge: 0.3))
         }

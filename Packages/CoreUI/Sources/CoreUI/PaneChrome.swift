@@ -68,6 +68,7 @@ public struct CoreIconButton: View {
     let selected: Bool
     let action: () -> Void
     @Environment(\.corePalette) private var palette
+    @Environment(\.isEnabled) private var enabled
     @FocusState private var focused: Bool
     @State private var hovering = false
 
@@ -89,6 +90,7 @@ public struct CoreIconButton: View {
                 .contentShape(coreShape(Radius.control))
         }
         .buttonStyle(CoreTilePress())
+        .coreDimWhenDisabled(enabled)
         .focused($focused)
         .focusEffectDisabled()
         .coreFocusRing(focused && CoreInputMode.shared.navigating, radius: Radius.control, palette: palette)

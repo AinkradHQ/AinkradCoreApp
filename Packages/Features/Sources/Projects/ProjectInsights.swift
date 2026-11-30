@@ -1,3 +1,4 @@
+import Admin
 import Brain
 import CoreKit
 import Foundation
@@ -98,6 +99,13 @@ struct ProjectTuning: Equatable, Sendable {
     var roomName: String?
 }
 
+/// A Brain room as `GET /rooms` lists it: whether its lease is open (the Core reads a room's records only while it is) and how
+/// many things it holds. The overview is readable either way, the records are not.
+struct RoomState: Equatable, Sendable {
+    var open: Bool
+    var sources: Int
+}
+
 protocol ProjectInsightsService: Sendable {
     func code(project: Int64) async throws -> [CodeInfo]
     func usage(project: Int64) async throws -> UsageInfo
@@ -111,6 +119,10 @@ protocol ProjectInsightsService: Sendable {
     func unarchive(project: Int64) async throws
     /// The project's room overview (the Brain's own route); nil when the Brain has none or is off.
     func roomOverview(room: String) async throws -> RoomOverview?
+    /// Whether the room is open and how many things it holds (`GET /rooms`); nil when the Brain does not list it.
+    func roomState(room: String) async throws -> RoomState?
+    /// Opens the room for a while (`POST /rooms/{room}/open`, step-up), the way the Brain app does.
+    func openRoom(room: String) async throws
     /// Asks the Brain to write the room's overview again.
     func writeOverview(room: String) async throws
     /// Edits the instructions AI sessions read, and approves them (or not).
@@ -119,6 +131,8 @@ protocol ProjectInsightsService: Sendable {
 
 extension ProjectInsightsService {
     func roomOverview(room: String) async throws -> RoomOverview? { nil }
+    func roomState(room: String) async throws -> RoomState? { nil }
+    func openRoom(room: String) async throws {}
     func writeOverview(room: String) async throws {}
     func setInstructions(room: String, text: String, approved: Bool) async throws {}
 }
@@ -164,6 +178,14 @@ struct LiveProjectInsightsService: ProjectInsightsService {
                 RoomOverview.self,
                 from: try await call("GET", "/modules/brain/v1/rooms/\(LiveProjectRunService.seg(room))/overview"))
         } catch let f as RunFailure where f.status == 404 || f.status == 501 { return nil }
+    }
+
+    func roomState(room: String) async throws -> RoomState? {
+        InsightsWire.roomState(try await call("GET", "/modules/brain/v1/rooms"), room: room)
+    }
+
+    func openRoom(room: String) async throws {
+        _ = try await call("POST", "/modules/brain/v1/rooms/\(LiveProjectRunService.seg(room))/open")
     }
 
     func writeOverview(room: String) async throws {
@@ -268,6 +290,12 @@ enum InsightsWire {
         }
     }
 
+    /// One room of `GET /rooms` (`open`, `sources`); nil when it is not listed or the answer is not a list.
+    static func roomState(_ d: Data, room: String) -> RoomState? {
+        guard let rows = try? list(d), let r = rows.first(where: { $0["id"] as? String == room }) else { return nil }
+        return RoomState(open: r["open"] as? Bool ?? false, sources: int(r["sources"]))
+    }
+
     static func tuning(_ d: Data) throws -> ProjectTuning {
         let o = try object(d)
         return ProjectTuning(
@@ -298,11 +326,16 @@ final class ProjectInsightsModel {
     private(set) var changes: ChangesInfo?
     private(set) var knowledge: [KnownRecord]?
     private(set) var rules: [KnownRecord]?
+    /// The linked room's lease and size; nil until read, or when the Brain does not list it.
+    private(set) var roomState: RoomState?
+    private(set) var opening = false
     private(set) var docs: [SessionDocItem]?
     private(set) var notes: [LoreNoteLine]?
     private(set) var tuning = ProjectTuning()
     private(set) var tuningLoaded = false
     private(set) var environments: [String] = []
+    /// Why a read failed, by what was read (`changes`, `knowledge`); empty when they all worked.
+    private(set) var failures: [String: String] = [:]
 
     init(model: ProjectsModel, project: ProjectItem) {
         self.model = model
@@ -314,16 +347,42 @@ final class ProjectInsightsModel {
 
     func loadCode() async { if let s = service { code = try? await s.code(project: project.id) } }
     func loadUsage() async { if let s = service { usage = try? await s.usage(project: project.id) } }
-    func loadChanges() async { if let s = service { changes = try? await s.changes(project: project.id) } }
+    func loadChanges() async {
+        guard let s = service else { return }
+        do {
+            changes = try await s.changes(project: project.id)
+            failures["changes"] = nil
+        } catch { failures["changes"] = model.words(error) }
+    }
 
     func loadKnowledge() async {
         guard let s = service else { return }
-        let room = (try? await s.tuning(project: project.id))?.roomID
-        async let k = try? s.area("knowledge", room: room)
-        async let r = try? s.area("rules", room: room)
-        let (kk, rr) = await (k, r)
-        knowledge = kk.map { ProjectKnowledge.records($0, room: room) }
-        rules = rr.map { ProjectKnowledge.records($0, room: room) }
+        let room = (try? await s.tuning(project: project.id))?.roomID ?? project.live?.roomID ?? project.roomID
+        failures["knowledge"] = nil
+        if let room { roomState = try? await s.roomState(room: room) }
+        do { knowledge = ProjectKnowledge.records(try await s.area("knowledge", room: room), room: room) } catch {
+            knowledge = nil
+            failures["knowledge"] = model.words(error)
+        }
+        rules = (try? await s.area("rules", room: room)).map { ProjectKnowledge.records($0, room: room) }
+    }
+
+    /// Opens the linked room (Touch ID), then reads its records again.
+    func openRoom() async {
+        guard let room = project.live?.roomID ?? project.roomID, let s = service, !opening else { return }
+        opening = true
+        defer { opening = false }
+        do {
+            try await model.host.elevated("Open the \(project.name) room.", done: "opened", keepsEdit: false) {
+                try await s.openRoom(room: room)
+            }
+        } catch is AdminDeclined {
+            return
+        } catch {
+            model.host.shell.showToast(model.words(error), kind: .warn)
+            return
+        }
+        await loadKnowledge()
     }
 
     func loadDocs() async {
@@ -344,18 +403,27 @@ final class ProjectInsightsModel {
         tuningLoaded = true
     }
 
-    /// Saves one knob; the page shows the change at once and the Core's answer replaces it on the next load.
+    /// Saves one knob; the page shows the change at once and the Core's answer replaces it on the next load. The fetch interval
+    /// saves quietly; the default environment is a change to the project like any other, so it asks for Touch ID and reloads.
     func set(fetchInterval: Int? = nil, defaultEnvironment: String? = nil) async {
-        guard let s = service, model.mayWrite() else { return }
         let was = tuning
+        if let defaultEnvironment {
+            tuning.defaultEnvironment = defaultEnvironment
+            let patch = ProjectPatch(defaultEnvironment: defaultEnvironment)
+            if await model.change(project, patch, why: "Change the default environment of \(project.name).") {
+                await loadTuning()
+            } else {
+                tuning = was
+            }
+            return
+        }
+        guard let s = service, model.mayWrite() else { return }
         if let fetchInterval { tuning.fetchInterval = fetchInterval }
-        if let defaultEnvironment { tuning.defaultEnvironment = defaultEnvironment }
         do {
-            try await s.setTuning(
-                project: project.id, fetchInterval: fetchInterval, defaultEnvironment: defaultEnvironment)
+            try await s.setTuning(project: project.id, fetchInterval: fetchInterval, defaultEnvironment: nil)
         } catch {
             tuning = was
-            model.host.shell.showToast("Could not save that. Try again.", kind: .warn)
+            model.host.shell.showToast("Could not save that: \(model.words(error))", kind: .warn)
         }
     }
 }
