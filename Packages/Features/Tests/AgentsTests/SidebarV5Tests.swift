@@ -18,47 +18,35 @@ struct SidebarV5Tests {
             updatedAt: ago(age), project: nil, projectID: project)
     }
 
-    @Test func needsYouListsOnlyWaitingSessionsNewestFirst() {
+    @Test func sessionsGroupByDateNewestFirstAndOldOnesAreCounted() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
         let rows = [
-            session("a", state: .running, outcome: nil, age: 0.1), session("b", state: .running, outcome: nil, age: 0.5),
-            session("c", age: 1),
+            session("t", age: 0.01), session("t2", age: 0.02), session("y", age: 1), session("w", age: 4),
+            session("e", age: 10), session("old", age: 30), session("live", state: .running, outcome: nil, age: 30),
         ]
-        #expect(SidebarGroups.needsYouRows(rows, needsYou: ["b", "a"]).map(\.id) == ["a", "b"])
-        #expect(SidebarGroups.needsYouRows(rows, needsYou: []).isEmpty, "hidden when none are waiting")
+        let r = SidebarGroups.byDay(rows, now: now, calendar: cal)
+        #expect(r.groups.map(\.day) == [.today, .yesterday, .thisWeek, .earlier])
+        #expect(r.groups[0].rows.map(\.id) == ["t", "t2"])
+        #expect(r.older == 1, "an ended session over 14 days old is counted, not listed")
+        #expect(r.groups[3].rows.map(\.id).contains("live"), "a live one is never older")
+        #expect(SidebarGroups.byDay(rows, now: now, calendar: cal, showOlder: true).older == 0)
     }
 
-    @Test func activeHidesProjectsWithNothingLiveOrRecent() {
-        let rows = [
-            session("old", project: 1, age: 30), session("live", project: 2, state: .running, outcome: nil, age: 30),
-            session("new", project: 3, age: 1),
-        ]
-        let groups = SidebarGroups.byProject(rows, names: [1: "Old", 2: "Live", 3: "New"], needsYou: [])
-        func names(_ active: Bool) -> [String] {
-            SidebarGroups.lines(groups, needsYou: [], folded: "", activeOnly: active, expanded: [], now: now)
-                .compactMap { if case .project(let g) = $0 { g.name } else { nil } }
-        }
-        #expect(Set(names(true)) == ["Live", "New"])
-        #expect(Set(names(false)) == ["Old", "Live", "New"])
+    @Test func emptySessionsAreThoseWithNothingSaidThatAreOverOrWaiting() {
+        let over = session("a")
+        let idle = session("b", state: .waiting, outcome: nil)
+        let busy = session("c", state: .running, outcome: nil)
+        #expect(SidebarGroups.nothingSaid(over, titled: false, looked: true))
+        #expect(SidebarGroups.nothingSaid(idle, titled: false, looked: true))
+        #expect(!SidebarGroups.nothingSaid(busy, titled: false, looked: true))
+        #expect(!SidebarGroups.nothingSaid(over, titled: true, looked: true))
+        #expect(!SidebarGroups.nothingSaid(over, titled: false, looked: false), "not looked at yet: shown")
     }
 
-    @Test func linesFoldCapAndLeaveNeedsYouRowsToTheWell() {
-        let rows = (0..<20).map { session("s\($0)", project: 1, age: 0.01 * Double($0 + 1)) }
-        let g = SidebarGroups.byProject(rows, names: [1: "P"], needsYou: ["s0"])
-        let open = SidebarGroups.lines(g, needsYou: ["s0"], folded: "", activeOnly: false, expanded: [], now: now)
-        #expect(open.count == 1 + SidebarGroups.cap + 1, "header, capped rows, Show More")
-        #expect(!open.compactMap(\.sessionID).contains("s0"))
-        #expect(open.last == .more(group: "p:1", count: 19 - SidebarGroups.cap))
-        let all = SidebarGroups.lines(g, needsYou: ["s0"], folded: "", activeOnly: false, expanded: ["p:1"], now: now)
-        #expect(all.count == 1 + 19)
-        let folded = SidebarGroups.lines(g, needsYou: [], folded: "p:1", activeOnly: false, expanded: [], now: now)
-        #expect(folded.count == 1)
-    }
-
-    @Test func hundredsOfSessionsStayCapped() {
-        let rows = (0..<300).map { session("s\($0)", project: Int64($0 % 3), age: Double($0) / 100) }
-        let g = SidebarGroups.byProject(rows, names: [:], needsYou: [])
-        let lines = SidebarGroups.lines(g, needsYou: [], folded: "", activeOnly: false, expanded: [], now: now)
-        #expect(lines.count <= 3 * (SidebarGroups.cap + 2))
+    @Test func onlyNeedsYouAndFailedAreUnreadWhenNotOpen() {
+        #expect(SidebarGroups.unread(.needs, open: false) && SidebarGroups.unread(.fail, open: false))
+        #expect(!SidebarGroups.unread(.needs, open: true) && !SidebarGroups.unread(.run, open: false))
     }
 
     @Test func titleFallbackIsNeverAnID() {
@@ -69,10 +57,10 @@ struct SidebarV5Tests {
     }
 
     @Test func stateWordsAndAges() {
-        #expect(SidebarGroups.stateWord(session("a", state: .running, outcome: nil), waiting: false).word == "Running")
+        #expect(SidebarGroups.stateWord(session("a", state: .running, outcome: nil), waiting: false).word == "Working")
         #expect(SidebarGroups.stateWord(session("a", state: .running, outcome: nil), waiting: true).kind == .needs)
         #expect(SidebarGroups.stateWord(session("a", outcome: .failed), waiting: false).word == "Failed")
-        #expect(SidebarGroups.shortAge(now.addingTimeInterval(-180), now: now) == "3 min")
-        #expect(SidebarGroups.shortAge(now.addingTimeInterval(-3700), now: now) == "1 h")
+        #expect(SidebarGroups.shortAge(now.addingTimeInterval(-180), now: now) == "3m")
+        #expect(SidebarGroups.shortAge(now.addingTimeInterval(-3700), now: now) == "1h")
     }
 }

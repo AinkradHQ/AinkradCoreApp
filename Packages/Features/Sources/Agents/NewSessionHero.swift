@@ -9,7 +9,6 @@ struct NewSessionHero: View {
     let session: AgentSessionInfo
     var focused: FocusState<Bool>.Binding
     var command: (SessionShortcut) -> Bool = { _ in false }
-    @Environment(\.corePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var shown = false
 
@@ -30,17 +29,22 @@ struct NewSessionHero: View {
         let project = model.projectName(session).map(PathWords.short) ?? "a fresh folder"
         let waiting = Set(model.pending.map(\.session))
         let recent = Self.recent(model.sessions.items, waiting: waiting, current: session.id)
-        VStack(spacing: Space.s4) {
+        let first = model.sessions.items.allSatisfy { $0.id == session.id }
+        let tool = AgentWords.toolName(session.harness)
+        VStack(spacing: 18) {
             Spacer(minLength: Space.s8)
-            VStack(spacing: Space.s2) {
-                Text("What should we work on?").coreFont(size: MacTextSize.large + Space.s2, weight: .semibold)
+            VStack(spacing: 10) {
+                Text(first ? "Start your first AI session" : "What should we work on?")
+                    .coreFont(size: 30, weight: .bold).foregroundStyle(ThreadInk.ink)
                     .accessibilityAddTraits(.isHeader)
                 Text(
-                    "It starts in \(project) with \(AgentWords.toolName(session.harness)) on \(model.runnerName(session.runner))."
+                    first
+                        ? "Describe a task. It runs with \(tool) on your best ready runner."
+                        : "In \(project) with \(tool) on \(model.runnerName(session.runner))"
                 )
-                .foregroundStyle(palette.text2).multilineTextAlignment(.center).lineLimit(2)
+                .coreFont(size: 14).foregroundStyle(ThreadInk.ink2).multilineTextAlignment(.center).lineLimit(2)
             }
-            VStack(spacing: Space.s2) {
+            VStack(spacing: 8) {
                 ComposerView(model: model, session: session, focused: focused, command: command)
                 HStack(spacing: Space.s2) {
                     Button("Advanced…") { model.openNewSession(advanced: true) }
@@ -51,13 +55,21 @@ struct NewSessionHero: View {
                 }
                 .readingColumn().padding(.horizontal, Space.s4)
             }
-            HStack(spacing: Space.s2) {
+            HStack(spacing: 8) {
                 ForEach(Array(Self.suggestions.enumerated()), id: \.offset) { i, text in
-                    Button(text) {
+                    Button {
                         model.drafts[session.id] = text
                         focused.wrappedValue = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(text)
+                            Text("⌥\(i + 1)").font(.system(size: 11, weight: .medium)).opacity(0.55)
+                        }
+                        .coreFont(size: 12.5).foregroundStyle(ThreadInk.ink2)
+                        .padding(.horizontal, 11).frame(height: 28)
+                        .background(ThreadInk.raise, in: coreShape(8))
                     }
-                    .buttonStyle(CoreButtonStyle(.secondary, size: .small)).environment(\.coreKeycap, "⌥\(i + 1)")
+                    .buttonStyle(.plain)
                     .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .option)
                     .opacity(shown || reduce ? 1 : 0).offset(y: shown || reduce ? 0 : Space.s1)
                     .animation(Motion.out(Motion.ui).delay(Double(i) * 0.04), value: shown)
@@ -65,39 +77,37 @@ struct NewSessionHero: View {
                 }
             }
             if !recent.isEmpty {
-                HStack(alignment: .top, spacing: Space.s2) {
+                HStack(alignment: .top, spacing: 8) {
                     ForEach(recent) { s in card(s, waiting: waiting.contains(s.id)) }
                 }
-                .readingColumn().padding(.horizontal, Space.s4)
+                .frame(maxWidth: ThreadMetrics.column).padding(.horizontal, 32)
             }
             Spacer(minLength: Space.s8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .foregroundStyle(palette.text)
+        .foregroundStyle(ThreadInk.ink)
         .opacity(shown ? 1 : 0)
         .offset(y: shown || reduce ? 0 : Space.s2)
         .onAppear { withAnimation(Motion.calm(Motion.out(Motion.ui), reduce)) { shown = true } }
     }
 
     private func card(_ s: AgentSessionInfo, waiting: Bool) -> some View {
-        let st = AgentWords.status(s, waiting: waiting)
+        let st = SidebarGroups.stateWord(s, waiting: waiting)
         return Button {
             model.switchSession(from: session.id, to: s.id)
         } label: {
-            VStack(alignment: .leading, spacing: Space.s1) {
-                Text(model.title(s)).coreFont(size: MacTextSize.body, weight: .semibold).lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                HStack(spacing: Space.s1 + 2) {
-                    coreShape(Space.s1 / 2).fill(palette.tone(st.tone).ink).frame(width: 8, height: 8)
-                        .accessibilityHidden(true)
-                    Text(st.label + " · " + (model.projectName(s).map(PathWords.short) ?? "Fresh Folder"))
-                        .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2).lineLimit(1)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(model.title(s)).coreFont(size: MacTextSize.body).foregroundStyle(ThreadInk.ink).lineLimit(1)
+                HStack(spacing: 6) {
+                    ThreadSquare(kind: st.kind)
+                    Text(st.word + " · " + (model.projectName(s).map(PathWords.short) ?? "No project"))
+                        .coreFont(size: 12).foregroundStyle(ThreadInk.ink3).lineLimit(1)
                 }
             }
-            .padding(Space.s3).frame(maxWidth: .infinity, minHeight: Space.s8 + Space.s4, alignment: .topLeading)
-            .background(GlassInk.well, in: coreShape(Radius.row)).contentShape(coreShape(Radius.row))
+            .padding(.horizontal, 12).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
+            .background(ThreadInk.raise, in: coreShape(12)).contentShape(coreShape(12))
         }
-        .buttonStyle(CoreQuietPressStyle(radius: Radius.row, scale: 0.98, hoverFill: true))
+        .buttonStyle(.plain)
         .help("Open “\(model.title(s))”")
     }
 }

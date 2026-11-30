@@ -24,23 +24,6 @@ struct PanelV5Tests {
         #expect(PanelRules.fits(1300))
     }
 
-    @Test @MainActor func aFinishedTurnWithChangesOpensTheClosedPanel() {
-        func open(_ before: Int, _ nowN: Int, age: Double = 1, changed: Int = 2, on: Bool = false, room: Bool = true)
-            -> Bool
-        {
-            PanelRules.shouldAutoOpen(
-                finishedBefore: before, finishedNow: nowN, age: age, changed: changed, panelOpen: on, room: room)
-        }
-        #expect(open(0, 1), "the first turn finishing opens it")
-        #expect(open(3, 4))
-        #expect(!open(3, 4, changed: 0), "no file changes: stays closed")
-        #expect(!open(3, 4, on: true), "already open")
-        #expect(!open(3, 4, room: false), "no room beside the conversation")
-        #expect(!open(0, 12), "a history loading is not a finished turn")
-        #expect(!open(0, 1, age: 3600), "an old turn loaded late")
-        #expect(!open(4, 4), "nothing finished")
-    }
-
     @Test @MainActor func thisTurnIsTheRunningTurnWhenItEditedElseTheLastFinishedOne() {
         let entries = [
             edit(1, "a.swift"), entry(2, done), edit(3, "b.swift"), edit(4, "c.swift"), entry(5, done),

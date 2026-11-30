@@ -2,9 +2,8 @@ import CoreUI
 import Shell
 import SwiftUI
 
-/// The top of a conversation, one line (AI Sessions v5): the title, a state square and word, the project chip, "Tool · Model",
-/// the runner and the cost; at the right Show Panel (⌘\) and More (⌥⌘M). The row of bare keycaps is gone: a key is never a
-/// label. The details strip (runner, account, order, tokens) opens from More and shows under the line.
+/// The slim header (AI Sessions v6, 50 pt): the title, a dim context line "repo · branch · runner" (the runner's reason in its
+/// tooltip) and two icon buttons at the right: Panel (⌘\\) and More (⌥⌘M). The details strip (More, Show Details) shows under it.
 struct SessionHero: View {
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
@@ -27,10 +26,10 @@ struct SessionHero: View {
     var body: some View {
         let st = AgentWords.status(session, waiting: model.waiting(session.id))
         VStack(alignment: .leading, spacing: Space.s2) {
-            HStack(alignment: .center, spacing: Space.s3) {
-                titleLine
+            HStack(alignment: .center, spacing: 10) {
+                titleLine.padding(.leading, 20)
                 Spacer(minLength: Space.s3)
-                HStack(spacing: Space.s2) {
+                HStack(spacing: 2) {
                     panelButton
                     SessionMore(
                         model: model, session: session, find: find, rename: startRename, showDetails: $showDetails,
@@ -38,34 +37,40 @@ struct SessionHero: View {
                 }
                 .fixedSize()
             }
-            .frame(minHeight: MacSize.controlLg)
+            .frame(height: ThreadMetrics.header)
             if showDetails && !panel {
-                strip(tone: st.tone).transition(reduce ? .opacity : .opacity.combined(with: .offset(y: -Space.s2)))
+                strip(tone: st.tone).padding(.horizontal, 20).padding(.bottom, Space.s2)
+                    .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: -Space.s2)))
             }
             if let stop = model.stopping[session.id], session.live {
-                StoppingLine(model: model, id: session.id, kind: stop)
+                StoppingLine(model: model, id: session.id, kind: stop).padding(.horizontal, 20)
             }
         }
-        .foregroundStyle(palette.text)
-        // The header spans the pane, as in the mockup: the title never squeezes into the reading column.
-        .padding(.horizontal, Space.s4).padding(.top, Space.s3).padding(.bottom, Space.s2)
+        .foregroundStyle(ThreadInk.ink)
+        .padding(.leading, 0).padding(.trailing, 14)
         .task(id: session.id) { await model.followLedger(session.id) }
         .task(id: session.id) { await model.followRoute(session.id) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(model.title(session))
     }
 
-    /// Show Panel ⌘\ / Hide Panel ⌘\: disabled, with the reason, when the window is too narrow to hold it.
+    /// Panel ⌘\: disabled, with the reason, when the window is too narrow to hold it.
     private var panelButton: some View {
-        Button(panel ? "Hide Panel" : "Show Panel", action: togglePanel)
-            .buttonStyle(CoreButtonStyle(.plain, size: .small)).environment(\.coreKeycap, SessionShortcut.panel.label)
-            .disabled(!panelRoom)
-            .help(
-                panelRoom
-                    ? (panel ? "Hide the session panel (⌘\\)" : "Show changes, files, terminal and plan beside the conversation (⌘\\)")
-                    : "The panel needs a wider window (at least \(Int(PanelRules.width + PanelRules.minConversation)) pt beside the sidebar)."
-            )
-            .accessibilityIdentifier("session-panel-toggle")
+        Button(action: togglePanel) {
+            Image(systemName: "sidebar.right").font(.system(size: 15))
+                .foregroundStyle(panel ? ThreadInk.ink : ThreadInk.ink2)
+                .frame(width: 30, height: 30)
+                .background(panel ? ThreadInk.hover : .clear, in: coreShape(8)).contentShape(Rectangle())
+        }
+        .buttonStyle(ThreadHoverStyle())
+        .disabled(!panelRoom)
+        .help(
+            panelRoom
+                ? (panel ? "Hide the panel (⌘\\)" : "Show changes, files, terminal and plan beside the conversation (⌘\\)")
+                : "The panel needs a wider window (at least \(Int(PanelRules.width + PanelRules.minConversation)) pt beside the sidebar)."
+        )
+        .accessibilityLabel(panel ? "Hide panel" : "Show panel")
+        .accessibilityIdentifier("session-panel-toggle")
     }
 
     private func startRename() {
@@ -78,12 +83,9 @@ struct SessionHero: View {
         renaming = false
     }
 
-    /// One line: the title (it truncates first), the state in a word with its square, then chips that drop at narrow widths:
-    /// the project, "Tool · Model" (opens the model menu), the runner and the cost.
+    /// The title (semibold 13.5) and the dim context line; the title truncates first.
     private var titleLine: some View {
-        let st = AgentWords.status(session, waiting: model.waiting(session.id))
-        let cost = model.ledgers[session.id]?.isPlan == true ? nil : AgentWords.cost(session.usage?.costMicros)
-        return HStack(alignment: .center, spacing: Space.s2) {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
             if renaming {
                 CoreTextField(
                     "", placeholder: "Name this AI session", text: $draft, autofocus: true, onSubmit: commitRename
@@ -96,78 +98,28 @@ struct SessionHero: View {
                 Button("Save", action: commitRename).buttonStyle(CoreButtonStyle(.prominent, size: .small))
                     .environment(\.coreKeycap, "⏎")
             } else {
-                Text(model.title(session)).coreFont(size: MacTextSize.body, weight: .semibold).lineLimit(1)
-                    .truncationMode(.tail).frame(minWidth: Space.s8 * 3, alignment: .leading)
+                Text(model.title(session)).coreFont(size: 13.5, weight: .semibold).lineLimit(1)
+                    .truncationMode(.tail).layoutPriority(0)
+                Text(contextLine).coreFont(size: 12.5).foregroundStyle(ThreadInk.ink3).lineLimit(1)
+                    .truncationMode(.tail).layoutPriority(1).help(contextHelp)
             }
-            HStack(spacing: Space.s1 + 2) {
-                coreShape(Space.s1 / 2).fill(palette.tone(st.tone).ink).frame(width: 8, height: 8)
-                    .accessibilityHidden(true)
-                Text(st.label).coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2).lineLimit(1)
-            }
-            .fixedSize().layoutPriority(2)
-            ViewThatFits(in: .horizontal) {
-                chips(cost: cost, runner: true, tool: true)
-                chips(cost: cost, runner: false, tool: true)
-                chips(cost: nil, runner: false, tool: false)
-                Color.clear.frame(width: 0, height: 0)
-            }
-            .layoutPriority(1)
         }
         .help(model.title(session) + "\n" + subtitle)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func chips(cost: String?, runner: Bool, tool: Bool) -> some View {
-        HStack(spacing: Space.s2) {
-            if let project = model.projectName(session), !project.isEmpty { projectChip(PathWords.short(project)) }
-            if tool { toolChip }
-            if runner {
-                // Where it ran when that was not the Core (E15): an overflowed or pinned session, or one with heavy jobs.
-                RanOnChip(
-                    model.shell.hardwareDeck.place(
-                        session: session.id, runner: session.runner, placeReason: session.placeReason,
-                        placedOn: session.placedOn))
-                CoreChip(model.runnerName(session.runner), symbol: "server.rack", minWidth: 0)
-                    .help("The machine it runs on")
-            }
-            if let cost { CoreChip(cost, minWidth: 0).help("What it cost so far") }
-        }
-        .fixedSize()
+    /// "repo · branch · runner".
+    private var contextLine: String {
+        [model.projectName(session).map(PathWords.short), session.branch, model.runnerName(session.runner)]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// The project's initial on a small rounded tile, then its name, in the chip well.
-    private func projectChip(_ name: String) -> some View {
-        HStack(spacing: Space.s1 + 2) {
-            Text(name.prefix(1).uppercased()).coreFont(size: MacTextSize.floor, weight: .semibold)
-                .foregroundStyle(palette.text2).frame(width: Space.s4, height: Space.s4)
-                .background(palette.uDim, in: coreShape(Space.s1)).accessibilityHidden(true)
-            Text(name).coreFont(size: MacTextSize.meta, weight: .medium).lineLimit(1)
-        }
-        .padding(.horizontal, Space.s2).frame(minHeight: MacSize.chip)
-        .background(GlassInk.well, in: coreShape(Radius.chip))
-        .help("The project this AI session works in")
-        .accessibilityElement(children: .combine)
-    }
-
-    /// "Claude Code · Sonnet": for Claude Code a menu that switches the model; other tools show it as a label.
-    @ViewBuilder private var toolChip: some View {
-        let label = AgentWords.toolName(session.harness) + " · " + (session.model.map(AgentWords.modelName) ?? "default model")
-        if session.harness == "claude", model.canWrite(session) {
-            CoreDropdown(
-                items: ComposerView.claudeModels.map { m in
-                    CoreDropdownItem(
-                        m.title, checked: (session.model ?? "").lowercased().contains(m.id), note: m.note
-                    ) { Task { await model.say(session.id, "/model \(m.id)") } }
-                }
-            ) {
-                CoreChip(label, minWidth: 0)
-            }
-            .help("Switch the model for the rest of this session (\(SessionShortcut.model.label))")
-            .fixedSize()
-        } else {
-            CoreChip(label, minWidth: 0).help(label)
-        }
+    /// Why it runs where it does: the runner's reason, else the machine's name.
+    private var contextHelp: String {
+        model.shell.hardwareDeck.place(
+            session: session.id, runner: session.runner, placeReason: session.placeReason, placedOn: session.placedOn)?.why
+            ?? "Runs on \(model.runnerName(session.runner))"
     }
 
     private func strip(tone: Tone) -> some View {

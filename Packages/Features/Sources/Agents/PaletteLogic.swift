@@ -40,7 +40,7 @@ struct PaletteTranscript {
 
 /// The ⌘J palette's matching and ranking. Pure, so it is tested without a window.
 enum CommandPalette {
-    static let groups = (sessions: "AI Sessions", conversations: "In Conversations", actions: "Actions")
+    static let groups = (sessions: "Sessions", conversations: "In conversations", actions: "Actions")
     static let sessionLimit = 6
     static let hitLimit = 6
     static let hitsPerSession = 2
@@ -126,13 +126,13 @@ enum CommandPalette {
 
     static let actions: [PaletteItem] = [
         PaletteItem(
-            id: "a:new", group: groups.actions, title: "New AI Session", detail: "", symbol: "plus", key: "⌘N",
+            id: "a:new", group: groups.actions, title: "New Session", detail: "", symbol: "plus", key: "⌘N",
             action: .newSession),
         PaletteItem(
-            id: "a:inbox", group: groups.actions, title: "Open the Inbox", detail: "", symbol: "tray",
+            id: "a:inbox", group: groups.actions, title: "Needs You", detail: "", symbol: "tray",
             key: SessionShortcut.inbox.label, action: .openInbox),
         PaletteItem(
-            id: "a:copy", group: groups.actions, title: "Copy This Transcript as Markdown", detail: "",
+            id: "a:copy", group: groups.actions, title: "Copy This Conversation as Markdown", detail: "",
             symbol: "doc.on.doc", key: SessionShortcut.copyTranscript.label, action: .copyTranscript),
     ]
 }

@@ -29,102 +29,79 @@ struct InboxCard: View {
     private func card(_ status: ApprovalRequest.Status, now: Date) -> some View {
         let waiting = status == .pending
         let busy = model.deciding.contains(request.key)
-        let verb = ask.verb.prefix(1).uppercased() + ask.verb.dropFirst()
         let title = session.map { model.title($0) } ?? "An AI session"
         let meta = [
-            who, session.flatMap { model.projectName($0) }, session.map { model.runnerName($0.runner) },
-            waiting ? nil : "Nobody answered in time",
+            title, session.flatMap { model.projectName($0) }.map(PathWords.short),
+            session.map { model.runnerName($0.runner) }, waiting ? nil : "Nobody answered in time",
         ].compactMap { $0 }
-        return VStack(alignment: .leading, spacing: Space.s3) {
-            HStack(alignment: .center, spacing: Space.s3) {
-                CueTile(
-                    symbol: isPlan ? "list.bullet" : ask.symbol, tone: waiting ? .warn : .fail, size: MacSize.controlMd)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("\(isPlan ? "Review a plan" : verb) · \(title)")
-                        .coreFont(size: MacTextSize.body, weight: .semibold).lineLimit(1)
-                    Text(meta.joined(separator: " · ")).coreFont(size: MacTextSize.meta)
-                        .foregroundStyle(palette.text2).lineLimit(1)
-                }
-                Spacer(minLength: Space.s2)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                ThreadSquare(kind: waiting ? .needs : .fail)
+                Text(isPlan ? "Review a plan" : ask.question).coreFont(size: MacTextSize.body, weight: .semibold)
+                    .foregroundStyle(ThreadInk.ink).lineLimit(1).layoutPriority(1)
+                Text(meta.joined(separator: " · ")).coreFont(size: 12).foregroundStyle(ThreadInk.ink3).lineLimit(1)
+                Spacer(minLength: 8)
                 if waiting, let left = request.remaining(now: now) { expiry(left) }
             }
             if let code = request.codeMode {
                 CodeModeAskView(ask: code, compact: true)
             } else if !request.input.isEmpty, !isPlan {
-                Text(PathWords.short(request.input)).coreFont(size: 13, design: .monospaced)
-                    .lineLimit(1).truncationMode(.tail).textSelection(.enabled)
-                    .padding(.horizontal, Space.s3).padding(.vertical, Space.s2)
+                Text(PathWords.short(request.input)).coreFont(size: 12, design: .monospaced)
+                    .foregroundStyle(ThreadInk.ink).lineLimit(1).truncationMode(.tail).textSelection(.enabled)
+                    .padding(.horizontal, 12).padding(.vertical, 9)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(GlassInk.well, in: coreShape(Radius.control))
+                    .background(ThreadInk.code, in: coreShape(8))
                     .help(request.input).agentCopyMenu(request.input)
             }
             if waiting, let n = model.approvalNotices[request.key] { NoticeBanner(notice: n) }
-            HStack(spacing: Space.s2) {
+            HStack(spacing: 8) {
                 openButton
+                if model.sessionTools, waiting, request.codeModeOp == nil, !isPlan {
+                    ThreadAction(title: "Always for \(session.flatMap { model.projectName($0) }.map(PathWords.short) ?? "this project")", kind: .quiet, enabled: !busy) {
+                        Task { await model.approveAlways(request) }
+                    }
+                    .help("Approve this and every request like it in this project from now on. Safe requests only.")
+                }
                 if busy {
-                    Text("Waiting for your Core…").coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
+                    Text("Waiting for your Core…").coreFont(size: 12).foregroundStyle(ThreadInk.ink3)
                 }
                 Spacer(minLength: 0)
                 if waiting {
                     answer(approve: false, busy: busy)
-                    if model.sessionTools, request.codeModeOp == nil, !isPlan {
-                        Button("Always Allow in This Project") { Task { await model.approveAlways(request) } }
-                            .buttonStyle(CoreButtonStyle(.secondary, size: .medium)).disabled(busy)
-                            .help("Approve this and every request like it in this project from now on. Safe requests only.")
-                    }
                     answer(approve: true, busy: busy)
                 }
             }
         }
-        .padding(.horizontal, Space.s4).padding(.vertical, Space.s3)
+        .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(SessionInk.card, in: coreShape(Radius.cardMac))
-        // The selected card is a touch brighter; no ring.
-        .background(selected ? palette.uDim : .clear, in: coreShape(Radius.cardMac))
+        .background(selected ? ThreadInk.well : ThreadInk.raise, in: coreShape(14))
         .animation(reduce ? nil : Motion.out(Motion.ui), value: selected)
     }
 
-    /// "Asks again in 4:37" with a bar that runs down.
+    /// "Asks again in 4:37".
     private func expiry(_ left: TimeInterval) -> some View {
-        VStack(alignment: .trailing, spacing: Space.s1) {
-            Text("Asks again in \(AgentWords.clock(left))").coreFont(size: MacTextSize.meta).fixedSize()
-                .foregroundStyle(palette.text2).monospacedDigit().contentTransition(.numericText(countsDown: true))
-            if let total = request.timeoutSecs {
-                CoreMeter(left / Double(max(total, 1)), low: left <= 60, label: "Time left to answer").frame(width: 96)
-            }
-        }
+        Text("Asks again in \(AgentWords.clock(left))").coreFont(size: 12).fixedSize()
+            .foregroundStyle(left <= 60 ? ThreadInk.amber : ThreadInk.ink3).monospacedDigit()
+            .contentTransition(.numericText(countsDown: true))
     }
 
     @ViewBuilder private var openButton: some View {
-        let b = Button("Open AI Session") { model.openSession(request.session) }
-            .buttonStyle(CoreButtonStyle(.plain, size: .medium))
-            .help("Open this AI session\(selected ? " (⌘O)" : "")")
-        if selected {
-            b.environment(\.coreKeycap, "⌘O").keyboardShortcut("o", modifiers: .command).keyHint("⌘O")
-        } else {
-            b
+        let b = ThreadAction(title: "Open Session", key: selected ? "⌘O" : nil, kind: .quiet) {
+            model.openSession(request.session)
         }
+        .help("Open this AI session\(selected ? " (⌘O)" : "")")
+        if selected { b.keyboardShortcut("o", modifiers: .command).keyHint("⌘O") } else { b }
     }
 
     private func answer(approve: Bool, busy: Bool) -> some View {
         let key = approve ? "⌘⏎" : "⌘⌫"
-        let tile = Button(action: { Task { await model.decide(request, approved: approve) } }) {
-            if approve {
-                if isPlan {
-                    Text("Go Ahead")
-                } else {
-                    Label(elevated ? "Approve" : "Approve with Touch ID", systemImage: elevated ? "checkmark" : "touchid")
-                }
-            } else {
-                Text(isPlan ? "Stop Here" : "Deny")
-            }
+        let title = approve ? (isPlan ? "Go Ahead" : "Allow") : (isPlan ? "Change Plan…" : "Deny")
+        let tile = ThreadAction(title: title, key: selected ? key : nil, kind: approve ? .primary : .secondary, enabled: !busy) {
+            Task { await model.decide(request, approved: approve) }
         }
-        .buttonStyle(CoreButtonStyle(approve ? .prominent : .secondary, size: .medium))
-        .environment(\.coreKeycap, selected ? key : nil)
-        .disabled(busy)
         .help(
             approve
-                ? "Let \(who) \(ask.verb)\(selected ? " (⌘Return)" : ""). Asks for Touch ID when this Mac is locked."
+                ? "Let \(who) \(ask.verb)\(selected ? " (⌘Return)" : ""). \(elevated ? "" : "Asks for Touch ID when this Mac is locked.")"
                 : "Tell \(who) no\(selected ? " (⌘Delete)" : ""). It carries on without it."
         )
         .accessibilityLabel(approve ? "Approve \(request.tool)" : "Deny \(request.tool)")

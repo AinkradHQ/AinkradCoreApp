@@ -84,7 +84,7 @@ public final class AgentsModel {
     /// A new session is being started (⌘N, Ask AI): a second press while it is in flight is ignored (F-35).
     @ObservationIgnored var starting = false
     /// Sessions whose title was looked for already, so a row scrolling in again does not ask again (F-20).
-    @ObservationIgnored var titleTried: Set<String> = []
+    var titleTried: Set<String> = []
     /// Files touched per session, by transcript revision (F-16), and the diff counts of each edit entry by seq.
     @ObservationIgnored var touchCache: [String: TouchCache] = [:]
     /// What each launcher entry showed when last registered (F-24).

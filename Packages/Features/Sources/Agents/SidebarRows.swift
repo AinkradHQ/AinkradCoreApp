@@ -1,41 +1,56 @@
 import CoreUI
 import SwiftUI
 
-/// One AI session in the sidebar: its task title on one line, under it a state square, the state word and the age.
+/// One AI session in the sidebar (the mockup's `.item`): a state square, the title on one line and its age at the right,
+/// under it "repo · state word". Needs-you and failed ones you have not opened are semibold.
 struct SidebarRow: View {
     let model: AgentsModel
     let session: AgentSessionInfo
     let selected: Bool
     let cursor: Bool
     let waiting: Bool
-    /// The project's name, shown after the state where the row is out of its project group (Needs You, a filter).
-    let project: String?
     let now: Date
     let open: () -> Void
-    @Environment(\.corePalette) private var palette
+    /// A row of the empty list: "Nothing said · date" with an Archive button.
+    var nothingSaid = false
+    @State private var over = false
 
     var body: some View {
         let s = session
         let st = SidebarGroups.stateWord(s, waiting: waiting)
-        let title = model.title(s)
-        let meta = [st.word, project, SidebarGroups.shortAge(s.updatedAt, now: now)].compactMap { $0 }
+        let title = nothingSaid ? "Nothing said · " + s.updatedAt.formatted(.dateTime.month(.abbreviated).day().hour().minute()) : model.title(s)
+        let project = model.projectName(s).map(PathWords.short) ?? "No project"
+        let unread = SidebarGroups.unread(st.kind, open: selected)
         Button(action: open) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).coreFont(size: MacTextSize.body, weight: selected ? .semibold : .medium)
-                    .lineLimit(1).truncationMode(.tail)
-                HStack(spacing: Space.s2 - 2) {
-                    StateSquare(kind: st.kind)
-                    Text(meta.joined(separator: " · ")).coreFont(size: MacTextSize.meta)
-                        .foregroundStyle(st.kind == .needs ? GlassInk.amberInk : palette.text2).lineLimit(1)
+                HStack(spacing: 10) {
+                    ThreadSquare(kind: st.kind).frame(width: 14, alignment: .leading)
+                    Text(title).coreFont(size: MacTextSize.body, weight: unread ? .semibold : .regular)
+                        .foregroundStyle(nothingSaid ? ThreadInk.ink3 : ThreadInk.ink).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 2)
+                    if nothingSaid {
+                        Button("Archive") { model.toggleArchive(s.id) }
+                            .buttonStyle(.plain).coreFont(size: 11.5).foregroundStyle(ThreadInk.ink3)
+                            .help("Archive this empty AI session")
+                    } else {
+                        Text(SidebarGroups.shortAge(s.updatedAt, now: now)).coreFont(size: 11.5)
+                            .foregroundStyle(ThreadInk.ink3).lineLimit(1)
+                    }
+                }
+                if !nothingSaid {
+                    Text("\(project) · \(st.word)").coreFont(size: 11.5).foregroundStyle(ThreadInk.ink3)
+                        .lineLimit(1).truncationMode(.tail).padding(.leading, 24)
                 }
             }
-            .padding(.leading, project == nil ? Space.s8 - 2 : Space.s3).padding(.trailing, Space.s2)
-            .padding(.vertical, Space.s1 + 2)
+            .padding(.horizontal, 10).padding(.vertical, nothingSaid ? 6 : 7)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(selected ? palette.navActive : cursor ? palette.uDim : .clear, in: coreShape(Radius.control))
+            .background(
+                selected ? ThreadInk.well : cursor || over ? ThreadInk.hover : .clear, in: coreShape(8)
+            )
             .contentShape(Rectangle())
         }
-        .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
+        .buttonStyle(.plain)
+        .onHover { over = $0 }
         // No prompt title yet: the first message becomes it, never an id.
         .onAppear { model.loadTitle(s.id) }
         .help("\(title)\n\(st.word)")
@@ -44,107 +59,87 @@ struct SidebarRow: View {
     }
 }
 
-/// A full-width sidebar button: icon, name, then a trailing view (a count or a key).
+/// A sidebar row of the mockup (`.srow`): icon, name, then a trailing view (a key or a count). `on` is the page being shown.
 struct SidebarPlace<Trailing: View>: View {
     let symbol: String
     let name: String
     let help: String
     var disabledWhy: String?
-    /// The page being shown: the quiet nav fill.
     var on = false
     let action: () -> Void
     @ViewBuilder let trailing: Trailing
-    @Environment(\.corePalette) private var palette
+    @State private var over = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: Space.s2) {
-                Image(systemName: symbol).frame(width: Space.s4).foregroundStyle(palette.text2)
-                    .accessibilityHidden(true)
-                Text(name)
-                Spacer(minLength: Space.s2)
+            HStack(spacing: 10) {
+                Image(systemName: symbol).frame(width: 14).accessibilityHidden(true)
+                Text(name).lineLimit(2).multilineTextAlignment(.leading)
+                Spacer(minLength: 4)
                 trailing
             }
             .coreFont(size: MacTextSize.body)
-            .padding(.horizontal, Space.s2).frame(minHeight: MacSize.controlMd + 2)
+            .foregroundStyle(on ? ThreadInk.ink : ThreadInk.ink2)
+            .padding(.horizontal, 10).frame(minHeight: 32)
+            .background(on ? ThreadInk.well : over ? ThreadInk.hover : .clear, in: coreShape(8))
             .contentShape(Rectangle())
         }
-        .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
-        .background { if on { coreShape(Radius.control).fill(palette.navActive) } }
+        .buttonStyle(.plain)
+        .onHover { over = $0 }
         .accessibilityAddTraits(on ? .isSelected : [])
         .disabled(disabledWhy != nil)
         .help(disabledWhy ?? help)
     }
 }
 
-/// "Show 57 More" under a project.
-struct SidebarMore: View {
-    let count: Int
-    let action: () -> Void
-    @Environment(\.corePalette) private var palette
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Space.s2) {
-                Image(systemName: "chevron.down").coreFont(size: MacTextSize.meta, weight: .semibold)
-                    .accessibilityHidden(true)
-                Text("Show \(count) More")
-                Spacer(minLength: 0)
-            }
-            .coreFont(size: MacTextSize.body).foregroundStyle(palette.text2)
-            .padding(.leading, Space.s8 - 2).padding(.trailing, Space.s2).frame(minHeight: MacSize.controlMd)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
-        .help("Show \(count) more AI sessions of this project")
-    }
+/// A key at the end of a sidebar row: ink3, 11 pt.
+struct SidebarKey: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).coreFont(size: 11).foregroundStyle(ThreadInk.ink3).accessibilityHidden(true) }
 }
 
-/// The empty, error and filter-miss blocks: an icon, a title, one line and one button that shows its key.
+/// The error and empty blocks: a bold line, a muted paragraph and one button that shows its key.
 struct SidebarNotice: View {
-    let symbol: String
     let title: String
     let line: String
     let action: String
     let key: String
+    var symbol = "arrow.clockwise"
     let run: () -> Void
-    @Environment(\.corePalette) private var palette
 
     var body: some View {
-        VStack(spacing: Space.s2) {
-            Image(systemName: symbol).coreFont(size: MacTextSize.large, weight: .semibold)
-                .foregroundStyle(palette.text2).padding(.bottom, Space.s1).accessibilityHidden(true)
-            Text(title).coreFont(size: MacTextSize.title, weight: .semibold).multilineTextAlignment(.center)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).coreFont(size: MacTextSize.body, weight: .semibold).foregroundStyle(ThreadInk.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text(line).coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
-                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            Text(line).coreFont(size: 12).foregroundStyle(ThreadInk.ink2).fixedSize(horizontal: false, vertical: true)
             Button(action: run) {
-                HStack(spacing: Space.s2) {
+                HStack(spacing: 6) {
+                    Image(systemName: symbol).accessibilityHidden(true)
                     Text(action)
-                    CoreKeycap(key)
+                    Text(key).foregroundStyle(ThreadInk.ink3)
                 }
+                .coreFont(size: 12.5, weight: .medium).foregroundStyle(ThreadInk.ink)
+                .padding(.horizontal, 11).frame(height: 28).background(ThreadInk.well2, in: coreShape(8))
             }
-            .buttonStyle(CoreButtonStyle(.secondary, size: .medium)).padding(.top, Space.s1)
+            .buttonStyle(.plain)
         }
-        .padding(.horizontal, Space.s3).padding(.vertical, Space.s6 + Space.s5).frame(maxWidth: .infinity)
+        .padding(.horizontal, 20).padding(.vertical, 28).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// Seven rows of placeholders while the list loads: they breathe (still under Reduce Motion).
+/// Bars while the list loads: they breathe (still under Reduce Motion).
 struct SidebarSkeleton: View {
     private static let widths: [CGFloat] = [0.78, 0.62, 0.84, 0.55, 0.7, 0.66, 0.8]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s3) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(Self.widths.enumerated()), id: \.offset) { _, w in
-                VStack(alignment: .leading, spacing: Space.s1 + 2) {
-                    GeometryReader { g in CoreSkeleton().frame(width: g.size.width * w, height: 12) }.frame(height: 12)
-                    CoreSkeleton().frame(width: 72, height: 9)
-                }
-                .padding(.leading, Space.s8 - 2)
+                GeometryReader { g in CoreSkeleton().frame(width: g.size.width * w, height: 12) }
+                    .frame(height: 12).padding(.vertical, 12).padding(.horizontal, 10)
             }
         }
-        .padding(.top, Space.s3)
+        .padding(.top, 8)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading AI sessions")
     }

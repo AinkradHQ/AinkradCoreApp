@@ -23,45 +23,50 @@ struct InboxPage: View {
         let sections = tab.sections(pending: allPending, decided: allDecided, status: status)
         let keys = sections.filter { $0.kind == .answers || $0.kind == .reviews }.flatMap(\.requests).map(\.key)
         let current = selectedKey.flatMap { keys.contains($0) ? $0 : nil } ?? keys.first
-        HStack(alignment: .top, spacing: 0) {
+        HStack(alignment: .top, spacing: ThreadMetrics.paneGap) {
             SessionSwitcher(model: model, current: "", inboxOpen: true).frame(width: SessionView.sidebarWidth)
-                .padding(.leading, Space.s3).padding(.vertical, Space.s2)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.s4) {
-                    header(allPending, allDecided)
-                    ForEach(sections) { section in
-                        VStack(alignment: .leading, spacing: Space.s2) {
-                            sectionHeader(section, first: section.id == sections.first?.id)
+            VStack(alignment: .leading, spacing: 0) {
+                header(allPending)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(sections) { section in
+                            if section.kind == .answered || section.kind == .problems {
+                                Text(section.kind == .answered ? "Answered today" : "Nobody answered in time")
+                                    .coreFont(size: 12, weight: .semibold).foregroundStyle(ThreadInk.ink3)
+                                    .padding(.top, 12).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
+                            }
                             ForEach(section.requests) { r in
                                 if section.kind == .answered {
-                                    ApprovalCardView(model: model, request: r)
+                                    ApprovalCardView(model: model, request: r).opacity(0.6)
                                 } else {
                                     InboxCard(model: model, request: r, selected: r.key == current)
                                         .onTapGesture { selectedKey = r.key }
                                 }
                             }
                         }
+                        if sections.isEmpty {
+                            Text("Nothing is waiting on you.").coreFont(size: MacTextSize.body)
+                                .foregroundStyle(ThreadInk.ink3).padding(.vertical, 12)
+                        }
                     }
-                    if sections.isEmpty {
-                        Text("Nothing is waiting on you.").foregroundStyle(palette.text2).padding(.vertical, Space.s3)
-                    }
+                    .frame(maxWidth: 760).padding(.horizontal, 32).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: sections.map(\.requests.count))
                 }
-                .readingColumn()
-                .padding(.horizontal, Space.s5).padding(.vertical, Space.s4)
-                .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: sections.map(\.requests.count))
+                .scrollIndicators(.never)
+                .focusable().focused($focused).focusEffectDisabled()
+                .onKeyPress(.downArrow) { move(keys, current, 1) }
+                .onKeyPress(.upArrow) { move(keys, current, -1) }
+                .onKeyPress(.escape) {
+                    model.closeInbox()
+                    return .handled
+                }
             }
-            .scrollIndicators(.never)
-            .focusable().focused($focused).focusEffectDisabled()
-            .onKeyPress(.downArrow) { move(keys, current, 1) }
-            .onKeyPress(.upArrow) { move(keys, current, -1) }
-            .onKeyPress(.escape) {
-                model.closeInbox()
-                return .handled
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity).threadPane()
         }
-        .foregroundStyle(palette.text)
-        .background(SessionInk.backing)
-        .paneLook(AgentPrefs.shared.look)
+        .padding(ThreadMetrics.paneGap)
+        .foregroundStyle(ThreadInk.ink)
+        .background(ThreadInk.ground)
         .appLookTheme(AgentPrefs.shared.appLook)
         .clipShape(coreShape(Radius.cardMac))
         .accessibilityElement(children: .contain)
@@ -73,32 +78,15 @@ struct InboxPage: View {
         #endif
     }
 
-    private func header(_ pending: [ApprovalRequest], _ decided: [ApprovalRequest]) -> some View {
-        HStack(spacing: Space.s3) {
-            Text("Inbox").coreFont(size: MacTextSize.large, weight: .bold).accessibilityAddTraits(.isHeader)
-            CoreSegmented(
-                "Inbox",
-                segments: InboxTab.allCases.map { t in
-                    let n = InboxTab.count(t, pending: pending, decided: decided, status: status)
-                    return CoreSegment(t, n > 0 ? "\(t.title) \(n)" : t.title)
-                }, selection: $tab)
+    /// "Needs You  2 waiting · answer here or open the session".
+    private func header(_ pending: [ApprovalRequest]) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("Needs You").coreFont(size: 13.5, weight: .semibold).accessibilityAddTraits(.isHeader)
+            Text(pending.isEmpty ? "Nothing waiting" : "\(pending.count) waiting · answer here or open the session")
+                .coreFont(size: 12.5).foregroundStyle(ThreadInk.ink3)
             Spacer(minLength: 0)
         }
-    }
-
-    private func sectionHeader(_ s: InboxSection, first: Bool) -> some View {
-        HStack(spacing: Space.s1) {
-            Text(s.title).coreFont(size: MacTextSize.meta, weight: .semibold).foregroundStyle(palette.text2)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            if first, s.kind != .answered, s.kind != .problems {
-                Text("Keys act on the selected card ·").coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
-                CoreKeycap("↑")
-                CoreKeycap("↓")
-                Text("to move").coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
-            }
-        }
-        .padding(.horizontal, Space.s1)
+        .padding(.leading, 20).frame(height: ThreadMetrics.header)
     }
 
     private func move(_ keys: [String], _ current: String?, _ step: Int) -> KeyPress.Result {

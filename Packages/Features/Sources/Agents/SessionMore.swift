@@ -15,17 +15,11 @@ struct SessionMore: View {
 
     var body: some View {
         CoreDropdown(items: items, isPresented: Binding(get: { ui?.more ?? false }, set: { ui?.more = $0 })) {
-            HStack(spacing: Space.s2) {
-                Text("More").coreFont(size: MacTextSize.meta, weight: .semibold)
-                Text(SessionShortcut.more.label).coreFont(size: 10, weight: .medium, design: .rounded).fixedSize()
-                    .padding(.horizontal, 5).frame(minHeight: 16)
-                    .background(GlassInk.lift(0.16), in: coreShape(5)).accessibilityHidden(true)
-            }
-            .foregroundStyle(GlassInk.primary)
-            .padding(.horizontal, Space.s2).frame(minHeight: MacSize.controlSm)
-            .contentShape(coreShape(Radius.chip))
+            Image(systemName: "ellipsis").font(.system(size: 15)).foregroundStyle(ThreadInk.ink2)
+                .frame(width: 30, height: 30).contentShape(Rectangle())
         }
-        .help("More: find, terminal, files, copy, rename, end (\(SessionShortcut.more.label))")
+        .help("More: find, terminal, copy, rename, end (\(SessionShortcut.more.label))")
+        .accessibilityLabel("More")
         .accessibilityIdentifier("session-more")
     }
 

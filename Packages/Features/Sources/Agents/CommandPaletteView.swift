@@ -17,18 +17,18 @@ struct CommandPaletteView: View {
             query, sessions: model.paletteSessions(), transcripts: model.paletteTranscripts())
         let on = items.contains { $0.id == picked } ? picked : items.first?.id
         ZStack(alignment: .top) {
-            GlassInk.shade(0.22).ignoresSafeArea().onTapGesture(perform: close).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Space.s2) {
+            ThreadInk.scrim.ignoresSafeArea().onTapGesture(perform: close).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
                 field(items, on)
                 results(items, on)
             }
-            .padding(Space.s3)
-            .frame(maxWidth: 600, maxHeight: 460, alignment: .top)
+            .padding(6)
+            .frame(maxWidth: 640, maxHeight: 460, alignment: .top)
             .fixedSize(horizontal: false, vertical: true)
-            .coreFrame(radius: Radius.cardMac + Space.s1, rim: Space.s1, part: .dropdowns)
-            .shadow(color: GlassInk.shade(0.3), radius: 24, y: 8)
+            .background(ThreadInk.raise, in: coreShape(16))
+            .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
             .coreModalEntrance()
-            .padding(.top, Space.s8 * 2).padding(.horizontal, Space.s4)
+            .padding(.top, 120).padding(.horizontal, Space.s4)
             .coreEscape {
                 close()
                 return true
@@ -39,18 +39,18 @@ struct CommandPaletteView: View {
     }
 
     private func field(_ items: [PaletteItem], _ on: String?) -> some View {
-        HStack(spacing: Space.s2) {
-            Image(systemName: "magnifyingglass").foregroundStyle(palette.text2).accessibilityHidden(true)
-            TextField("Search AI sessions or run an action", text: $query)
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(ThreadInk.ink2).accessibilityHidden(true)
+            TextField("Search sessions or run an action", text: $query)
                 .textFieldStyle(.plain).focused($focused)
                 .onSubmit { if let it = items.first(where: { $0.id == on }) { choose(it.action) } }
                 .onKeyPress(.downArrow) { step(items, on, 1) }
                 .onKeyPress(.upArrow) { step(items, on, -1) }
                 .accessibilityLabel("Search or run")
-            CoreKeycap("esc")
+            Text("esc").coreFont(size: 12).foregroundStyle(ThreadInk.ink3).accessibilityHidden(true)
         }
-        .coreFont(size: MacTextSize.body)
-        .padding(.horizontal, Space.s3).frame(minHeight: MacSize.controlLg)
+        .coreFont(size: 15)
+        .padding(.horizontal, 12).frame(height: 46)
         .onAppear {
             focused = true
             #if DEBUG
@@ -69,19 +69,18 @@ struct CommandPaletteView: View {
     private func results(_ items: [PaletteItem], _ on: String?) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: Space.s1) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { i, it in
                         if i == 0 || items[i - 1].group != it.group {
-                            Text(it.group).coreFont(size: MacTextSize.meta, weight: .semibold)
-                                .foregroundStyle(palette.text2)
-                                .padding(.horizontal, Space.s3).padding(.top, i == 0 ? 0 : Space.s2)
+                            Text(it.group).coreFont(size: 11.5, weight: .semibold).foregroundStyle(ThreadInk.ink3)
+                                .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
                                 .accessibilityAddTraits(.isHeader)
                         }
                         row(it, on: it.id == on).id(it.id)
                     }
                     if items.isEmpty {
                         Text("Nothing matches “\(query)”.").coreFont(size: MacTextSize.body)
-                            .foregroundStyle(palette.text2).padding(Space.s3)
+                            .foregroundStyle(ThreadInk.ink3).padding(12)
                     }
                 }
             }
@@ -94,32 +93,44 @@ struct CommandPaletteView: View {
         Button {
             choose(it.action)
         } label: {
-            HStack(spacing: Space.s2) {
+            HStack(spacing: 10) {
                 if let tone = it.tone {
-                    coreShape(Space.s1 / 2).fill(palette.tone(tone).ink).frame(width: 8, height: 8)
-                        .frame(width: Space.s4)
+                    ThreadSquare(kind: Self.kind(tone)).frame(width: 15)
                 } else {
-                    Image(systemName: it.symbol).foregroundStyle(palette.text2).frame(width: Space.s4)
+                    Image(systemName: it.symbol).foregroundStyle(ThreadInk.ink2).frame(width: 15)
                 }
                 Text(
                     Self.highlighted(
                         it.group == CommandPalette.groups.conversations ? "“\(it.title)”" : it.title, query)
                 )
                 .coreFont(size: MacTextSize.body).lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: Space.s2)
+                Spacer(minLength: 8)
                 if !it.detail.isEmpty {
-                    Text(it.detail).coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2).lineLimit(1)
-                        .truncationMode(.tail).frame(maxWidth: Space.s8 * 6, alignment: .trailing)
+                    Text(it.detail).coreFont(size: 12).foregroundStyle(ThreadInk.ink3).lineLimit(1)
+                        .truncationMode(.tail).frame(maxWidth: 260, alignment: .trailing)
+                } else if let key = it.key, on || it.group == CommandPalette.groups.actions {
+                    Text(key).coreFont(size: 12).foregroundStyle(ThreadInk.ink3)
                 }
-                if let key = it.key, on || it.group == CommandPalette.groups.actions { CoreKeycap(key) }
             }
-            .padding(.horizontal, Space.s3).frame(minHeight: MacSize.controlLg)
-            .background(on ? palette.navActive : .clear, in: coreShape(Radius.control))
+            .foregroundStyle(ThreadInk.ink)
+            .padding(.horizontal, 12).frame(height: 34)
+            .background(on ? ThreadInk.well : .clear, in: coreShape(9))
             .contentShape(Rectangle())
         }
-        .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
+        .buttonStyle(.plain)
         .accessibilityLabel([it.title, it.detail].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    /// The tone a palette row carries, as the sidebar's state square.
+    private static func kind(_ tone: Tone) -> SidebarKind {
+        switch tone {
+        case .warn: .needs
+        case .run: .run
+        case .fail: .fail
+        case .done: .done
+        default: .hollow
+        }
     }
 
     /// The matched words in bold, as in the mockup.
