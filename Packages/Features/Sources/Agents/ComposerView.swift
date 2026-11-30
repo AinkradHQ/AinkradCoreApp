@@ -53,48 +53,48 @@ struct ComposerView: View {
     @Environment(\.corePalette) private var palette
     @State private var pick = 0
     @State private var dropping = false
-    @State private var voice = Dictation()
+    @State var voice = Dictation()
     @State private var modeMenu = false
     @State private var question = QuestionState()
     @Environment(\.accessibilityReduceMotion) private var reduce
-    private var files: [URL] { model.attachments[session.id] ?? [] }
+    var files: [URL] { model.attachments[session.id] ?? [] }
 
-    private var draft: Binding<String> {
+    var draft: Binding<String> {
         Binding(get: { model.drafts[session.id] ?? "" }, set: { model.drafts[session.id] = $0 })
     }
-    private var text: String { model.drafts[session.id] ?? "" }
-    private var bytes: Int { text.utf8.count }
-    private var over: Bool { bytes > AgentsModel.messageLimit }
-    private var enabled: Bool { model.canWrite(session) }
-    private var commands: [(name: String, help: String)] { enabled ? SlashCommands.matches(text) : [] }
+    var text: String { model.drafts[session.id] ?? "" }
+    var bytes: Int { text.utf8.count }
+    var over: Bool { bytes > AgentsModel.messageLimit }
+    var enabled: Bool { model.canWrite(session) }
+    var commands: [(name: String, help: String)] { enabled ? SlashCommands.matches(text) : [] }
 
     /// The `@name` being typed, with the files it can mean (the Core's folder listing, one directory at a time).
-    private var mention: MentionToken? {
+    var mention: MentionToken? {
         model.sessionTools && enabled && commands.isEmpty ? MentionToken.at(end: text) : nil
     }
-    private var mentionEntries: [FolderEntry] {
+    var mentionEntries: [FolderEntry] {
         guard let m = mention else { return [] }
         return Array(model.mentionMatches(session.id, dir: m.dir, prefix: m.prefix).prefix(8))
     }
 
     /// Puts the picked name in place of what was typed: a folder keeps the picker open one level down.
-    private func take(_ e: FolderEntry) {
+    func take(_ e: FolderEntry) {
         guard let m = mention else { return }
         let keep = String(text.dropLast(m.length))
         let base = m.dir.isEmpty ? e.name : m.dir + "/" + e.name
         draft.wrappedValue = keep + "@" + base + (e.dir ? "/" : " ")
     }
 
-    private var running: Bool { model.canStopTurn(session) }
+    var running: Bool { model.canStopTurn(session) }
     /// What waits on you now (the first pending request) and, when it is a question, the questions.
-    private var asking: ApprovalRequest? { enabled ? model.pendingApprovals(session).first : nil }
-    private var questions: [AgentQuestion]? { asking.flatMap(AgentQuestion.parse) }
-    private var placeholder: String {
+    var asking: ApprovalRequest? { enabled ? model.pendingApprovals(session).first : nil }
+    var questions: [AgentQuestion]? { asking.flatMap(AgentQuestion.parse) }
+    var placeholder: String {
         guard enabled else { return ConversationWords.placeholder(session) }
         if asking != nil { return questions == nil ? "Answer above, or type to queue a message" : "Or type your own answer" }
         return running ? "Add to the queue, or steer…" : "Reply… @ for files, / for commands"
     }
-    private var typing: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var typing: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         if !enabled && session.state == .ended {
@@ -116,11 +116,11 @@ struct ComposerView: View {
         }
     }
 
-    private var changes: (added: Int, removed: Int) {
+    var changes: (added: Int, removed: Int) {
         model.filesTouched(session.id).reduce((0, 0)) { ($0.0 + $1.added, $0.1 + $1.removed) }
     }
 
-    private var composer: some View {
+    var composer: some View {
         let on = focused.wrappedValue
         let ctx = model.contextTokens(session.id).map {
             ConversationWords.context(used: $0, window: ContextWindow.tokens(model: session.model)).fill
@@ -155,7 +155,7 @@ struct ComposerView: View {
     }
 
     /// The box: raise, radius 16, 4 pt padding. Top to bottom: what waits on you, the queue, attachments, the field, the tools.
-    private func box(_ on: Bool) -> some View {
+    func box(_ on: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if asking != nil {
                 PinnedApprovals(model: model, session: session, question: $question, typed: text, answer: answerQuestion)
@@ -238,11 +238,11 @@ struct ComposerView: View {
         .animation(Motion.calm(Motion.out(Motion.hover), reduce), value: modelMenuOpen)
     }
 
-    private var modelMenuOpen: Bool { enabled && (ui?.modelMenu ?? false) && hasModelMenu }
-    private var menuOpen: Bool { modeMenu || modelMenuOpen }
+    var modelMenuOpen: Bool { enabled && (ui?.modelMenu ?? false) && hasModelMenu }
+    var menuOpen: Bool { modeMenu || modelMenuOpen }
 
     /// A click anywhere else closes the open menu.
-    private var dismissCatcher: some View {
+    var dismissCatcher: some View {
         Color.clear.contentShape(Rectangle()).frame(width: 4000, height: 4000)
             .onTapGesture {
                 modeMenu = false
@@ -251,7 +251,7 @@ struct ComposerView: View {
     }
 
     /// The / and @ menus: above the box, as wide as the dock.
-    @ViewBuilder private var popups: some View {
+    @ViewBuilder var popups: some View {
         Group {
             if !commands.isEmpty {
                 CommandList(list: commands, pick: pick) { draft.wrappedValue = $0 + " " }
@@ -267,7 +267,7 @@ struct ComposerView: View {
         .alignmentGuide(.top) { $0[.bottom] + 6 }
     }
 
-    private func answerQuestion(_ r: ApprovalRequest, _ words: String) {
+    func answerQuestion(_ r: ApprovalRequest, _ words: String) {
         voice.stop()
         draft.wrappedValue = ""
         question = QuestionState()
@@ -278,7 +278,7 @@ struct ComposerView: View {
         }
     }
 
-    private var attachButton: some View {
+    var attachButton: some View {
         CoreIconButton(symbol: "paperclip", label: "Attach Files") { attach() }
             .disabled(!enabled)
             .help(enabled ? "Attach Files (⇧⌘A)" : "Attach Files: this AI session can't take messages now")
@@ -287,7 +287,7 @@ struct ComposerView: View {
 
     /// The right of the row follows what is happening (mockup `running.png`, `queue.png`): the accent send square; Stop with the
     /// live time and esc while a turn runs and the field is empty; Steer ⌥⏎ and the send square once you type during a turn.
-    private var actions: some View {
+    var actions: some View {
         let act = ComposerAction.of(
             running: running, hasText: typing || !files.isEmpty, canSend: model.canSend(session.id), over: over)
         return HStack(spacing: Space.s1) {
@@ -309,7 +309,7 @@ struct ComposerView: View {
     }
 
     /// The send square (30 pt, radius 8): accent when ready (Send, or Queue while a turn runs), well2 with the reason in its tooltip when not.
-    private func goButton(_ act: ComposerAction) -> some View {
+    func goButton(_ act: ComposerAction) -> some View {
         let ready = enabled && (act == .send || act == .queue)
         return Button { submit() } label: {
             Image(systemName: "arrow.up").font(.system(size: 13, weight: .semibold))
@@ -327,11 +327,11 @@ struct ComposerView: View {
         .transition(reduce ? .opacity : .scale(scale: 0.7).combined(with: .opacity))
     }
 
-    private var hasModelMenu: Bool { session.harness == "claude" || session.canSetEffort }
+    var hasModelMenu: Bool { session.harness == "claude" || session.canSetEffort }
 
     /// The model and its effort as one quiet chip: ✦, the model, three rising bars. Its menu (above the chip) switches the model
     /// (Claude Code, with the tool's own `/model`) and sets the effort, for the tools that take each.
-    @ViewBuilder private var modelChip: some View {
+    @ViewBuilder var modelChip: some View {
         let name = session.model.map(AgentWords.modelName) ?? AgentWords.toolName(session.harness)
         let effort = session.canSetEffort
         let open = modelMenuOpen
@@ -350,7 +350,7 @@ struct ComposerView: View {
     }
 
     /// Dictation, on this Mac only. The first press asks for the microphone and speech recognition.
-    private var micButton: some View {
+    var micButton: some View {
         let listening = voice.state == .listening
         let off = !enabled || !Dictation.available
         return CoreIconButton(
@@ -380,10 +380,10 @@ struct ComposerView: View {
     }
 
     /// Steer needs the tool to take an interrupt (every tool the Core can stop a turn of).
-    private var canSteer: Bool { typing && model.canSend(session.id) }
+    var canSteer: Bool { typing && model.canSend(session.id) }
 
     /// Redirect now: stop the running turn and send this message as the next one.
-    private var steerButton: some View {
+    var steerButton: some View {
         DockButton(title: "Steer", key: "⌥⏎", kind: .quiet) { Task { await model.steer(session.id) } }
             .keyboardShortcut(.return, modifiers: .option)
             .help("Steer Now (⌥↩): stop the turn and send this message instead; the queue waits")
@@ -397,7 +397,7 @@ struct ComposerView: View {
     ]
 
     /// Every key the field hands over (one place, read fresh on each update).
-    private var keys: ComposerKeys {
+    var keys: ComposerKeys {
         ComposerKeys(
             submit: { shift in
                 if !shift, let r = asking, let qs = questions, commands.isEmpty {
@@ -512,40 +512,4 @@ struct ComposerView: View {
     }
 
     /// Return or the button: while a turn runs the message waits in the queue; otherwise it goes now.
-    private func submit() {
-        voice.stop()  // a late partial result must not put the sent words back in the field
-        if model.canStopTurn(session) { model.enqueue(session.id) } else { Task { await model.send(session.id) } }
-    }
-
-    /// The 📎 button: pick files to attach.
-    private func attach() {
-        let p = NSOpenPanel()
-        p.canChooseFiles = true
-        p.canChooseDirectories = false
-        p.allowsMultipleSelection = true
-        guard p.runModal() == .OK else { return }
-        add(p.urls)
-        focused.wrappedValue = true
-    }
-
-    /// Attach files, once each.
-    private func add(_ urls: [URL]) {
-        var list = files
-        for u in urls where !list.contains(u) { list.append(u) }
-        model.attachments[session.id] = list
-    }
-
-    /// The attached files above the field: a thumbnail for an image, a document glyph otherwise, and a way to remove each.
-    private var attachmentsRow: some View {
-        VStack(alignment: .leading, spacing: Space.s1) {
-            ScrollView(.horizontal) {
-                HStack(spacing: Space.s2) {
-                    ForEach(files, id: \.self) { url in AttachmentChip(url: url) { remove(url) } }
-                }
-            }
-            .scrollIndicators(.never)
-        }
-    }
-
-    private func remove(_ url: URL) { model.attachments[session.id] = files.filter { $0 != url } }
 }
