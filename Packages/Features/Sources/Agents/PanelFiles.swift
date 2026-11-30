@@ -34,7 +34,7 @@ struct FilesTab: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.s3) {
-            ScrollView { tree.padding(.bottom, Space.s4) }.scrollIndicators(.never).frame(width: Space.s8 * 4 + Space.s6)
+            ScrollView { tree.padding(.bottom, Space.s4) }.scrollIndicators(.never).frame(width: 200)
             FilePreview(model: model, session: session, path: picked)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
@@ -45,6 +45,7 @@ struct FilesTab: View {
     private var tree: some View {
         let touched = model.filesTouched(session.id)
         let changed = touched.map(\.path)
+        let created = Set(touched.filter(\.created).map(\.path))
         return VStack(alignment: .leading, spacing: Space.s1) {
             HStack {
                 Text(session.project.map(PathWords.short) ?? "Fresh Folder").coreFont(size: MacTextSize.meta)
@@ -74,7 +75,12 @@ struct FilesTab: View {
                     Text("This folder is empty.").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
                 }
                 ForEach(lines) { l in
-                    row(l, changed: l.entry.dir ? false : changed.contains { $0 == l.path || $0.hasSuffix("/" + l.path) })
+                    row(
+                        l,
+                        tag: l.entry.dir
+                            ? nil
+                            : created.contains { $0 == l.path || $0.hasSuffix("/" + l.path) }
+                                ? "New" : changed.contains { $0 == l.path || $0.hasSuffix("/" + l.path) } ? "Changed" : nil)
                 }
                 if model.folders[session.id]?[""]?.truncated == true {
                     Text("Only the first 500 entries of a folder are listed.").coreFont(size: MacTextSize.meta)
@@ -103,7 +109,7 @@ struct FilesTab: View {
         }
     }
 
-    private func row(_ l: Line, changed: Bool) -> some View {
+    private func row(_ l: Line, tag: String?) -> some View {
         Button {
             if l.entry.dir {
                 withAnimation(Motion.calm(Motion.out(Motion.ui), reduce)) {
@@ -123,9 +129,9 @@ struct FilesTab: View {
                 Text(l.entry.name).coreFont(size: MacTextSize.body, design: l.entry.dir ? .default : .monospaced)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: Space.s1)
-                if changed {
-                    Text("Changed").coreFont(size: MacTextSize.floor).foregroundStyle(GlassInk.accent(paneAccent))
-                        .fixedSize().help("Changed in this session")
+                if let tag {
+                    Text(tag).coreFont(size: MacTextSize.floor).foregroundStyle(GlassInk.amberInk)
+                        .fixedSize().help(tag + " in this session")
                 }
             }
             .padding(.leading, CGFloat(l.depth) * Space.s3 + Space.s1).padding(.trailing, Space.s1)
@@ -163,13 +169,14 @@ struct FilePreview: View {
             if let path {
                 Text(path).coreFont(size: MacTextSize.meta, design: .monospaced).foregroundStyle(palette.text2)
                     .lineLimit(1).truncationMode(.middle).help(path)
-                ScrollView { content(path).frame(maxWidth: .infinity, alignment: .leading) }.scrollIndicators(.never)
+                ScrollView([.vertical, .horizontal]) { content(path).frame(maxWidth: .infinity, alignment: .leading) }
+                    .scrollIndicators(.never)
             } else {
                 Text("Pick a file to preview it.").coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
             }
         }
         .padding(Space.s3).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .coreWell(radius: Radius.row)
+        .background(SessionInk.card, in: coreShape(Radius.cardMac))
         .task(id: path) {
             text = nil
             guard let url = local, let path, !Self.isImage(path) else { return }
@@ -189,7 +196,7 @@ struct FilePreview: View {
                 ForEach(Array(text.components(separatedBy: "\n").prefix(400).enumerated()), id: \.offset) { i, l in
                     HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
                         Text("\(i + 1)").frame(width: Space.s6, alignment: .trailing).foregroundStyle(palette.text2)
-                        Text(l.isEmpty ? " " : l).fixedSize(horizontal: false, vertical: true)
+                        Text(l.isEmpty ? " " : l).lineLimit(1).fixedSize()
                     }
                     .coreFont(size: 12, design: .monospaced)
                 }

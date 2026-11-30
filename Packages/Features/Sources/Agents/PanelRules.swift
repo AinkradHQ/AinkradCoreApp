@@ -5,7 +5,7 @@ import SwiftUI
 /// The side panel's pure rules (AI Sessions v5): how wide it is, which edits belong to "This Turn".
 @MainActor enum PanelRules {
     /// The panel's width, and the least the conversation keeps beside it.
-    static let width: CGFloat = 520
+    static let width: CGFloat = 560
     static let minConversation: CGFloat = 560
 
     /// The pane (beside the sidebar) has room for the panel without squeezing the conversation under `minConversation`.
@@ -71,7 +71,7 @@ import SwiftUI
         return out
     }
 
-    /// The tab a key opens: ⌥⌘1 to ⌥⌘4.
+    /// The tab a key opens: ⌥⌘1 to ⌥⌘5.
     static func tab(forDigit d: Int) -> PanelTab? { PanelTab.allCases.indices.contains(d - 1) ? PanelTab.allCases[d - 1] : nil }
 }
 
@@ -89,4 +89,7 @@ enum ChangeScope: String, CaseIterable, Sendable {
 
     /// Why the scope is off, or nil when its data exists.
     var unavailable: String? { self == .uncommitted ? GitRoutes.why : nil }
+
+    /// The two scopes the switch shows; Uncommitted waits in the menu beside it.
+    static let shown: [ChangeScope] = [.thisTurn, .all]
 }
