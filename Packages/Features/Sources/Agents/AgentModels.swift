@@ -65,6 +65,8 @@ public struct AgentSessionInfo: Identifiable, Equatable, Sendable {
     /// How hard the tool thinks (`low`, `medium`, `high`, `max`), and whether this tool takes the setting at all (Core API 95).
     public var effort: String?
     public var canSetEffort = false
+    /// The Core module that drives it (`brain` for a distillation), nil for one a person started (API 113).
+    public var ownerModule: String?
     /// Its row, for paging the list with `before`.
     public var index: Int64?
     /// Its chain, account, run and attempts (admins only; nil for any other device).

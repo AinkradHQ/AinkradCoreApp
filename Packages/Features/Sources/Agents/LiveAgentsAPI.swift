@@ -421,6 +421,7 @@ public struct LiveAgentsAPI: AgentsAPI {
         info.effort = s.effort
         info.canSetEffort = s.canSetEffort ?? false
         #endif
+        info.ownerModule = s.ownerModule
         return info
     }
 

@@ -369,11 +369,12 @@ public final class SessionsStore {
         }
     }
 
-    /// Sessions the Core runs for itself (the Brain's distillation), which the person never started and never reads: they
-    /// stay out of every list and count (Ahmed, 2026-11-30). ponytail: matched by the title the Core gives them; the Core
-    /// should send its `owner_module` (or leave module sessions out of the list) so this can match on that instead.
+    /// Sessions the Core runs for itself (a module drives them, like the Brain's distillation), which the person never
+    /// started and never reads: they stay out of every list and count (Ahmed, 2026-11-30). A Core before API 113 sends no
+    /// owner, so the title the Brain gives a sealed one still counts.
     static func background(_ s: AgentSessionInfo) -> Bool {
-        s.title?.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare("Brain distillation") == .orderedSame
+        s.ownerModule != nil
+            || s.title?.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare("Brain distillation") == .orderedSame
     }
 
     static func isOlder(_ s: AgentSessionInfo, than held: AgentSessionInfo) -> Bool {
