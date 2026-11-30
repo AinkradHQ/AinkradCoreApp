@@ -30,7 +30,7 @@ struct SidebarRow: View {
                     Spacer(minLength: 2)
                     if nothingSaid {
                         Button("Archive") { model.toggleArchive(s.id) }
-                            .buttonStyle(.plain).coreFont(size: 11.5).foregroundStyle(ThreadInk.ink3)
+                            .buttonStyle(CoreButtonStyle(.plain, size: .small))
                             .help("Archive this empty AI session")
                     } else {
                         Text(SidebarGroups.shortAge(s.updatedAt, now: now)).coreFont(size: 11.5)

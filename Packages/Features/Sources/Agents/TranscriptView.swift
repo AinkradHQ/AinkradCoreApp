@@ -116,7 +116,7 @@ struct TranscriptView: View {
                 // Soft edges by the system (drawn on the GPU while scrolling), not a mask: a mask made the whole
                 // scrolling layer render offscreen on every frame.
                 .softScrollEdges()
-                .animation(Motion.out(Motion.ui), value: store.entries.count)
+                // New rows bring their own transition; animating the whole column on every entry made streaming jitter.
                 .onChange(of: store.lastSeq) { _, _ in
                     guard atEnd, !scrollQueued else { return }
                     scrollQueued = true

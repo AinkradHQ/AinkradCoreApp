@@ -40,8 +40,11 @@ enum ThreadMetrics {
 
 extension View {
     /// One pane of the frame: the pane tone, radius 14, clipped.
+    /// Filled with the Look in force (Settings, Appearance, or AI Sessions' own Look): its tint, transparency and blur, the
+    /// same surface every other app's pane uses (Ahmed, 2026-11-30: the panes ignored Appearance). The gaps between panes
+    /// show the desktop, as the separate panes of the mockup do.
     func threadPane() -> some View {
-        background(ThreadInk.pane, in: coreShape(ThreadMetrics.paneRadius))
+        background { ThreadPaneFill(radius: ThreadMetrics.paneRadius) }
             .clipShape(coreShape(ThreadMetrics.paneRadius))
     }
 }
@@ -99,7 +102,7 @@ struct ThreadHoverStyle: ButtonStyle {
     }
 }
 
-/// The mockup's button (`.btn`): 28 pt, radius 8, 12.5 pt. Primary is the accent, secondary the well2 tone, quiet is bare.
+/// A button of the AI Sessions screens: the app's own `CoreButtonStyle` (one look across apps), with its key as a keycap.
 struct ThreadAction: View {
     enum Kind { case primary, secondary, quiet }
     let title: String
@@ -107,31 +110,18 @@ struct ThreadAction: View {
     var kind: Kind = .secondary
     var enabled = true
     let action: () -> Void
-    @Environment(\.coreAccent) private var accent
-    @State private var over = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Text(title)
-                if let key { Text(key).font(.system(size: 11, weight: .medium)).opacity(0.55) }
-            }
-            .coreFont(size: 12.5, weight: .medium)
-            .foregroundStyle(kind == .primary ? Color.white : kind == .quiet ? ThreadInk.ink2 : ThreadInk.ink)
-            .padding(.horizontal, 11).frame(height: 28)
-            .background(fill, in: coreShape(8)).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { over = $0 }
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.45)
+        Button(title, action: action)
+            .buttonStyle(CoreButtonStyle(kind == .primary ? .prominent : kind == .quiet ? .plain : .secondary, size: .small))
+            .environment(\.coreKeycap, key)
+            .disabled(!enabled)
     }
+}
 
-    private var fill: Color {
-        switch kind {
-        case .primary: ThreadInk.accent(accent).opacity(over ? 0.88 : 1)
-        case .secondary: over ? ThreadInk.well : ThreadInk.well2
-        case .quiet: over ? ThreadInk.hover : .clear
-        }
-    }
+/// The Look surface for one pane: AI Sessions' own Look when it has one, else Appearance's.
+struct ThreadPaneFill: View {
+    let radius: CGFloat
+    @Environment(\.coreLook) private var inForce
+    var body: some View { AppSurfaceFill(AgentPrefs.shared.look ?? inForce, radius: radius) }
 }

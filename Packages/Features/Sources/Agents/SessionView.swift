@@ -201,7 +201,8 @@ struct SessionView: View {
             }
             // The day backing fills the whole pane, under the sidebar, the corner toggles and the panel: never a strip
             // of bare wallpaper beside the conversation (Ahmed, 2026-11-16).
-            .background(ThreadInk.ground)
+            // The panes draw the Look themselves; the shell draws no surface behind them.
+            .paneLook(nil, own: true)
             .foregroundStyle(ThreadInk.ink)
             .appLookTheme(AgentPrefs.shared.appLook)
             .clipShape(coreShape(Radius.cardMac))

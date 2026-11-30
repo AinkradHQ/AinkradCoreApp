@@ -11,11 +11,10 @@ enum ComposerDock {
 }
 
 extension View {
-    /// A floating pop-up over the box (/ and @ menus, model and mode): raise, radius 14, a shadow (floating things may).
+    /// A floating pop-up over the box (/ and @ menus): the app's own pop-up frame (the ⌘J palette's), following Appearance.
     func dockPopup(width: CGFloat? = nil) -> some View {
         padding(6).frame(width: width, alignment: .leading)
-            .background(ThreadInk.raise, in: coreShape(ThreadMetrics.paneRadius))
-            .shadow(color: GlassInk.shade(0.35), radius: 20, y: 10)
+            .coreFrame(radius: Radius.cardMac + Space.s1, rim: Space.s1, part: .dropdowns)
     }
 }
 
@@ -98,112 +97,11 @@ struct DockContextWarning: View {
     }
 }
 
-/// One two-line row of a model or mode menu: title and a quiet line, a check when it is the current one.
-struct DockMenuRow: View {
-    let title: String
-    var line: String?
-    var symbol: String?
-    var checked = false
-    var enabled = true
-    var trailing: AnyView?
-    let run: () -> Void
-    @State private var hover = false
-
-    var body: some View {
-        Button(action: run) {
-            HStack(spacing: Space.s3) {
-                if let symbol {
-                    Image(systemName: symbol).frame(width: 28, height: 28)
-                        .background(hover && enabled ? ThreadInk.well2 : ThreadInk.well, in: coreShape(8))
-                        .accessibilityHidden(true)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title).coreFont(size: MacTextSize.body, weight: .semibold)
-                    if let line { Text(line).coreFont(size: MacTextSize.meta).foregroundStyle(ThreadInk.ink3) }
-                }
-                Spacer(minLength: Space.s3)
-                if let trailing { trailing }
-                if checked { Image(systemName: "checkmark").coreFont(size: MacTextSize.meta, weight: .semibold) }
-            }
-            .foregroundStyle(enabled ? ThreadInk.ink : ThreadInk.ink3)
-            .padding(.horizontal, Space.s2 + 2).padding(.vertical, 6)
-            .background(hover && enabled ? ThreadInk.well : .clear, in: coreShape(9))
-            .contentShape(coreShape(9))
-        }
-        .buttonStyle(.plain).disabled(!enabled)
-        .onHover { hover = $0 }
-    }
-}
-
 struct DockMenuHeader: View {
     let text: String
     var body: some View {
         Text(text).coreFont(size: MacTextSize.meta, weight: .semibold).foregroundStyle(ThreadInk.ink3)
             .padding(.horizontal, Space.s2 + 2).padding(.top, 6).padding(.bottom, 4)
             .accessibilityAddTraits(.isHeader)
-    }
-}
-
-/// The model menu (mockup `model.png`): a Model section with the current one checked and its note, an Effort section with bars.
-struct ModelMenu: View {
-    @Bindable var model: AgentsModel
-    let session: AgentSessionInfo
-    let close: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if session.harness == "claude" {
-                DockMenuHeader(text: "Model")
-                ForEach(ComposerView.claudeModels, id: \.id) { m in
-                    DockMenuRow(
-                        title: m.title, line: m.note, checked: (session.model ?? "").lowercased().contains(m.id)
-                    ) {
-                        close()
-                        Task { await model.say(session.id, "/model \(m.id)") }
-                    }
-                }
-            }
-            if session.canSetEffort {
-                DockMenuHeader(text: "Effort").padding(.top, session.harness == "claude" ? Space.s2 : 6)
-                ForEach(Effort.all, id: \.id) { e in
-                    DockMenuRow(
-                        title: e.title, line: e.note, checked: session.effort == e.id,
-                        trailing: AnyView(ComposerBars(on: Effort.level(e.id), of: 3, rising: true))
-                    ) {
-                        close()
-                        Task { await model.setEffort(session.id, e.id) }
-                    }
-                }
-            }
-        }
-        .dockPopup(width: 280)
-        .accessibilityElement(children: .contain).accessibilityLabel("Model and Effort")
-    }
-}
-
-/// The mode menu (mockup `mode.png`): two-line rows; Sandboxed is chosen at start, so it is disabled with its reason.
-struct ModeMenu: View {
-    @Bindable var model: AgentsModel
-    let session: AgentSessionInfo
-    let close: () -> Void
-
-    var body: some View {
-        let mode = SessionMode.of(session)
-        VStack(alignment: .leading, spacing: 0) {
-            DockMenuHeader(text: "Mode")
-            ForEach(SessionMode.allCases.filter { $0 != .plan || session.harness == "claude" }, id: \.self) { m in
-                let locked = m == .sandboxed && mode != .sandboxed
-                DockMenuRow(
-                    title: m.title, line: locked ? "Chosen when the AI session starts" : m.line, symbol: m.symbol,
-                    checked: m == mode, enabled: !locked
-                ) {
-                    close()
-                    guard m != mode else { return }
-                    Task { await model.setMode(session.id, to: m) }
-                }
-            }
-        }
-        .dockPopup(width: 320)
-        .accessibilityElement(children: .contain).accessibilityLabel("Mode")
     }
 }

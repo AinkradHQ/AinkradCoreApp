@@ -186,7 +186,7 @@ struct ComposerView: View {
             HStack(spacing: 2) {
                 attachButton
                 micButton
-                ModeChip(session: session, open: $modeMenu).disabled(!enabled)
+                modeChip
                 Spacer(minLength: Space.s2)
                 if bytes > AgentsModel.messageLimit / 2 {
                     Text("\(coreDecimal(Double(bytes) / 1024, 1)) / 16 KB")
@@ -221,36 +221,53 @@ struct ComposerView: View {
             }
         }
         .coreDimWhenDisabled(enabled || session.over)
-        .background { if menuOpen { dismissCatcher } }
         .overlay(alignment: .top) { popups }
-        .overlay(alignment: .topLeading) {
-            if modeMenu, enabled {
-                ModeMenu(model: model, session: session) { modeMenu = false }
-                    .alignmentGuide(.top) { $0[.bottom] + 6 }.padding(.leading, 40)
-                    .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: 6)))
-            }
-        }
-        .overlay(alignment: .topTrailing) {
-            if modelMenuOpen {
-                ModelMenu(model: model, session: session) { ui?.modelMenu = false }
-                    .alignmentGuide(.top) { $0[.bottom] + 6 }.padding(.trailing, 40)
-                    .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: 6)))
-            }
-        }
-        .animation(Motion.calm(Motion.out(Motion.hover), reduce), value: modeMenu)
-        .animation(Motion.calm(Motion.out(Motion.hover), reduce), value: modelMenuOpen)
     }
 
     var modelMenuOpen: Bool { enabled && (ui?.modelMenu ?? false) && hasModelMenu }
-    var menuOpen: Bool { modeMenu || modelMenuOpen }
 
-    /// A click anywhere else closes the open menu.
-    var dismissCatcher: some View {
-        Color.clear.contentShape(Rectangle()).frame(width: 4000, height: 4000)
-            .onTapGesture {
-                modeMenu = false
-                ui?.modelMenu = false
+    /// The mode chip and its menu: the app's own dropdown, drawn in the window's menu layer so it is never clipped.
+    @ViewBuilder var modeChip: some View {
+        if let mode = SessionMode.of(session) {
+            CoreDropdown(items: modeItems(mode), isPresented: $modeMenu) {
+                ComposerChipLabel(symbol: "shield", text: mode.title.capitalized, on: modeMenu)
             }
+            .disabled(!enabled)
+            .help(mode.help + " (⇧⇥ switches)")
+            .accessibilityLabel("Mode: \(mode.title)")
+        }
+    }
+
+    func modeItems(_ mode: SessionMode) -> [CoreDropdownItem] {
+        SessionMode.allCases.filter { $0 != .plan || session.harness == "claude" }.map { m in
+            let locked = m == .sandboxed && mode != .sandboxed
+            return CoreDropdownItem(
+                m.title, symbol: m.symbol, enabled: !locked, checked: m == mode,
+                note: locked ? "chosen when it starts" : nil
+            ) {
+                guard m != mode else { return }
+                Task { await model.setMode(session.id, to: m) }
+            }
+        }
+    }
+
+    func modelItems() -> [CoreDropdownItem] {
+        var items: [CoreDropdownItem] = []
+        if session.harness == "claude" {
+            items += ComposerView.claudeModels.map { m in
+                CoreDropdownItem(m.title, checked: (session.model ?? "").lowercased().contains(m.id), note: m.note) {
+                    Task { await model.say(session.id, "/model \(m.id)") }
+                }
+            }
+        }
+        if session.canSetEffort {
+            items += Effort.all.map { e in
+                CoreDropdownItem("\(e.title) Effort", checked: session.effort == e.id, note: e.note) {
+                    Task { await model.setEffort(session.id, e.id) }
+                }
+            }
+        }
+        return items
     }
 
     /// The / and @ menus: above the box, as wide as the dock.
@@ -314,14 +331,11 @@ struct ComposerView: View {
     /// The send square (30 pt, radius 8): accent when ready (Send, or Queue while a turn runs), well2 with the reason in its tooltip when not.
     func goButton(_ act: ComposerAction) -> some View {
         let ready = enabled && (act == .send || act == .queue)
+        // The app's own prominent button (the accent tile); dimmed by CoreUI while there is nothing to send.
         return Button { submit() } label: {
-            Image(systemName: "arrow.up").font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(ready ? Color.white : ThreadInk.ink3)
-                .frame(width: 30, height: 30)
-                .background(ready ? ThreadInk.accent(paneAccent) : ThreadInk.well2, in: coreShape(8))
-                .contentShape(coreShape(8))
+            Image(systemName: "arrow.up").font(.system(size: 13, weight: .semibold)).frame(width: 14)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(CoreButtonStyle(.prominent, size: .small))
         .disabled(!ready)
         .keyHint(ready ? "⏎" : "")
         .help(enabled ? act.help : placeholder)
@@ -343,8 +357,9 @@ struct ComposerView: View {
         }
         .fixedSize()
         if enabled, hasModelMenu {
-            Button { ui?.modelMenu.toggle() } label: { label }
-                .buttonStyle(.plain)
+            CoreDropdown(
+                items: modelItems(), isPresented: Binding(get: { ui?.modelMenu ?? false }, set: { ui?.modelMenu = $0 })
+            ) { label }
                 .help("Model and Effort (⇧⌘M): \(name)\(effort ? ", " + Effort.title(session.effort) + " effort" : "")")
                 .keyHint(.model)
         } else {
@@ -470,7 +485,7 @@ struct ComposerView: View {
                 return true
             },
             escape: {
-                if menuOpen {
+                if modeMenu || modelMenuOpen {
                     modeMenu = false
                     ui?.modelMenu = false
                 } else if !commands.isEmpty {

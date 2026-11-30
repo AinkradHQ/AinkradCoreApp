@@ -84,7 +84,12 @@ public final class AgentsModel {
     /// A new session is being started (⌘N, Ask AI): a second press while it is in flight is ignored (F-35).
     @ObservationIgnored var starting = false
     /// Sessions whose title was looked for already, so a row scrolling in again does not ask again (F-20).
-    var titleTried: Set<String> = []
+    @ObservationIgnored var titleTried: Set<String> = []
+    /// Sessions whose first-prompt lookup has come back (found or not): observed, but written once per batch, so a sidebar
+    /// scrolling through a hundred rows redraws a few times, not once per row (the 2026-11-30 scroll stutter).
+    var titleChecked: Set<String> = []
+    @ObservationIgnored var titleBatch: [(id: String, line: String?)] = []
+    @ObservationIgnored var titleFlush: Task<Void, Never>?
     /// Files touched per session, by transcript revision (F-16), and the diff counts of each edit entry by seq.
     @ObservationIgnored var touchCache: [String: TouchCache] = [:]
     /// What each launcher entry showed when last registered (F-24).

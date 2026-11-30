@@ -349,6 +349,10 @@ public final class SessionsStore {
     /// A newer view of a session replaces it in place; a new one goes where its creation time puts it. An older reply (a POST
     /// that waited on the runner while an event already brought the session's end) never overwrites a newer view.
     public func upsert(_ s: AgentSessionInfo) {
+        if Self.background(s) {
+            items.removeAll { $0.id == s.id }
+            return
+        }
         if let i = items.firstIndex(where: { $0.id == s.id }) {
             if Self.isOlder(s, than: items[i]) { return }
             sample(s)
@@ -363,6 +367,13 @@ public final class SessionsStore {
             let at = items.firstIndex { $0.createdAt <= s.createdAt } ?? items.count
             items.insert(s, at: at)
         }
+    }
+
+    /// Sessions the Core runs for itself (the Brain's distillation), which the person never started and never reads: they
+    /// stay out of every list and count (Ahmed, 2026-11-30). ponytail: matched by the title the Core gives them; the Core
+    /// should send its `owner_module` (or leave module sessions out of the list) so this can match on that instead.
+    static func background(_ s: AgentSessionInfo) -> Bool {
+        s.title?.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare("Brain distillation") == .orderedSame
     }
 
     static func isOlder(_ s: AgentSessionInfo, than held: AgentSessionInfo) -> Bool {
@@ -419,7 +430,7 @@ public final class SessionsStore {
                 !ids.contains($0.id) && $0.createdAt <= bottom && (full || keeping.contains($0.id))
             }
             let fresh = page.map { p in held[p.id].map { Self.isOlder(p, than: $0) ? $0 : p } ?? p }
-            items = (newer + fresh + older).sorted { $0.createdAt > $1.createdAt }
+            items = (newer + fresh + older).filter { !Self.background($0) }.sorted { $0.createdAt > $1.createdAt }
             for s in items { sample(s) }
             if older.isEmpty || !full {
                 hasMore = full

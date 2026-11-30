@@ -35,19 +35,12 @@ struct ScopeBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s2) {
             HStack(spacing: Space.s1) {
-                ForEach(ChangeScope.shown, id: \.self) { s in
-                    let why = s.unavailable
-                    Button { scope = s } label: {
-                        Text(s.title).coreFont(size: MacTextSize.meta, weight: .semibold).lineLimit(1).fixedSize()
-                            .padding(.horizontal, Space.s2).frame(minHeight: MacSize.controlSm)
-                            .foregroundStyle(scope == s ? palette.text : palette.text2)
-                            .background(scope == s ? SessionInk.selected : GlassInk.well, in: coreShape(Radius.control))
-                    }
-                    .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.98, hoverFill: true))
-                    .disabled(why != nil)
-                    .help(why ?? s.title)
-                    .accessibilityAddTraits(scope == s ? .isSelected : [])
-                }
+                // The app's own segmented control (one look across apps).
+                CoreSegmented(
+                    "Changes", segments: ChangeScope.shown.filter { $0.unavailable == nil }.map { CoreSegment($0, $0.title) },
+                    selection: $scope
+                )
+                .fixedSize()
                 Menu {
                     Button("Uncommitted (\(GitRoutes.why))") {}.disabled(true)
                 } label: {

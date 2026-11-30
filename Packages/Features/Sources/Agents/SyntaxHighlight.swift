@@ -59,7 +59,12 @@ enum SyntaxHighlight {
         return out
     }
 
-    static func attributed(_ code: String) -> AttributedString {
+    private static let done = TextCache<AttributedString>(limit: 300)
+
+    /// Highlighted once per code text: rows redraw on every scroll frame.
+    static func attributed(_ code: String) -> AttributedString { done.value(code, attributedFresh) }
+
+    private static func attributedFresh(_ code: String) -> AttributedString {
         var out = AttributedString()
         let lines = code.split(separator: "\n", omittingEmptySubsequences: false)
         for (n, line) in lines.enumerated() {

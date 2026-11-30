@@ -61,7 +61,7 @@ enum BoxTarget: Equatable {
     static func domain(_ url: String) -> String? { URL(string: url)?.host }
 }
 
-/// A button of the composer box: Deny, Allow, Answer, Go Ahead. Text and its key on a well2 or accent tile (radius 8).
+/// A button of the composer box: Deny, Allow, Answer, Go Ahead. The app's own `CoreButtonStyle`, its key as a keycap.
 struct DockButton: View {
     enum Kind { case primary, secondary, quiet }
     let title: String
@@ -69,33 +69,13 @@ struct DockButton: View {
     var symbol: String?
     var kind: Kind = .secondary
     let run: () -> Void
-    @Environment(\.corePalette) private var palette
-    @Environment(\.coreAccent) private var accent
-    @Environment(\.isEnabled) private var enabled
-    @State private var hover = false
 
     var body: some View {
         Button(action: run) {
-            HStack(spacing: Space.s2) {
-                if let symbol { Image(systemName: symbol) }
-                Text(title).coreFont(size: MacTextSize.meta + 1, weight: kind == .quiet ? .regular : .semibold)
-                if let key { Text(key).font(.system(size: 11, weight: .medium)).opacity(0.6) }
-            }
-            .foregroundStyle(kind == .primary ? Color.white : kind == .quiet ? ThreadInk.ink3 : ThreadInk.ink)
-            .padding(.horizontal, kind == .quiet ? Space.s2 : 12).frame(height: 28)
-            .background(fill, in: coreShape(8))
-            .contentShape(coreShape(8))
+            if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
         }
-        .buttonStyle(.plain).onHover { hover = $0 }
-        .opacity(enabled ? 1 : 0.5)
-    }
-
-    private var fill: Color {
-        switch kind {
-        case .primary: ThreadInk.accent(accent).opacity(hover ? 0.88 : 1)
-        case .secondary: hover ? ThreadInk.well2.opacity(0.8) : ThreadInk.well2
-        case .quiet: hover ? ThreadInk.well2 : .clear
-        }
+        .buttonStyle(CoreButtonStyle(kind == .primary ? .prominent : kind == .quiet ? .plain : .secondary, size: .small))
+        .environment(\.coreKeycap, key)
     }
 }
 
@@ -169,10 +149,8 @@ struct BoxApproval: View {
                 allow(busy)
             }
             if more > 0 {
-                Button { model.openInbox() } label: {
-                    Text("\(more) more waiting in Needs You").coreFont(size: MacTextSize.meta).foregroundStyle(ThreadInk.ink3)
-                }
-                .buttonStyle(.plain).help("Open Needs You to answer them all")
+                Button("\(more) more waiting in Needs You") { model.openInbox() }
+                .buttonStyle(CoreButtonStyle(.plain, size: .small)).help("Open Needs You to answer them all")
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)

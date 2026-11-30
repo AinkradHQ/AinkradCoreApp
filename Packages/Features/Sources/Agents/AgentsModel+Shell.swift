@@ -107,13 +107,36 @@ extension AgentsModel {
             let page = try? await api.transcript(id, after: 0, limit: 12)
             guard let self else { return }
             self.titleLoading.remove(id)
+            var line: String?
             for e in page?.entries ?? [] {
-                if case .user(let t) = e.kind, let line = AgentWords.title(prompt: t) {
-                    self.titles[id] = line
-                    self.refreshHeads()
-                    return
+                if case .user(let t) = e.kind, let l = AgentWords.title(prompt: t) {
+                    line = l
+                    break
                 }
             }
+            self.titleBatch.append((id, line))
+            self.scheduleTitleFlush()
+        }
+    }
+
+    /// Applies the titles that came back in one pass, a quarter second after the first one lands.
+    private func scheduleTitleFlush() {
+        guard titleFlush == nil else { return }
+        titleFlush = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard let self else { return }
+            let batch = self.titleBatch
+            self.titleBatch = []
+            self.titleFlush = nil
+            var found = self.titles
+            var checked = self.titleChecked
+            for b in batch {
+                checked.insert(b.id)
+                if let l = b.line { found[b.id] = l }
+            }
+            self.titles = found
+            self.titleChecked = checked
+            if batch.contains(where: { $0.line != nil }) { self.refreshHeads() }
         }
     }
 

@@ -127,7 +127,7 @@ struct SessionSwitcher: View {
                             HStack {
                                 groupTitle("Empty sessions · \(empties.count)", pad: false)
                                 Spacer(minLength: 0)
-                                Button("Hide") { showEmpty = false }.buttonStyle(.plain)
+                                Button("Hide") { showEmpty = false }.buttonStyle(CoreButtonStyle(.plain, size: .small))
                                     .coreFont(size: 11.5).foregroundStyle(ThreadInk.ink3)
                             }
                             .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 6)
@@ -145,7 +145,7 @@ struct SessionSwitcher: View {
                         .padding(.top, 8)
                     }
                 }
-                .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: order)
+                // No list-wide animation: re-laying out every row on each change stuttered the scroll (2026-11-30).
             }
             .scrollIndicators(.never)
             .frame(maxHeight: .infinity)
@@ -199,7 +199,7 @@ struct SessionSwitcher: View {
     }
 
     private func footButton(_ text: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { Text(text) }.buttonStyle(.plain).help(text)
+        Button(text, action: run).buttonStyle(CoreButtonStyle(.plain, size: .small)).help(text)
     }
 
     // MARK: actions
@@ -208,7 +208,7 @@ struct SessionSwitcher: View {
     private func emptySession(_ s: AgentSessionInfo) -> Bool {
         s.id != current
             && SidebarGroups.nothingSaid(
-                s, titled: model.title(s) != AgentWords.fallbackTitle(s), looked: model.titleTried.contains(s.id))
+                s, titled: model.title(s) != AgentWords.fallbackTitle(s), looked: model.titleChecked.contains(s.id))
     }
 
     private func open(_ id: String) {

@@ -118,29 +118,19 @@ extension ComposerChipLabel where Extra == EmptyView {
 struct ComposerStopButton: View {
     let since: Date
     let action: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduce
-    @State private var dim = false
-    @State private var hover = false
 
+    /// The app's own button (secondary), holding the stop square and the turn's live time; esc is its key.
     var body: some View {
         Button(action: action) {
             HStack(spacing: Space.s2) {
-                coreShape(2).fill(ThreadInk.ink).frame(width: 9, height: 9)
-                    .opacity(dim ? 0.45 : 1).scaleEffect(reduce || !dim ? 1 : 0.85)
+                coreShape(2).fill(GlassInk.primary).frame(width: 9, height: 9)
                 TimelineView(.periodic(from: since, by: 1)) { ctx in
                     Text(ComposerKeyLine.clock(Int(ctx.date.timeIntervalSince(since)))).monospacedDigit()
                 }
-                Text("esc").opacity(0.55).font(.system(size: 11, weight: .medium))
             }
-            .coreFont(size: MacTextSize.meta + 1).foregroundStyle(ThreadInk.ink)
-            .padding(.horizontal, 10).frame(height: 30)
-            .background(hover ? ThreadInk.well2.opacity(0.8) : ThreadInk.well2, in: coreShape(8))
-            .contentShape(coreShape(8))
         }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
-        .animation(Motion.out(Motion.hover), value: hover)
-        .onAppear { withAnimation(.easeInOut(duration: Motion.tick).repeatForever(autoreverses: true)) { dim = true } }
+        .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+        .environment(\.coreKeycap, "esc")
         .help(ComposerAction.stop.help)
         .accessibilityLabel("Stop")
     }

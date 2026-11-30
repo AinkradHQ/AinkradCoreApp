@@ -121,7 +121,7 @@ extension SessionMode {
     }
 }
 
-/// The composer's mode chip (shield and the mode word); its menu (`ModeMenu`) opens above it. ⇧⇥ cycles the modes.
+/// The composer's mode chip (shield and the mode word); its menu is the app's own dropdown. ⇧⇥ cycles the modes.
 struct ModeChip: View {
     let session: AgentSessionInfo
     @Binding var open: Bool

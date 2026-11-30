@@ -127,7 +127,7 @@ private struct QueuedRow: View {
     }
 
     private func action(_ title: String, _ help: String, run: @escaping () -> Void) -> some View {
-        Button(action: run) { Text(title) }
-            .buttonStyle(.plain).help("\(title): \(help)")
+        Button(title, action: run)
+            .buttonStyle(CoreButtonStyle(.plain, size: .small)).help("\(title): \(help)")
     }
 }

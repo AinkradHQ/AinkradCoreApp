@@ -28,7 +28,14 @@ enum MarkdownBlock: Equatable {
 
     static func isSeparator(_ line: String) -> Bool { GFMTable.isSeparator(line) }
 
-    static func parse(_ source: String) -> [MarkdownBlock] {
+    /// Parsed answers, kept so a redraw (every scroll frame re-runs the rows' bodies) never parses the same text twice.
+    /// ponytail: a plain dictionary cleared when it passes 400 entries; an LRU if answers churn more than that.
+    private static let parsed = TextCache<[MarkdownBlock]>(limit: 400)
+    private static let inlined = TextCache<AttributedString>(limit: 2000)
+
+    static func parse(_ source: String) -> [MarkdownBlock] { parsed.value(source, parseFresh) }
+
+    private static func parseFresh(_ source: String) -> [MarkdownBlock] {
         var blocks: [MarkdownBlock] = []
         var paragraph: [String] = []
         var fence: (language: String, lines: [String])?
@@ -99,7 +106,9 @@ enum MarkdownBlock: Equatable {
     }
 
     /// Inline styles as an `AttributedString`. Only http(s) links stay links; nothing is ever run as HTML.
-    static func inline(_ text: String) -> AttributedString {
+    static func inline(_ text: String) -> AttributedString { inlined.value(text, inlineFresh) }
+
+    private static func inlineFresh(_ text: String) -> AttributedString {
         var out =
             (try? AttributedString(
                 markdown: text,
@@ -352,5 +361,29 @@ private struct CaretParagraph: View {
         var caret = AttributedString(" \u{258D}")
         caret.foregroundColor = GlassInk.accent(paneAccent).opacity(on ? 1 : 0.25)
         return Text(text + caret).lineSpacing(6).textSelection(.enabled)
+    }
+}
+
+/// A text → result cache shared by every row (thread-safe; tests call the parsers from many threads). Cleared, not evicted
+/// one by one, when it passes its limit.
+final class TextCache<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var store: [String: Value] = [:]
+    private let limit: Int
+    init(limit: Int) { self.limit = limit }
+
+    func value(_ key: String, _ make: (String) -> Value) -> Value {
+        lock.lock()
+        if let hit = store[key] {
+            lock.unlock()
+            return hit
+        }
+        lock.unlock()
+        let out = make(key)
+        lock.lock()
+        if store.count > limit { store.removeAll(keepingCapacity: true) }
+        store[key] = out
+        lock.unlock()
+        return out
     }
 }

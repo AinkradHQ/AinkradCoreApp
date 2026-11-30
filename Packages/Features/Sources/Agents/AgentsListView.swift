@@ -52,7 +52,8 @@ struct AgentsListView: View {
             .padding(ThreadMetrics.paneGap)
         }
         .foregroundStyle(palette.text)
-        .background(ThreadInk.ground)
+        // The panes draw the Look themselves; the shell draws no surface behind them.
+            .paneLook(nil, own: true)
         .appLookTheme(AgentPrefs.shared.appLook)
         .clipShape(coreShape(Radius.cardMac))
         .accessibilityElement(children: .contain)
