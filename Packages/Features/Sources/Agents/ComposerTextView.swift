@@ -13,6 +13,8 @@ struct ComposerKeys {
     var command: (NSEvent) -> Bool = { _ in false }
     /// ⇧⇥: the session's next mode (as in Claude Code).
     var backtab: () -> Bool = { false }
+    /// A plain key typed into an empty field (a question's 1–4, space, Y, N): true when it was taken.
+    var char: (String) -> Bool = { _ in false }
 }
 
 /// The composer's text field (Ahmed, 2026-11-15: Enter sometimes did not send, and the command list ignored the arrows).
@@ -201,6 +203,11 @@ final class KeyTextView: NSTextView {
         // control" before it reaches doCommand (the live UI test found it, 2026-11-16).
         let mods = event.modifierFlags.intersection([.shift, .command, .option, .control])
         if event.keyCode == 48, mods == .shift, !hasMarkedText(), keys?.backtab() == true { return }
+        if mods.isSubset(of: .shift), string.isEmpty, !hasMarkedText(), let c = event.characters, !c.isEmpty,
+            keys?.char(c) == true
+        {
+            return
+        }
         keyFlags = event.modifierFlags
         defer { keyFlags = [] }
         super.keyDown(with: event)

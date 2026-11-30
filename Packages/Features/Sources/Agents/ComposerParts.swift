@@ -66,14 +66,14 @@ struct ComposerBars: View {
         switch tone {
         case .fail: GlassInk.red
         case .warn: GlassInk.amber
-        default: palette.text2
+        default: ThreadInk.ink2
         }
     }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: rising ? 2 : 1.5) {
             ForEach(0..<of, id: \.self) { i in
-                coreShape(1).fill(i < on ? ink : palette.uDim)
+                coreShape(1).fill(i < on ? ink : ThreadInk.ink3.opacity(0.5))
                     .frame(width: rising ? 3 : 2.5, height: rising ? 5 + CGFloat(i) * 3.5 : 10)
             }
         }
@@ -87,8 +87,9 @@ struct ComposerBars: View {
 struct ComposerChipLabel<Extra: View>: View {
     let symbol: String
     let text: String
+    /// Its menu is open: the chip keeps the well2 tone.
+    var on = false
     @ViewBuilder var extra: () -> Extra
-    @Environment(\.corePalette) private var palette
     @State private var hover = false
 
     var body: some View {
@@ -97,25 +98,26 @@ struct ComposerChipLabel<Extra: View>: View {
             Text(text).coreFont(size: MacTextSize.meta + 1).lineLimit(1).truncationMode(.tail)
             extra()
         }
-        .foregroundStyle(hover ? palette.text : palette.text2)
-        .padding(.horizontal, Space.s2).frame(height: MacSize.controlMd)
-        .background(hover ? palette.uDimHover : .clear, in: coreShape(Radius.control))
-        .contentShape(coreShape(Radius.control))
+        .foregroundStyle(hover || on ? ThreadInk.ink : ThreadInk.ink2)
+        .padding(.horizontal, 9).frame(height: MacSize.controlMd)
+        .background(on ? ThreadInk.well2 : hover ? ThreadInk.well : .clear, in: coreShape(8))
+        .contentShape(coreShape(8))
         .onHover { hover = $0 }
         .animation(Motion.out(Motion.hover), value: hover)
     }
 }
 
 extension ComposerChipLabel where Extra == EmptyView {
-    init(symbol: String, text: String) { self.init(symbol: symbol, text: text) { EmptyView() } }
+    init(symbol: String, text: String, on: Bool = false) {
+        self.init(symbol: symbol, text: text, on: on) { EmptyView() }
+    }
 }
 
-/// Stop while a turn runs and the field is empty: a breathing square and the live turn time, one control (key: esc).
+/// Stop while a turn runs and the field is empty: a square, the live turn time and "esc", one control on a well2 tile.
 /// The square breathes through opacity; it scales too unless Reduce Motion is on.
 struct ComposerStopButton: View {
     let since: Date
     let action: () -> Void
-    @Environment(\.corePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var dim = false
     @State private var hover = false
@@ -123,24 +125,25 @@ struct ComposerStopButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: Space.s2) {
-                coreShape(3).fill(GlassInk.red).frame(width: 10, height: 10)
+                coreShape(2).fill(ThreadInk.ink).frame(width: 9, height: 9)
                     .opacity(dim ? 0.45 : 1).scaleEffect(reduce || !dim ? 1 : 0.85)
+                Text("Stop")
                 TimelineView(.periodic(from: since, by: 1)) { ctx in
-                    Text(ComposerKeyLine.clock(Int(ctx.date.timeIntervalSince(since))))
-                        .coreFont(size: MacTextSize.meta + 1).monospacedDigit().foregroundStyle(palette.text)
+                    Text(ComposerKeyLine.clock(Int(ctx.date.timeIntervalSince(since)))).monospacedDigit()
                 }
+                Text("esc").opacity(0.55).font(.system(size: 11, weight: .medium))
             }
-            .padding(.horizontal, Space.s2 + 1).frame(height: MacSize.controlMd)
-            .background(hover ? GlassInk.red.opacity(0.16) : GlassInk.well, in: coreShape(Radius.control))
-            .contentShape(coreShape(Radius.control))
+            .coreFont(size: MacTextSize.meta + 1).foregroundStyle(ThreadInk.ink)
+            .padding(.horizontal, 10).frame(height: 30)
+            .background(hover ? ThreadInk.well2.opacity(0.8) : ThreadInk.well2, in: coreShape(8))
+            .contentShape(coreShape(8))
         }
-        .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.97, hoverFill: false))
+        .buttonStyle(.plain)
         .onHover { hover = $0 }
         .animation(Motion.out(Motion.hover), value: hover)
         .onAppear { withAnimation(.easeInOut(duration: Motion.tick).repeatForever(autoreverses: true)) { dim = true } }
         .help(ComposerAction.stop.help)
         .accessibilityLabel("Stop")
-        .keyHint("esc")
     }
 }
 
@@ -176,14 +179,14 @@ struct AttachmentChip: View {
 
     private var glyph: some View {
         Image(systemName: "doc").coreFont(size: MacTextSize.body).foregroundStyle(GlassInk.secondary)
-            .frame(width: 28, height: 28).background(GlassInk.well, in: coreShape(Radius.chip))
+            .frame(width: 34, height: 26).background(ThreadInk.well2, in: coreShape(5))
     }
 
     var body: some View {
         HStack(spacing: Space.s2) {
             if isImage {
                 FileImage(url: url, maxPixel: 96) { glyph }
-                    .frame(width: 28, height: 28).clipShape(coreShape(Radius.chip))
+                    .frame(width: 34, height: 26).clipShape(coreShape(5))
             } else {
                 glyph
             }
@@ -192,7 +195,7 @@ struct AttachmentChip: View {
             CoreIconButton(symbol: "xmark", label: "Remove \(url.lastPathComponent)", action: remove)
         }
         .padding(.leading, Space.s1).padding(.trailing, Space.s1).padding(.vertical, Space.s1)
-        .background(GlassInk.wellHover, in: coreShape(Radius.control))
+        .background(ThreadInk.well, in: coreShape(9))
         .help(url.path)
     }
 }
@@ -251,13 +254,12 @@ extension AgentWords {
     }
 }
 
-/// The "/" menu over the field, as in the mockup: a "Commands" header, one row per command (its glyph, the name, what it
-/// does), the keys at the foot.
+/// The "/" menu over the field, as in the mockup: a "Commands" header, one two-line row per command (glyph tile, the name,
+/// what it does), the keys at the foot. A pop-up as wide as the dock.
 struct CommandList: View {
     let list: [(name: String, help: String)]
     let pick: Int
     let choose: (String) -> Void
-    @Environment(\.corePalette) private var palette
 
     static func symbol(_ name: String) -> String {
         switch name {
@@ -273,49 +275,67 @@ struct CommandList: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Commands").coreFont(size: MacTextSize.meta, weight: .semibold).foregroundStyle(palette.text2)
-                .padding(.horizontal, Space.s2).padding(.vertical, Space.s1).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 0) {
+            DockMenuHeader(text: "Commands")
             ForEach(Array(list.enumerated()), id: \.offset) { i, c in
-                Button { choose(c.name) } label: {
-                    HStack(spacing: Space.s3) {
-                        Image(systemName: Self.symbol(c.name)).frame(width: 28, height: 28)
-                            .background(GlassInk.well, in: coreShape(Radius.chip)).accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(c.name).coreFont(size: MacTextSize.body, weight: .semibold)
-                            Text(c.help).coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, Space.s2).padding(.vertical, Space.s1)
-                    .background(
-                        i == min(pick, list.count - 1) ? palette.uDimHover : .clear, in: coreShape(Radius.control)
-                    )
-                    .contentShape(Rectangle())
+                PopRow(symbol: Self.symbol(c.name), title: c.name, line: c.help, on: i == min(pick, list.count - 1)) {
+                    choose(c.name)
                 }
-                .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
             }
-            HStack(spacing: Space.s3) {
-                hint(["↑", "↓"], "Move")
-                hint(["↩"], "Pick")
-                hint(["⇥"], "Fill In")
-                Spacer(minLength: 0)
-                hint(["esc"], "Close")
-            }
-            .padding(.horizontal, Space.s2).padding(.top, Space.s1)
+            PopKeys(keys: [(["\u{2191}", "\u{2193}"], "Move"), (["\u{23CE}"], "Pick"), (["\u{21E5}"], "Fill In"), (["esc"], "Close")])
         }
-        .padding(Space.s2)
-        // The app's pop-up frame, as the ⌘J palette: solid enough that the conversation never shows through.
-        .coreFrame(radius: Radius.cardMac + Space.s1, rim: Space.s1, part: .dropdowns)
-        .shadow(color: GlassInk.shade(0.3), radius: 24, y: 8)
+        .dockPopup()
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Commands")
     }
+}
 
-    private func hint(_ keys: [String], _ word: String) -> some View {
-        HStack(spacing: Space.s1) {
-            ForEach(keys, id: \.self) { CoreKeycap($0) }
-            Text(word).coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
+/// A row of the / and @ menus: a glyph tile, the title, and a quiet line; the picked one sits on a well.
+struct PopRow: View {
+    let symbol: String
+    let title: String
+    var line: String?
+    var mono = false
+    let on: Bool
+    let run: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: run) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).foregroundStyle(ThreadInk.ink2).frame(width: 28, height: 28)
+                    .background(on ? ThreadInk.well2 : ThreadInk.well, in: coreShape(8)).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title).coreFont(size: MacTextSize.body, weight: .semibold, design: mono ? .monospaced : .default)
+                        .lineLimit(1).truncationMode(.middle)
+                    if let line { Text(line).coreFont(size: MacTextSize.meta).foregroundStyle(ThreadInk.ink3) }
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(ThreadInk.ink)
+            .padding(.horizontal, 10).padding(.vertical, 7)
+            .background(on || hover ? ThreadInk.well : .clear, in: coreShape(9))
+            .contentShape(coreShape(9))
         }
+        .buttonStyle(.plain).onHover { hover = $0 }
+    }
+}
+
+/// The keys at the foot of a pop-up: "↑↓ Move  ⏎ Pick  ⇥ Fill In  esc Close".
+struct PopKeys: View {
+    let keys: [(keys: [String], word: String)]
+    var body: some View {
+        HStack(spacing: 14) {
+            ForEach(Array(keys.enumerated()), id: \.offset) { _, k in
+                HStack(spacing: Space.s1) {
+                    ForEach(k.keys, id: \.self) { CoreKeycap($0) }
+                    Text(k.word)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .coreFont(size: MacTextSize.meta).foregroundStyle(ThreadInk.ink3)
+        .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 4)
+        .accessibilityHidden(true)
     }
 }

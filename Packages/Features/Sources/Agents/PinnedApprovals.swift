@@ -2,47 +2,50 @@ import AppKit
 import CoreUI
 import SwiftUI
 
-/// What waits on you, pinned above the composer with its timer (Ahmed, 2026-11-15): never scrolled out of sight. Answered
-/// or expired, a request leaves here and stays in the transcript as history. Rechecked every second for expiry.
+extension AgentsModel {
+    /// What waits on you in a session, newest first as the transcript lists it; expired and answered ones are history.
+    func pendingApprovals(_ s: AgentSessionInfo, now: Date = Date()) -> [ApprovalRequest] {
+        (transcripts[s.id]?.approvalList ?? []).filter { $0.status(now: now, sessionOver: s.over) == .pending }
+    }
+}
+
+/// What waits on you, inside the composer box above the field (v6): an approval, or a question from the AI session. One at a
+/// time; the rest wait behind it ("N more waiting in Needs You"). Answered or expired, a request leaves here and stays in the
+/// transcript as history. Rechecked every second for expiry.
 struct PinnedApprovals: View {
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
+    @Binding var question: QuestionState
+    /// What is typed in the field (the "Other" answer).
+    let typed: String
+    let answer: (ApprovalRequest, String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduce
-
-    private var pendingIDs: [String] {
-        (model.transcripts[session.id]?.approvalList ?? []).filter {
-            $0.status(now: Date(), sessionOver: session.over) == .pending
-        }.map(\.id)
-    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
-            let pending = (model.transcripts[session.id]?.approvalList ?? [])
-                .filter { $0.status(now: ctx.date, sessionOver: session.over) == .pending }
-            if !pending.isEmpty {
-                VStack(alignment: .trailing, spacing: Space.s2) {
-                    // One card at a time: the rest wait behind it, so a pile never pushes the conversation out of view.
-                    if pending.count > 1 {
-                        Button(action: { model.openInbox() }) {
-                            Text("\(pending.count - 1) more waiting").coreFont(size: MacTextSize.meta)
-                        }
-                        .buttonStyle(CoreButtonStyle(.plain, size: .small))
-                        .help("Open the Approvals window to answer them all")
+            let pending = model.pendingApprovals(session, now: ctx.date)
+            if let first = pending.first {
+                Group {
+                    if let qs = AgentQuestion.parse(first) {
+                        BoxQuestion(
+                            who: AgentWords.harnessName(session.harness), questions: qs, state: $question, typed: typed
+                        ) { answer(first, question.message(qs, typed: typed)) }
+                    } else {
+                        BoxApproval(model: model, request: first, more: pending.count - 1)
                     }
-                    if let first = pending.first { ApprovalEntryCard(model: model, request: first, floating: true) }
                 }
-                .padding(.bottom, Space.s2)
+                .id(first.key)
+                .padding(.bottom, Space.s1)
                 // It rises out of the message field (8 pt, from 98%), and fades away once answered.
                 .transition(
                     .asymmetric(
                         insertion: reduce
                             ? .opacity
-                            : .opacity.combined(with: .offset(y: 8)).combined(
-                                with: .scale(scale: 0.98, anchor: .bottom)),
+                            : .opacity.combined(with: .offset(y: 8)).combined(with: .scale(scale: 0.98, anchor: .bottom)),
                         removal: .opacity))
             }
         }
-        .animation(Motion.calm(Motion.out(0.24), reduce), value: pendingIDs)
+        .animation(Motion.calm(Motion.out(0.24), reduce), value: model.pendingApprovals(session).map(\.id))
     }
 }
 

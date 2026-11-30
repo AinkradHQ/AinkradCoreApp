@@ -54,6 +54,8 @@ struct ComposerView: View {
     @State private var pick = 0
     @State private var dropping = false
     @State private var voice = Dictation()
+    @State private var modeMenu = false
+    @State private var question = QuestionState()
     @Environment(\.accessibilityReduceMotion) private var reduce
     private var files: [URL] { model.attachments[session.id] ?? [] }
 
@@ -84,8 +86,12 @@ struct ComposerView: View {
     }
 
     private var running: Bool { model.canStopTurn(session) }
+    /// What waits on you now (the first pending request) and, when it is a question, the questions.
+    private var asking: ApprovalRequest? { enabled ? model.pendingApprovals(session).first : nil }
+    private var questions: [AgentQuestion]? { asking.flatMap(AgentQuestion.parse) }
     private var placeholder: String {
         guard enabled else { return ConversationWords.placeholder(session) }
+        if asking != nil { return questions == nil ? "Answer above, or type to queue a message" : "Or type your own answer" }
         return running ? "Add to the queue, or steer…" : "Reply… @ for files, / for commands"
     }
     private var typing: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -101,107 +107,175 @@ struct ComposerView: View {
                 Label(placeholder, systemImage: "lock")
                     .coreFont(size: MacTextSize.body).foregroundStyle(palette.text2)
                     .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-                    .coreWell()
+                    .background(ThreadInk.raise, in: coreShape(16))
             }
-            .readingColumn()
-            .padding(.horizontal, Space.s4).padding(.bottom, Space.s4)
+            .frame(maxWidth: ComposerDock.width).frame(maxWidth: .infinity)
+            .padding(.horizontal, 24).padding(.bottom, ComposerDock.bottom)
         } else {
             composer
         }
     }
 
+    private var changes: (added: Int, removed: Int) {
+        model.filesTouched(session.id).reduce((0, 0)) { ($0.0 + $1.added, $0.1 + $1.removed) }
+    }
+
     private var composer: some View {
         let on = focused.wrappedValue
-        return VStack(alignment: .leading, spacing: Space.s2) {
-            if !commands.isEmpty {
-                CommandList(list: commands, pick: pick) { draft.wrappedValue = $0 + " " }
+        let ctx = model.contextTokens(session.id).map {
+            ConversationWords.context(used: $0, window: ContextWindow.tokens(model: session.model)).fill
+        }
+        return VStack(alignment: .leading, spacing: ComposerDock.gap) {
+            if let b = session.branch, changes.added + changes.removed > 0 {
+                DockBranchLine(branch: b, added: changes.added, removed: changes.removed)
             }
-            if !mentionEntries.isEmpty {
-                MentionPicker(entries: mentionEntries, pick: min(pick, mentionEntries.count - 1), choose: take)
+            // The AI session's own steps, one line above the box.
+            if let todos = TodoStrip.items(model.transcripts[session.id]?.entries ?? []) { DockTodo(items: todos) }
+            if let ctx, ctx >= ComposerDock.warnFrom {
+                DockContextWarning(fill: ctx, enabled: enabled) { _ = command(.compact) }
             }
-            // The agent's own steps, one line above the composer (opens upward).
-            if let todos = TodoStrip.items(model.transcripts[session.id]?.entries ?? []) { TodoStrip(items: todos) }
             // What went wrong with the last send (or resume, wake...), right where you typed it.
             if let n = model.notices[session.id] {
                 CoreNotice(symbol: n.symbol, title: n.title, text: n.detail, tone: n.tone)
             }
-            VStack(alignment: .leading, spacing: Space.s2) {
-                // Queued messages live inside the composer card, above the field (direction A).
-                QueuedStack(model: model, session: session)
-                if !files.isEmpty { attachmentsRow }
-                ZStack(alignment: .topLeading) {
-                    if text.isEmpty {
-                        Text(placeholder).foregroundStyle(palette.text2).padding(.horizontal, Space.s1 + 1)
-                            .allowsHitTesting(false)
-                    }
-                    ComposerTextView(
-                        text: draft, focused: focused, enabled: enabled,
-                        font: AgentPrefs.shared.nsFont(
-                            size: MacTextSize.scaled(
-                                MacTextSize.body, by: TextSizePrefs.shared.scale * AgentPrefs.shared.textScale)),
-                        minHeight: Space.s8 + Space.s3, maxHeight: Space.s8 * 5, keys: keys, onFiles: add)
-                }
-                .coreFont(size: MacTextSize.body)
-                if over {
-                    CoreFieldError(
-                        "Too long to send (\(coreDecimal(Double(bytes) / 1024, 1)) of 16 KB). Shorten it or attach it as a file."
-                    )
-                }
-                HStack(spacing: Space.s1) {
-                    attachButton
-                    micButton
-                    modelChip
-                    ModeChip(model: model, session: session, quiet: true)
-                    Spacer(minLength: Space.s2)
-                    if bytes > AgentsModel.messageLimit / 2 {
-                        Text("\(coreDecimal(Double(bytes) / 1024, 1)) / 16 KB")
-                            .coreFont(size: MacTextSize.meta).monospacedDigit()
-                            .foregroundStyle(over ? palette.tone(.fail).ink : palette.text2)
-                    }
-                    contextButton
-                    actions
-                }
-            }
-            .padding(.horizontal, Space.s3).padding(.top, Space.s3).padding(.bottom, Space.s2)
-            // A plain field, no outline (Ahmed, 2026-11-15); a slightly stronger well while writing.
-            // A card floating over the page, as chat apps' composers do; one step stronger while you write.
-            .sessionFloat()
-            .animation(Motion.out(Motion.hover), value: on)
-            .contentShape(coreShape(Radius.cardMac))
-            .onTapGesture { if enabled { focused.wrappedValue = true } }
-            // Files dropped anywhere on the composer attach, like a chat app.
-            .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
-                guard enabled else { return false }
-                for p in providers {
-                    _ = p.loadObject(ofClass: URL.self) { url, _ in
-                        guard let url else { return }
-                        Task { @MainActor in add([url]) }
-                    }
-                }
-                return true
-            }
-            .overlay {
-                if dropping {
-                    coreShape(Radius.cardMac).strokeBorder(
-                        GlassInk.accent(paneAccent), style: StrokeStyle(lineWidth: 1.5, dash: [5])
-                    )
-                    .allowsHitTesting(false)
-                }
-            }
-            .coreDimWhenDisabled(enabled || session.over)
-            if typing, enabled { ComposerKeyLineView(running: running) }
+            box(on)
         }
-        .readingColumn()
-        .padding(.horizontal, Space.s4).padding(.bottom, Space.s3)
+        .frame(maxWidth: ComposerDock.width).frame(maxWidth: .infinity)
+        .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, ComposerDock.bottom)
         .task(id: mention?.dir) {
             if let m = mention { await model.listFolder(session.id, dir: m.dir) }
         }
         .onChange(of: text) { _, _ in pick = 0 }
+        .onChange(of: asking?.key) { _, _ in question = QuestionState() }
         .onAppear {
             // A draft kept from last time comes back into an empty field.
             if text.isEmpty { draft.wrappedValue = DraftStore.load(session.id) }
         }
         .onChange(of: ui?.attach) { _, _ in if enabled { attach() } }
+    }
+
+    /// The box: raise, radius 16, 4 pt padding. Top to bottom: what waits on you, the queue, attachments, the field, the tools.
+    private func box(_ on: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if asking != nil {
+                PinnedApprovals(model: model, session: session, question: $question, typed: text, answer: answerQuestion)
+            }
+            QueuedStack(model: model, session: session)
+            if !files.isEmpty { attachmentsRow.padding(.horizontal, 10).padding(.top, 8) }
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text(placeholder).foregroundStyle(ThreadInk.ink3).allowsHitTesting(false).padding(.horizontal, 5)
+                }
+                ComposerTextView(
+                    text: draft, focused: focused, enabled: enabled,
+                    font: AgentPrefs.shared.nsFont(
+                        size: MacTextSize.scaled(15, by: TextSizePrefs.shared.scale * AgentPrefs.shared.textScale)),
+                    minHeight: 28, maxHeight: Space.s8 * 5, keys: keys, onFiles: add)
+            }
+            .coreFont(size: 15)
+            .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 6).frame(minHeight: 46, alignment: .topLeading)
+            if over {
+                CoreFieldError(
+                    "Too long to send (\(coreDecimal(Double(bytes) / 1024, 1)) of 16 KB). Shorten it or attach it as a file."
+                )
+                .padding(.horizontal, 12)
+            }
+            HStack(spacing: 2) {
+                attachButton
+                micButton
+                ModeChip(session: session, open: $modeMenu).disabled(!enabled)
+                Spacer(minLength: Space.s2)
+                if bytes > AgentsModel.messageLimit / 2 {
+                    Text("\(coreDecimal(Double(bytes) / 1024, 1)) / 16 KB")
+                        .coreFont(size: MacTextSize.meta).monospacedDigit()
+                        .foregroundStyle(over ? ThreadInk.bad : ThreadInk.ink3).padding(.trailing, Space.s2)
+                }
+                modelChip
+                actions
+            }
+            .padding(.horizontal, 6).padding(.top, 2).padding(.bottom, 6)
+        }
+        .padding(4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(ThreadInk.raise, in: coreShape(16))
+        .animation(Motion.out(Motion.hover), value: on)
+        .contentShape(coreShape(16))
+        .onTapGesture { if enabled { focused.wrappedValue = true } }
+        // Files dropped anywhere on the composer attach, like a chat app.
+        .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
+            guard enabled else { return false }
+            for p in providers {
+                _ = p.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    Task { @MainActor in add([url]) }
+                }
+            }
+            return true
+        }
+        .overlay {
+            if dropping {
+                coreShape(16).fill(GlassInk.accent(paneAccent).opacity(0.14)).allowsHitTesting(false)
+            }
+        }
+        .coreDimWhenDisabled(enabled || session.over)
+        .background { if menuOpen { dismissCatcher } }
+        .overlay(alignment: .top) { popups }
+        .overlay(alignment: .topLeading) {
+            if modeMenu, enabled {
+                ModeMenu(model: model, session: session) { modeMenu = false }
+                    .alignmentGuide(.top) { $0[.bottom] + 6 }.padding(.leading, 40)
+                    .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: 6)))
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if modelMenuOpen {
+                ModelMenu(model: model, session: session) { ui?.modelMenu = false }
+                    .alignmentGuide(.top) { $0[.bottom] + 6 }.padding(.trailing, 40)
+                    .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: 6)))
+            }
+        }
+        .animation(Motion.calm(Motion.out(Motion.hover), reduce), value: modeMenu)
+        .animation(Motion.calm(Motion.out(Motion.hover), reduce), value: modelMenuOpen)
+    }
+
+    private var modelMenuOpen: Bool { enabled && (ui?.modelMenu ?? false) && hasModelMenu }
+    private var menuOpen: Bool { modeMenu || modelMenuOpen }
+
+    /// A click anywhere else closes the open menu.
+    private var dismissCatcher: some View {
+        Color.clear.contentShape(Rectangle()).frame(width: 4000, height: 4000)
+            .onTapGesture {
+                modeMenu = false
+                ui?.modelMenu = false
+            }
+    }
+
+    /// The / and @ menus: above the box, as wide as the dock.
+    @ViewBuilder private var popups: some View {
+        Group {
+            if !commands.isEmpty {
+                CommandList(list: commands, pick: pick) { draft.wrappedValue = $0 + " " }
+            } else if !mentionEntries.isEmpty, let m = mention {
+                MentionPicker(
+                    entries: mentionEntries, pick: min(pick, mentionEntries.count - 1),
+                    place: [session.project.map { $0.split(separator: "/").last.map(String.init) ?? $0 }, m.dir.isEmpty ? nil : m.dir]
+                        .compactMap { $0 }.joined(separator: "/"),
+                    changed: model.filesTouched(session.id).map(\.path), dir: m.dir, choose: take)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .alignmentGuide(.top) { $0[.bottom] + 6 }
+    }
+
+    private func answerQuestion(_ r: ApprovalRequest, _ words: String) {
+        voice.stop()
+        draft.wrappedValue = ""
+        question = QuestionState()
+        // The Core has no way to carry the answer back in the request, so the request is closed and the answer goes as a message.
+        Task {
+            await model.decide(r, approved: false)
+            _ = await model.say(session.id, words)
+        }
     }
 
     private var attachButton: some View {
@@ -211,13 +285,11 @@ struct ComposerView: View {
             .keyHint(.attach)
     }
 
-    /// The right of the row follows what is happening (Ahmed, 2026-11-16; the v5 mockup): Stop with the live time while a
-    /// turn runs and the field is empty; Steer and Queue beside a small Stop once you type during a turn; a disabled or ready ↑
-    /// when idle.
+    /// The right of the row follows what is happening (mockup `running.png`, `queue.png`): the accent send square; Stop with the
+    /// live time and esc while a turn runs and the field is empty; Steer ⌥⏎ and the send square once you type during a turn.
     private var actions: some View {
         let act = ComposerAction.of(
             running: running, hasText: typing || !files.isEmpty, canSend: model.canSend(session.id), over: over)
-        let slide: AnyTransition = reduce ? .opacity : .move(edge: .trailing).combined(with: .opacity)
         return HStack(spacing: Space.s1) {
             switch act {
             case .stop:
@@ -227,28 +299,26 @@ struct ComposerView: View {
                 ) { model.stopTurn(session.id) }
                 .transition(.opacity)
             case .queue:
-                HStack(spacing: Space.s1) {
-                    if enabled, canSteer { steerButton }
-                    goButton(act, symbol: "text.append")
-                }
-                .transition(slide)
-                CoreIconButton(symbol: "stop.fill", label: "Stop") { model.stopTurn(session.id) }
-                    .foregroundStyle(GlassInk.red).help(ComposerAction.stop.help).keyHint("esc")
-                    .transition(.opacity)
+                if enabled, canSteer { steerButton.transition(.opacity) }
+                goButton(act)
             default:
-                goButton(act, symbol: "arrow.up")
+                goButton(act)
             }
         }
         .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: act)
     }
 
-    /// The accent square: ready (↑ Send, or Queue while a turn runs) or dimmed with the reason in its tooltip.
-    private func goButton(_ act: ComposerAction, symbol: String) -> some View {
+    /// The send square (30 pt, radius 8): accent when ready (Send, or Queue while a turn runs), well2 with the reason in its tooltip when not.
+    private func goButton(_ act: ComposerAction) -> some View {
         let ready = enabled && (act == .send || act == .queue)
         return Button { submit() } label: {
-            Image(systemName: symbol).frame(width: MacSize.controlSm - Space.s2)
+            Image(systemName: "arrow.up").font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(ready ? Color.white : ThreadInk.ink3)
+                .frame(width: 30, height: 30)
+                .background(ready ? palette.btnPrimary : ThreadInk.well2, in: coreShape(8))
+                .contentShape(coreShape(8))
         }
-        .buttonStyle(CoreButtonStyle(.prominent))
+        .buttonStyle(.plain)
         .disabled(!ready)
         .keyHint(ready ? "⏎" : "")
         .help(enabled ? act.help : placeholder)
@@ -257,53 +327,25 @@ struct ComposerView: View {
         .transition(reduce ? .opacity : .scale(scale: 0.7).combined(with: .opacity))
     }
 
-    private var chipItems: [CoreDropdownItem] {
-        var items: [CoreDropdownItem] = []
-        if session.harness == "claude" {
-            items += Self.claudeModels.map { m in
-                CoreDropdownItem(m.title, checked: (session.model ?? "").lowercased().contains(m.id), note: m.note) {
-                    Task { await model.say(session.id, "/model \(m.id)") }
-                }
-            }
-        }
-        if session.canSetEffort {
-            items += Effort.all.map { e in
-                CoreDropdownItem("\(e.title) Effort", checked: session.effort == e.id, note: e.note) {
-                    Task { await model.setEffort(session.id, e.id) }
-                }
-            }
-        }
-        return items
-    }
+    private var hasModelMenu: Bool { session.harness == "claude" || session.canSetEffort }
 
-    /// The model and its effort as one quiet chip: ✦, the model, three rising bars. Its menu switches the model (Claude Code,
-    /// with the tool's own `/model`) and sets the effort, for the tools that take each.
+    /// The model and its effort as one quiet chip: ✦, the model, three rising bars. Its menu (above the chip) switches the model
+    /// (Claude Code, with the tool's own `/model`) and sets the effort, for the tools that take each.
     @ViewBuilder private var modelChip: some View {
         let name = session.model.map(AgentWords.modelName) ?? AgentWords.toolName(session.harness)
         let effort = session.canSetEffort
-        let label = ComposerChipLabel(symbol: "sparkles", text: name) {
+        let open = modelMenuOpen
+        let label = ComposerChipLabel(symbol: "sparkles", text: name, on: open) {
             if effort { ComposerBars(on: Effort.level(session.effort), of: 3, rising: true) }
         }
         .fixedSize()
-        let items = chipItems
-        if enabled, !items.isEmpty {
-            CoreDropdown(items: items, isPresented: Binding(get: { ui?.modelMenu ?? false }, set: { ui?.modelMenu = $0 })) {
-                label
-            }
-            .help("Model and Effort (⇧⌘M): \(name)\(effort ? ", " + Effort.title(session.effort) + " effort" : "")")
-            .keyHint(.model)
+        if enabled, hasModelMenu {
+            Button { ui?.modelMenu.toggle() } label: { label }
+                .buttonStyle(.plain)
+                .help("Model and Effort (⇧⌘M): \(name)\(effort ? ", " + Effort.title(session.effort) + " effort" : "")")
+                .keyHint(.model)
         } else {
             label.help("\(name)" + (enabled ? ": this tool has no switch the app can send" : ": this AI session can't take messages now"))
-        }
-    }
-
-    /// The context meter: ten bars of the latest turn's share of the window (the table in `ContextWindow`).
-    @ViewBuilder private var contextButton: some View {
-        if let used = model.contextTokens(session.id), used > 0 {
-            let ctx = ConversationWords.context(used: used, window: ContextWindow.tokens(model: session.model))
-            ComposerContextMeter(fill: ctx.fill, detail: ctx.text) {
-                if enabled, ctx.fill > 0.7 { draft.wrappedValue = "/compact " } else { focused.wrappedValue = true }
-            }
         }
     }
 
@@ -342,15 +384,10 @@ struct ComposerView: View {
 
     /// Redirect now: stop the running turn and send this message as the next one.
     private var steerButton: some View {
-        Button {
-            Task { await model.steer(session.id) }
-        } label: {
-            Image(systemName: "arrow.turn.down.right").frame(width: MacSize.controlSm - Space.s2)
-        }
-        .buttonStyle(CoreButtonStyle(.secondary, size: .small)).keyboardShortcut(.return, modifiers: .option)
-        .environment(\.coreKeycap, "⌥⏎")
-        .help("Steer Now (⌥↩): stop the turn and send this message instead; the queue waits")
-        .accessibilityLabel("Steer Now")
+        DockButton(title: "Steer", key: "⌥⏎", kind: .quiet) { Task { await model.steer(session.id) } }
+            .keyboardShortcut(.return, modifiers: .option)
+            .help("Steer Now (⌥↩): stop the turn and send this message instead; the queue waits")
+            .accessibilityLabel("Steer Now")
     }
 
     static let claudeModels: [(id: String, title: String, note: String?)] = [
@@ -363,6 +400,15 @@ struct ComposerView: View {
     private var keys: ComposerKeys {
         ComposerKeys(
             submit: { shift in
+                if !shift, let r = asking, let qs = questions, commands.isEmpty {
+                    // A question waits: Return answers it (what you typed counts as the "Other" answer).
+                    if typing {
+                        answerQuestion(r, qs.count == 1 ? text : question.message(qs, typed: text))
+                    } else if question.advance(qs, typed: text) {
+                        answerQuestion(r, question.message(qs, typed: text))
+                    }
+                    return true
+                }
                 if !shift, !mentionEntries.isEmpty {
                     take(mentionEntries[min(pick, mentionEntries.count - 1)])
                     return true
@@ -375,6 +421,10 @@ struct ComposerView: View {
                 return true
             },
             up: {
+                if let qs = questions, text.isEmpty {
+                    question.move(-1, qs)
+                    return true
+                }
                 if !mentionEntries.isEmpty {
                     pick = max(0, pick - 1)
                     return true
@@ -394,6 +444,10 @@ struct ComposerView: View {
                 return true
             },
             down: {
+                if let qs = questions, text.isEmpty {
+                    question.move(1, qs)
+                    return true
+                }
                 if !mentionEntries.isEmpty {
                     pick = min(mentionEntries.count - 1, pick + 1)
                     return true
@@ -413,7 +467,10 @@ struct ComposerView: View {
                 return true
             },
             escape: {
-                if !commands.isEmpty {
+                if menuOpen {
+                    modeMenu = false
+                    ui?.modelMenu = false
+                } else if !commands.isEmpty {
                     draft.wrappedValue = ""
                 } else if model.canStopTurn(session) {
                     model.stopTurn(session.id)
@@ -424,11 +481,33 @@ struct ComposerView: View {
             },
             command: { e in SessionShortcut.match(e).map(command) ?? false },
             backtab: {
+                if questions != nil, question.back {
+                    question.previous()
+                    return true
+                }
                 guard let mode = SessionMode.of(session), let next = mode.next(harness: session.harness) else {
                     return false
                 }
                 Task { await model.setMode(session.id, to: next) }
                 return true
+            },
+            char: { c in
+                guard let r = asking, let qs = questions else { return false }
+                let k = c.lowercased()
+                if qs[question.step].yesNo, k == "y" || k == "n" {
+                    question.pick(k == "y" ? 0 : 1, qs)
+                    answerQuestion(r, question.message(qs, typed: ""))
+                    return true
+                }
+                if let n = Int(k), n >= 1 {
+                    question.pick(n - 1, qs)
+                    return true
+                }
+                if k == " ", qs[question.step].multi {
+                    question.pick(question.cursor, qs)
+                    return true
+                }
+                return false
             })
     }
 

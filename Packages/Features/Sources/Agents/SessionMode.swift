@@ -109,34 +109,29 @@ extension AgentsModel {
     }
 }
 
-/// The composer's mode control, beside the model: the mode's icon and name, a menu of the others (⇧⇥ cycles them).
+extension SessionMode {
+    /// The quiet second line of its menu row.
+    var line: String {
+        switch self {
+        case .plan: "Reads and plans, edits nothing"
+        case .ask: "Every edit and command waits for you"
+        case .acceptEdits: "Edits go ahead; commands still ask"
+        case .sandboxed: "Runs in a sandbox, asks for nothing"
+        }
+    }
+}
+
+/// The composer's mode chip (shield and the mode word); its menu (`ModeMenu`) opens above it. ⇧⇥ cycles the modes.
 struct ModeChip: View {
-    @Bindable var model: AgentsModel
     let session: AgentSessionInfo
-    /// False: the icon alone (the composer shows words only while you write).
-    var labels = true
-    /// The composer's quiet chip (shield and the mode word) instead of the filled `CoreChip`.
-    var quiet = false
+    @Binding var open: Bool
 
     var body: some View {
         if let mode = SessionMode.of(session) {
-            CoreDropdown(
-                items: SessionMode.allCases.filter { $0 != .plan || session.harness == "claude" }.map { m in
-                    CoreDropdownItem(
-                        m.title, symbol: m.symbol, enabled: m != .sandboxed || mode == .sandboxed, checked: m == mode,
-                        note: m == .sandboxed && mode != .sandboxed ? "chosen at start" : nil
-                    ) {
-                        guard m != mode else { return }
-                        Task { await model.setMode(session.id, to: m) }
-                    }
-                }
-            ) {
-                if quiet {
-                    ComposerChipLabel(symbol: "shield", text: mode.title.capitalized)
-                } else {
-                    CoreChip(mode.title, symbol: mode.symbol, minWidth: 0)
-                }
+            Button { open.toggle() } label: {
+                ComposerChipLabel(symbol: "shield", text: mode.title.capitalized, on: open)
             }
+            .buttonStyle(.plain)
             .help(mode.help + " (⇧⇥ switches)")
             .accessibilityLabel("Mode: \(mode.title)")
         }
