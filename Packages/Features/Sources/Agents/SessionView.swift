@@ -252,8 +252,7 @@ struct SessionView: View {
                     model: model, store: model.transcripts[sessionID], session: s, jump: jump, focus: focusSeq
                 )
                 .frame(maxWidth: .infinity)
-                PinnedApprovals(model: model, session: s).readingColumn().padding(.horizontal, Space.s4)
-                FollowUpBar(chips: followUps(s)) { fill($0, s) }.readingColumn().padding(.horizontal, Space.s4)
+                FollowUpBar(chips: followUps(s)) { fill($0, s) }.padding(.horizontal, 24)
                 ComposerView(model: model, session: s, focused: $composing) { run($0, s) }
                     .frame(maxWidth: .infinity)
             }

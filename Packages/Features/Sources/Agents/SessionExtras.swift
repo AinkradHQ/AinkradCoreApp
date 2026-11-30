@@ -85,36 +85,40 @@ struct MentionToken: Equatable {
     }
 }
 
-/// The @ picker above the composer: the session's files, one folder at a time, folders first. Click or ⇥ takes one.
+/// The @ picker above the composer (mockup `mention.png`): "Files in <place>", the session's files one folder at a time, folders
+/// first, "Changed" on what this session edited. Click or ⇥ takes one; ⏎ inserts it.
 struct MentionPicker: View {
     let entries: [FolderEntry]
     let pick: Int
+    var place = ""
+    /// Paths this session changed.
+    var changed: [String] = []
+    var dir = ""
     let choose: (FolderEntry) -> Void
+
+    private func isChanged(_ e: FolderEntry) -> Bool {
+        let rel = dir.isEmpty ? e.name : dir + "/" + e.name
+        return !e.dir && changed.contains { $0 == rel || $0.hasSuffix("/" + rel) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            DockMenuHeader(text: place.isEmpty ? "Files" : "Files in \(place)")
             ForEach(Array(entries.prefix(8).enumerated()), id: \.element.id) { i, e in
-                Button {
-                    choose(e)
-                } label: {
-                    HStack(spacing: Space.s2) {
-                        Image(systemName: e.dir ? "folder" : "doc").foregroundStyle(SessionInk.text2)
-                            .frame(width: Space.s4)
-                        Text(e.name + (e.dir ? "/" : "")).coreFont(size: MacTextSize.body, design: .monospaced)
-                            .lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 0)
+                ZStack(alignment: .trailing) {
+                    PopRow(symbol: e.dir ? "folder" : "doc", title: e.name + (e.dir ? "/" : ""), mono: true, on: i == pick) {
+                        choose(e)
                     }
-                    .padding(.horizontal, Space.s3).frame(minHeight: MacSize.controlLg)
-                    .background(i == pick ? SessionInk.hover : .clear, in: coreShape(Radius.control))
-                    .contentShape(Rectangle())
+                    if isChanged(e) {
+                        Text("Changed").coreFont(size: MacTextSize.meta).foregroundStyle(ThreadInk.amber)
+                            .padding(.trailing, 10).allowsHitTesting(false)
+                    }
                 }
-                .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
             }
+            PopKeys(keys: [(["\u{2191}", "\u{2193}"], "Move"), (["\u{23CE}"], "Insert"), (["\u{21E5}"], "Open folder")])
         }
-        .padding(Space.s1)
-        // The app's pop-up frame, as the ⌘J palette: solid enough that the conversation never shows through.
-        .coreFrame(radius: Radius.cardMac + Space.s1, rim: Space.s1, part: .dropdowns)
-        .shadow(color: GlassInk.shade(0.3), radius: 24, y: 8)
+        .dockPopup()
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Files")
     }
 }
