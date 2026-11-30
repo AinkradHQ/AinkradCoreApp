@@ -34,14 +34,12 @@ enum DiffLines {
 /// An edit as a diff (Ahmed, 2026-11-15: no pill per line): one block, each line a full-width band with a quiet tint, its
 /// number and a + or − sign (the meaning never rests on colour alone). Long lines wrap; long diffs fold after `fold` lines.
 struct DiffBlock: View {
-    @Environment(\.coreAccent) private var paneAccent
     let lines: [DiffLine]
     static let fold = 14
     /// An expanded diff stops here; the rest is one click away in Changes (a 5,000-line Write froze the scroll).
     static let cap = 500
     @State private var all = false
     @Environment(\.screen) private var screen
-    @Environment(\.corePalette) private var palette
 
     var body: some View {
         let shown = Array(lines.prefix(all ? Self.cap : Self.fold))
@@ -49,16 +47,16 @@ struct DiffBlock: View {
             if lines.isEmpty {
                 // An edit the tool reported without its lines (a plain Edit/Write step).
                 Text("The tool did not send the changed lines for this edit.")
-                    .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2).padding(Space.s2)
+                    .coreFont(size: MacTextSize.meta).foregroundStyle(ThreadInk.ink3).padding(Space.s2)
             }
             ForEach(shown) { l in
                 HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
                     Text(l.number.map(String.init) ?? "").frame(width: Space.s6, alignment: .trailing)
-                        .foregroundStyle(palette.text2)
+                        .foregroundStyle(ThreadInk.ink3)
                     Text(sign(l.kind)).frame(width: Space.s2).foregroundStyle(
-                        l.kind == .context ? palette.text2 : tint(l.kind))
+                        l.kind == .context ? ThreadInk.ink3 : tint(l.kind))
                     Text(l.text.isEmpty ? " " : l.text)
-                        .foregroundStyle(l.kind == .context ? palette.text2 : palette.text)
+                        .foregroundStyle(l.kind == .context ? ThreadInk.ink3 : ThreadInk.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
@@ -67,7 +65,7 @@ struct DiffBlock: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // A plain, square band flush with its neighbours: one block, rounded only at its outer corners
                 // (Ahmed, 2026-11-16: "each line is corner rounded on its own").
-                .background { Rectangle().fill(l.kind == .context ? .clear : tint(l.kind).opacity(0.12)) }
+                .background { Rectangle().fill(l.kind == .context ? .clear : (l.kind == .added ? ThreadWash.add : ThreadWash.del)) }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(
                     (l.kind == .added ? "Added: " : l.kind == .removed ? "Removed: " : "") + l.text)
@@ -81,7 +79,7 @@ struct DiffBlock: View {
                     .help(all ? "Fold the diff back to its first lines" : "Show more of the changed lines")
                     if all, lines.count > Self.cap {
                         Text("Showing the first \(Self.cap) of \(lines.count) lines")
-                            .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
+                            .coreFont(size: MacTextSize.meta).foregroundStyle(ThreadInk.ink3)
                         Button("Open in Changes") { screen.review() }
                             .buttonStyle(CoreButtonStyle(.secondary, size: .small)).environment(\.coreKeycap, "⇧⌘R")
                             .help("See every changed line in the Changes tab (⇧⌘R)")
@@ -92,8 +90,8 @@ struct DiffBlock: View {
         }
         .textSelection(.enabled)
         .padding(.vertical, Space.s1)
-        .background(GlassInk.sunk(0.22), in: coreShape(Radius.control))
-        .clipShape(coreShape(Radius.control))
+        .background(ThreadInk.code, in: coreShape(9))
+        .clipShape(coreShape(9))
     }
 
     private func sign(_ k: DiffLine.Kind) -> String {
@@ -104,5 +102,5 @@ struct DiffBlock: View {
         }
     }
 
-    private func tint(_ k: DiffLine.Kind) -> Color { k == .added ? GlassInk.green : GlassInk.red }
+    private func tint(_ k: DiffLine.Kind) -> Color { k == .added ? ThreadInk.add : ThreadInk.del }
 }

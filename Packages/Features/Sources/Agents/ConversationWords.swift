@@ -116,11 +116,6 @@ enum ConversationWords {
                 text: "It resumes from where it left off.")
         }
         if let n = notice { return Banner(symbol: n.symbol, tone: n.tone, title: n.title, text: n.detail) }
-        if s.idleEnded {
-            return Banner(
-                symbol: "moon.zzz", tone: .queue, title: "Ended (idle)",
-                text: "Send a message to continue in the same conversation.")
-        }
         if s.keepsOpen == false && !s.over {
             return Banner(
                 symbol: "info.square", tone: .warn, title: "One answer, then it ends",

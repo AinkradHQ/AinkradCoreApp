@@ -88,9 +88,9 @@ struct LaneL3Tests {
     // MARK: turn footer, header chip
 
     @Test func theTurnFooterReadsWorkedForTimeCostAndTokens() {
-        #expect(TurnFooter.words(seconds: 31, cost: 460_000, tokens: 12_400) == "Worked for 31 s · $0.46 · 12K tokens")
-        #expect(TurnFooter.words(seconds: 125, cost: nil, tokens: nil) == "Worked for 2 min 5 s")
-        #expect(TurnFooter.words(seconds: nil, cost: 2_000, tokens: 0) == "Turn done · < $0.01")
+        #expect(TurnFooter.words(seconds: 31, cost: 460_000, tokens: 12_400) == "31 s · $0.46 · 12K tokens")
+        #expect(TurnFooter.words(seconds: 125, cost: nil, tokens: nil) == "2 min 5 s")
+        #expect(TurnFooter.words(seconds: nil, cost: 2_000, tokens: 0) == "< $0.01")
         let e = [
             TranscriptEntry(seq: 1, at: t(100), kind: .user("a")),
             TranscriptEntry(seq: 2, at: t(131), kind: .turnEnded(costMicros: 460_000, tokens: 12_400)),

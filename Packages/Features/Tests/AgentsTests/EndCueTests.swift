@@ -21,7 +21,9 @@ struct EndCueTests {
     @Test func aLiveOrIdleEndedSessionHasNoEndCard() {
         #expect(EndCue.of(session(.running), runner: "r") == nil)
         #expect(EndCue.of(session(.waiting), runner: "r") == nil)
-        #expect(EndCue.of(session(.ended, .succeeded, reason: "idle_timeout"), runner: "r") == nil)
+        // An idle end has a card with no buttons: you just type to continue.
+        let idle = EndCue.of(session(.ended, .succeeded, reason: "idle_timeout"), runner: "r")
+        #expect(idle?.actions.isEmpty == true && idle?.title == "Ended while idle")
     }
 
     @Test func eachReasonHasOnePrimaryAction() {
@@ -47,13 +49,13 @@ struct EndCueTests {
 
     @Test func failedCancelledStalledMapToTheirActions() {
         #expect(cue(session(.ended, .failed)).actions.first?.label == "Try Again")
-        #expect(cue(session(.ended, .cancelled)).title == "Stopped by You")
+        #expect(cue(session(.ended, .cancelled)).title == "Stopped by you")
         #expect(cue(session(.ended, .stalled)).actions.first?.act == .openTerminal)
     }
 
     @Test func budgetRaisesTheBudgetAndTheCapCompactsOnlyWhenItCan() {
         let b = cue(session(.ended, .cancelled, reason: "budget exceeded"))
-        #expect(b.title == "Reached the Budget" && b.actions.first?.act == .raiseBudget)
+        #expect(b.title == "Reached the budget" && b.actions.first?.act == .raiseBudget)
         let off = cue(session(.ended, .tokenCap))
         #expect(off.actions.first?.act == .compact && off.actions.first?.why != nil)
         #expect(cue(session(.ended, .tokenCap), compact: true).actions.first?.why == nil)
@@ -61,13 +63,13 @@ struct EndCueTests {
 
     @Test func lostRecoversAndSaysWhyMovingIsOff() {
         let c = cue(session(.lost))
-        #expect(c.title == "Lost Contact With linux-01")
+        #expect(c.title == "Lost contact with linux-01")
         #expect(c.actions.first?.act == .recover && c.actions.first?.why == nil)
         #expect(c.actions.last?.act == .move && c.actions.last?.why == EndCue.noMoveRoute)
     }
 
-    @Test func titlesAreTitleCaseAndNeverSayAgent() {
-        #expect(SessionNotices.title("Waiting for an account") == "Waiting for an Account")
+    @Test func titlesAreSentenceCaseAndNeverSayAgent() {
+        #expect(SessionNotices.title("Waiting for an account") == "Waiting for an account")
         #expect(SessionNotices.title("Reconnecting") == "Reconnecting to Core…")
         let c = cue(session(.ended, .failed))
         #expect(!(c.title + c.text).lowercased().contains("agent"))

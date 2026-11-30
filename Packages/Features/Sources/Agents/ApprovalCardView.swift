@@ -133,37 +133,33 @@ struct ApprovalCardView: View {
     }
 
     private func line(_ status: ApprovalRequest.Status) -> some View {
-        let ok = status == .approved
-        let hue = ok ? GlassInk.green : GlassInk.slate
-        return HStack(spacing: Space.s3) {
-            IconTile(ok ? "checkmark" : "xmark", hue: hue, size: 26)
-            Text("\(ok ? "Approved" : "Denied"): \(ask.verb)").coreFont(size: MacTextSize.body, weight: .semibold)
-            Text(request.shownInput).coreFont(size: MacTextSize.body, design: .monospaced).foregroundStyle(
-                GlassInk.secondary
-            )
-            .lineLimit(1).truncationMode(.tail)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, Space.s3).frame(minHeight: 40)
-        .background(GlassInk.well, in: coreShape(Radius.control))
-        .accessibilityElement(children: .combine)
+        ApprovalHistoryLine(request: request, who: who, status: status)
     }
 
-    private var expired: some View {
-        HStack(alignment: .top, spacing: Space.s3) {
-            IconTile("clock.badge.xmark", hue: GlassInk.slate, size: 26)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Nobody answered in time: \(ask.verb)").coreFont(size: MacTextSize.body, weight: .semibold)
-                Text(request.shownInput).coreFont(size: MacTextSize.body, design: .monospaced)
-                    .foregroundStyle(GlassInk.secondary).lineLimit(2)
-                Text("The AI session stopped waiting for this. Ask it again from the composer if you still want it.")
-                    .coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary)
+    private var expired: some View { ApprovalHistoryLine(request: request, who: who, status: .expired) }
+}
+
+/// An answered or lapsed request, kept in the conversation as one quiet line (v6): "✓ You allowed  git push -u origin feat/x",
+/// "✕ You denied  git push --force · Claude Code was told not to", "Nobody answered in time".
+struct ApprovalHistoryLine: View {
+    let request: ApprovalRequest
+    let who: String
+    let status: ApprovalRequest.Status
+
+    var body: some View {
+        let ask = ApprovalWords.ask(request.tool)
+        StepLine(
+            symbol: status == .approved ? "checkmark" : status == .denied ? "xmark" : "clock",
+            verb: status == .approved ? "You allowed" : status == .denied ? "You denied" : "Nobody answered",
+            target: PathWords.short(request.shownInput.isEmpty ? ask.verb : request.shownInput),
+            help: "\(who) wanted to \(ask.verb): \(request.shownInput)"
+        ) {
+            switch status {
+            case .approved: Text(request.decidedAt.map { $0.formatted(date: .omitted, time: .shortened) } ?? "")
+            case .denied: Text("\(who) was told not to")
+            default: Text("\(who) carried on without it")
             }
-            Spacer(minLength: 0)
         }
-        .padding(Space.s3)
-        .background(GlassInk.well.opacity(0.7), in: coreShape(Radius.cardMac))
-        .opacity(0.8)
         .accessibilityElement(children: .combine)
     }
 }
