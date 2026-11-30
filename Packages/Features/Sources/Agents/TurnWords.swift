@@ -51,12 +51,14 @@ enum TranscriptMarkdown {
     }
 }
 
-/// The line after a finished turn: "Worked for 31 s · $0.46 · 12K tokens".
+/// The line after a finished turn: "31 s · $0.46 · 12K tokens".
 enum TurnFooter {
     static func words(seconds: Int?, cost: Int64?, tokens: Int64?) -> String {
-        let head = seconds.map { "Worked for \(ConversationWords.took($0))" } ?? "Turn done"
-        return [head, AgentWords.cost(cost), tokens.flatMap { $0 > 0 ? "\(AgentWords.tokens($0)) tokens" : nil }]
-            .compactMap { $0 }.joined(separator: " · ")
+        let parts = [
+            seconds.map { ConversationWords.took($0) }, AgentWords.cost(cost),
+            tokens.flatMap { $0 > 0 ? "\(AgentWords.tokens($0)) tokens" : nil },
+        ].compactMap { $0 }
+        return parts.isEmpty ? "Turn done" : parts.joined(separator: " · ")
     }
 }
 

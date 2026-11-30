@@ -12,7 +12,7 @@ struct SessionNotices: View {
     var body: some View {
         Group {
             if case .ended(let why) = model.link {
-                SessionCueCard(symbol: "wifi.slash", tone: .fail, title: "Live Updates Stopped", text: why) {
+                SessionCueCard(symbol: "wifi.slash", tone: .fail, title: "Live updates stopped", text: why) {
                     Button("Reconnect") { if let api = model.api { model.attach(api) } }
                         .buttonStyle(CoreButtonStyle(.secondary, size: .small))
                         .help("Follow the Core again and reload this AI session")
@@ -38,14 +38,9 @@ struct SessionNotices: View {
         .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: model.link)
     }
 
-    /// Title Case for a notice's words: small words stay lower case after the first ("Waiting for an Account").
+    /// A notice's words in sentence case, as the Core and the route words already write them.
     static func title(_ s: String) -> String {
-        if s == "Reconnecting" { return "Reconnecting to Core…" }
-        let small: Set<String> = ["a", "an", "the", "for", "to", "of", "in", "on", "and", "or", "at", "by", "with", "from", "it"]
-        return s.split(separator: " ", omittingEmptySubsequences: true).enumerated().map { i, w in
-            let word = String(w)
-            return i > 0 && small.contains(word.lowercased()) ? word.lowercased() : word.prefix(1).uppercased() + word.dropFirst()
-        }.joined(separator: " ")
+        s == "Reconnecting" ? "Reconnecting to Core…" : s
     }
 }
 
@@ -57,7 +52,7 @@ struct SendFailedCue: View {
     var body: some View {
         if model.queueHeld.contains(id) {
             SessionCueCard(
-                symbol: "exclamationmark.triangle", tone: .fail, title: "Not Sent",
+                symbol: "exclamationmark.triangle", tone: .fail, title: "Not sent",
                 text: "The Core did not answer. Your messages are kept and go out when you retry."
             ) {
                 Button("Retry") { model.retryQueue(id) }

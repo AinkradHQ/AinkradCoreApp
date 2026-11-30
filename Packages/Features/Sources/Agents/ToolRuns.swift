@@ -17,41 +17,40 @@ enum TranscriptItem: Identifiable, Equatable {
         }
     }
 
-    /// Two or more tool steps in a row become a run; everything else (words, cards, connection cues) stands alone.
+    /// One turn's tool work is one run (v6: "Worked for 31 s · Read 3 files · edited 3"): every tool step between your message and
+    /// the turn's end folds into one run standing where the first step was. Words and cards keep their order; helpers a turn
+    /// started share one card.
     static func items(_ entries: [TranscriptEntry]) -> [TranscriptItem] {
         var out: [TranscriptItem] = []
-        var run: [TranscriptEntry] = []
-        // Thinking between two tool steps must not cut the run in two: it waits and shows after the run.
-        var held: [TranscriptEntry] = []
-        var subs: [TranscriptEntry] = []
-        func flush() {
-            if run.count >= 2 { out.append(.run(run)) } else { out += run.map { .one($0) } }
-            out += held.map { .one($0) }
-            run = []
-            held = []
-        }
-        func flushSubs() {
-            if !subs.isEmpty { out.append(.subs(subs)) }
-            subs = []
-        }
+        var seg: [TranscriptEntry] = []
         for e in entries {
-            if case .subAgent = e.kind {
-                flush()
-                subs.append(e)
-                continue
+            if case .user = e.kind {
+                out += group(seg)
+                seg = []
             }
-            flushSubs()
-            if case .thinking = e.kind, !run.isEmpty {
-                held.append(e)
+            seg.append(e)
+            if case .turnEnded = e.kind {
+                out += group(seg)
+                seg = []
+            }
+        }
+        return out + group(seg)
+    }
+
+    private static func group(_ seg: [TranscriptEntry]) -> [TranscriptItem] {
+        let steps = seg.filter { ToolStep($0) != nil }
+        var out: [TranscriptItem] = []
+        var placed = false
+        for e in seg {
+            if case .subAgent = e.kind {
+                if case .subs(let list)? = out.last { out[out.count - 1] = .subs(list + [e]) } else { out.append(.subs([e])) }
             } else if ToolStep(e) != nil {
-                run.append(e)
+                if !placed { out.append(.run(steps)) }
+                placed = true
             } else {
-                flush()
                 out.append(.one(e))
             }
         }
-        flush()
-        flushSubs()
         return out
     }
 }
@@ -63,17 +62,20 @@ struct ToolStep {
     /// nil while it runs.
     let ok: Bool?
     let ms: Int?
+    /// The command or path it acted on.
+    var text = ""
 
     init?(_ e: TranscriptEntry) {
+        if TurnSpecial.apart(e.kind) { return nil }
         switch e.kind {
-        case .toolUse(_, let name, _) where ConnCue.kind(name) == nil:
-            (kind, ok, ms) = (Self.kind(name), nil, nil)
-        case .toolDone(_, let name, _, let ok, _, _, let ms) where ConnCue.kind(name) == nil:
-            (kind, self.ok, self.ms) = (Self.kind(name), ok, ms)
-        case .toolResult(_, let name, let ok, _, _, let ms) where ConnCue.kind(name ?? "") == nil:
+        case .toolUse(_, let name, let summary):
+            (kind, ok, ms, text) = (Self.kind(name), nil, nil, summary)
+        case .toolDone(_, let name, let summary, let ok, _, _, let ms):
+            (kind, self.ok, self.ms, text) = (Self.kind(name), ok, ms, summary)
+        case .toolResult(_, let name, let ok, _, _, let ms):
             (kind, self.ok, self.ms) = (Self.kind(name ?? ""), ok, ms)
-        case .toolEdit(_, _, _, _, _, let ok, let ms):
-            (kind, self.ok, self.ms) = (.edit, ok, ms)
+        case .toolEdit(_, _, let path, _, _, let ok, let ms):
+            (kind, self.ok, self.ms, text) = (.edit, ok, ms, path)
         default: return nil
         }
     }
@@ -91,21 +93,23 @@ struct ToolStep {
         }
     }
 
-    /// "Read 2 files, searched 1 pattern, edited 1 file": the run's one line (the mockup's).
+    /// "Read 3 files · edited 3 · ran the tests": the run's one line (v6).
     static func summary(_ steps: [ToolStep]) -> String {
         let parts: [String] = Kind.allCases.compactMap { k in
-            let n = steps.filter { $0.kind == k }.count
+            let list = steps.filter { $0.kind == k }
+            let n = list.count
             guard n > 0 else { return nil }
             return switch k {
             case .read: "read \(n) \(n == 1 ? "file" : "files")"
             case .search: "searched \(n) \(n == 1 ? "pattern" : "patterns")"
-            case .edit: "edited \(n) \(n == 1 ? "file" : "files")"
-            case .command: "ran \(n) \(n == 1 ? "command" : "commands")"
+            case .edit: n == 1 ? "edited 1 file" : "edited \(n)"
+            case .command:
+                list.allSatisfy { $0.text.lowercased().contains("test") } ? "ran the tests" : "ran \(n) \(n == 1 ? "command" : "commands")"
             case .web: "looked up \(n) \(n == 1 ? "page" : "pages")"
             case .other: "used \(n) \(n == 1 ? "tool" : "tools")"
             }
         }
-        let s = parts.joined(separator: ", ")
+        let s = parts.joined(separator: " · ")
         return s.prefix(1).uppercased() + s.dropFirst()
     }
 
@@ -168,79 +172,65 @@ struct ColumnRow: Identifiable {
     }
 }
 
-/// A run of tool steps as one quiet line (the mockup's `v5-rh`): an icon, what it did, how long, a chevron. Its steps follow it in
-/// the column while it is open; ⌥⌘→ / ⌥⌘← open or fold every run at once.
+/// A turn's tool work as one folded line (v6): "› Worked for 31 s · Read 3 files · edited 3 · ran the tests"; while it works,
+/// "› Working · 0:42 · Read 2 files · editing src/server/limits.ts". Open while it works or when a step failed; its steps follow
+/// it in the column while it is open. ⌥⌘→ / ⌥⌘← open or fold every run at once.
 struct ToolRunHeader: View {
     let entries: [TranscriptEntry]
     let open: Bool
+    /// This run belongs to the turn in flight: it counts up and names the step now running.
+    var live = false
+    /// When the turn began, for the count-up.
+    var since: Date?
     let toggle: () -> Void
-    @Environment(\.corePalette) private var palette
     @Environment(\.sessionOver) private var over
-    @Environment(\.accessibilityReduceMotion) private var reduce
 
     private var steps: [ToolStep] { entries.compactMap(ToolStep.init) }
-    private var running: Bool { !over && steps.contains { $0.ok == nil } }
     private var failed: Int { steps.filter { $0.ok == false }.count }
-    /// What the last unfinished step is doing: its command, path or pattern.
+    private var working: Bool { !over && live }
+
+    /// What the last unfinished step is doing: "editing src/server/limits.ts".
     private var current: String? {
         for e in entries.reversed() {
             switch e.kind {
-            case .toolUse(_, _, let summary) where !summary.isEmpty: return summary
-            case .toolEdit(_, _, let path, _, _, let ok, _) where ok == nil: return path
+            case .toolUse(_, let name, let summary): return ([ToolCard.gerund(name), PathWords.short(summary)]).filter { !$0.isEmpty }.joined(separator: " ")
+            case .toolEdit(_, let name, let path, _, _, let ok, _) where ok == nil:
+                return "\(ToolCard.gerund(name)) \(PathWords.short(path))"
             default: continue
             }
         }
         return nil
     }
 
+    /// From the run's first step to its last one's end: "31 s".
+    var worked: Int? {
+        guard let first = entries.first else { return nil }
+        let end = entries.map { $0.at.addingTimeInterval(Double(ToolStep($0)?.ms ?? 0) / 1000) }.max() ?? first.at
+        return max(1, Int(end.timeIntervalSince(first.at).rounded()))
+    }
+
     var body: some View {
-        Button(action: toggle) {
-            HStack(spacing: Space.s2) {
-                Image(systemName: ToolStep.symbol(steps)).coreFont(size: MacTextSize.body)
-                    .foregroundStyle(SessionInk.text2).frame(width: Space.s4)
-                Text(running ? ToolStep.running(steps) : ToolStep.summary(steps))
-                    .coreFont(size: MacTextSize.body).foregroundStyle(SessionInk.text2).lineLimit(1)
-                    .truncationMode(.tail)
-                // While it works, the step in flight follows the summary, so the line shows what is happening now.
-                if running, let now = current {
-                    Text(PathWords.short(now)).coreFont(size: 12, design: .monospaced).foregroundStyle(SessionInk.text)
-                        .lineLimit(1).truncationMode(.middle).id(now)
-                        .transition(.opacity)
+        Group {
+            if working {
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    let secs = Int(ctx.date.timeIntervalSince(since ?? entries.first?.at ?? ctx.date))
+                    line(lead: "Working · \(coreClock(max(0, secs)))", rest: [ToolStep.summary(steps), current].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                 }
-                trailing
-                Image(systemName: "chevron.right").coreFont(size: MacTextSize.meta, weight: .semibold)
-                    .foregroundStyle(SessionInk.text2).rotationEffect(.degrees(open ? 90 : 0))
-                    .frame(width: Space.s3)
-                    .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: open)
+            } else {
+                line(
+                    lead: worked.map { "Worked for \(ConversationWords.took($0))" } ?? "Worked", rest: ToolStep.summary(steps),
+                    bad: failed > 0 ? "\(failed) failed" : "")
             }
-            .padding(.horizontal, Space.s2).frame(minHeight: 28)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(open ? "Fold these steps (⌥⌘← folds them all)" : "Show each step (⌥⌘→ opens them all)")
         .accessibilityLabel(ToolStep.summary(steps))
-        .accessibilityValue(open ? "Open" : "Folded")
         .keyHint(open ? .collapseSteps : .expandSteps)
     }
 
-    @ViewBuilder private var trailing: some View {
-        let ms = steps.compactMap(\.ms).reduce(0, +)
-        HStack(spacing: Space.s2) {
-            if running {
-                CoreWorkingBar(width: Space.s8)
-            } else {
-                if ms > 0 {
-                    Text(ToolStep.duration(ms: ms)).coreFont(size: MacTextSize.meta)
-                        .foregroundStyle(SessionInk.text2).monospacedDigit()
-                }
-                if failed > 0 {
-                    Label("\(failed) failed", systemImage: "xmark").coreFont(size: MacTextSize.meta, weight: .semibold)
-                        .foregroundStyle(palette.tone(.fail).ink)
-                }
-            }
-        }
+    private func line(lead: String, rest: String, bad: String = "") -> some View {
+        FoldLine(open: open, lead: lead, rest: rest, bad: bad, toggle: toggle)
     }
 }
 

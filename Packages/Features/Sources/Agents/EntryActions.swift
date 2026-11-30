@@ -45,8 +45,7 @@ private struct Act: Identifiable {
 }
 
 /// The message actions (Ahmed, 2026-11-15: not on every message, not floating over the next row). Only your latest
-/// message and the latest answer carry a quiet row of icons under them: the answer's always shows, yours on hover with its
-/// room kept so nothing jumps. Every message keeps the same actions in its right-click menu.
+/// message and the latest answer carry a quiet row of icons under them, shown on hover with its room kept so nothing jumps. Every message keeps the same actions in its right-click menu.
 private struct MessageActions: ViewModifier {
     let text: String  // copied
     let words: String  // edit / resend
@@ -93,9 +92,10 @@ private struct MessageActions: ViewModifier {
                             .keyHint(act.id == "Copy" && !user ? "⇧⌘C" : "")
                     }
                 }
-                .opacity(user && !hovering ? 0 : 1)
-                .allowsHitTesting(!user || hovering)
-                .accessibilityHidden(user && !hovering)
+                // v6: message actions show on hover only, their room kept so nothing jumps.
+                .opacity(hovering ? 1 : 0)
+                .allowsHitTesting(hovering)
+                .accessibilityHidden(!hovering)
             }
         }
         .contentShape(Rectangle())

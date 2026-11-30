@@ -28,26 +28,26 @@ struct PlanCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s3) {
-            HStack(spacing: Space.s3) {
-                Image(systemName: "list.bullet.clipboard").coreFont(size: MacTextSize.body)
-                    .foregroundStyle(SessionInk.text2).frame(width: Space.s4)
-                Text("Plan").coreFont(size: MacTextSize.body, weight: .semibold)
+            HStack(spacing: 10) {
+                Text("Plan").coreFont(size: ThreadText.ui, weight: .semibold)
+                Text(actions != nil ? "Nothing has changed yet" : "").coreFont(size: ThreadText.ui)
+                    .foregroundStyle(ThreadInk.ink3)
                 Spacer(minLength: 0)
             }
             MarkdownText(text).frame(maxWidth: .infinity, alignment: .leading)
             if let actions {
                 HStack(spacing: Space.s2) {
-                    Button("Go Ahead", action: actions.goAhead)
-                        .buttonStyle(CoreButtonStyle(.prominent)).environment(\.coreKeycap, "⌘⏎")
-                        .help("Approve the plan: the AI starts building it (⌘⏎)").keyHint(.goAhead)
                     Button("Change Plan…", action: actions.change)
-                        .buttonStyle(CoreButtonStyle(.secondary, size: .medium)).environment(\.coreKeycap, "⇧⌘⏎")
+                        .buttonStyle(CoreButtonStyle(.plain, size: .medium)).environment(\.coreKeycap, "⇧⌘⏎")
                         .help("Write what to change in the plan (⇧⌘⏎)").keyHint(.changePlan)
+                    Spacer(minLength: 0)
+                    Button("Go Ahead", action: actions.goAhead)
+                        .buttonStyle(CoreButtonStyle(.prominent, size: .medium)).environment(\.coreKeycap, "⌘⏎")
+                        .help("Approve the plan: the AI starts building it (⌘⏎)").keyHint(.goAhead)
                 }
             }
         }
-        .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-        .sessionSurface(radius: Radius.cardMac)
+        .threadCard()
         .agentCopyMenu(text)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Plan")

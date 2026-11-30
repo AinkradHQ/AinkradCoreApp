@@ -109,10 +109,12 @@ enum MarkdownBlock: Equatable {
         for run in out.runs {
             if let url = run.link, !["http", "https"].contains(url.scheme?.lowercased() ?? "") {
                 out[run.range].link = nil
+            } else if run.link != nil {
+                out[run.range].foregroundColor = GlassInk.blueInk  // links in the accent
             }
             if run.inlinePresentationIntent?.contains(.code) == true {
-                out[run.range].font = .system(size: MacTextSize.body - 1, design: .monospaced)
-                out[run.range].backgroundColor = GlassInk.wellHover
+                out[run.range].font = .system(size: MacTextSize.body, design: .monospaced)
+                out[run.range].backgroundColor = ThreadInk.well
             }
         }
         return out
@@ -149,9 +151,8 @@ struct MarkdownText: View {
                         Text(MarkdownBlock.inline(t)).lineSpacing(6).textSelection(.enabled)
                     }
                 case .heading(let t):
-                    // A report's headings read as headings: one step up from the body.
-                    // 16 pt above a heading (8 from the stack + 8), so a section starts clearly (review 2026-11-16).
-                    Text(MarkdownBlock.inline(t)).coreFont(size: MacTextSize.title, weight: .semibold)
+                    // A heading is 17 pt semibold, a step above the 15 pt prose, with room above it.
+                    Text(MarkdownBlock.inline(t)).coreFont(size: ThreadText.prose + 2, weight: .semibold)
                         .padding(.top, Space.s2).textSelection(.enabled)
                 case .item(let marker, let t):
                     HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
@@ -159,9 +160,9 @@ struct MarkdownText: View {
                         // small rounded square (the mockup's), not a dot character.
                         Group {
                             if marker == "•" {
-                                coreShape(Space.s1 / 2).fill(SessionInk.text2).frame(width: 5, height: 5).offset(y: -1)
+                                coreShape(Space.s1 / 2).fill(ThreadInk.ink2).frame(width: 5, height: 5).offset(y: -1)
                             } else {
-                                Text(marker).foregroundStyle(SessionInk.text2).monospacedDigit()
+                                Text(marker).foregroundStyle(ThreadInk.ink2).monospacedDigit()
                             }
                         }
                         .frame(width: 20, alignment: .trailing)
@@ -172,11 +173,11 @@ struct MarkdownText: View {
                 case .table(let header, let rows):
                     MarkdownTable(header: header, rows: rows)
                 case .quote(let t):
-                    // A quote is a quiet well, not a coloured bar (no lines on this screen).
-                    Text(MarkdownBlock.inline(t)).foregroundStyle(SessionInk.text2).textSelection(.enabled)
-                        .padding(.horizontal, Space.s3).padding(.vertical, Space.s2)
+                    // A quote has a tone bar at its left: a step of tone, not an outline.
+                    Text(MarkdownBlock.inline(t)).foregroundStyle(ThreadInk.ink2).textSelection(.enabled)
+                        .padding(.leading, 14).padding(.vertical, 2)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(SessionInk.card, in: coreShape(Radius.control))
+                        .overlay(alignment: .leading) { Rectangle().fill(ThreadInk.well2).frame(width: 3) }
                 case .rule:
                     // A rule is space, not a line.
                     Color.clear.frame(height: Space.s4)
@@ -185,8 +186,8 @@ struct MarkdownText: View {
                 }
             }
         }
-        // Conversation prose: body size, which the app's text scale shows at about 15 pt, with chat-app line spacing.
-        .coreFont(size: MacTextSize.body)
+        // Conversation prose: 15 pt, unboxed, regular weight.
+        .coreFont(size: ThreadText.prose).foregroundStyle(ThreadInk.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -206,37 +207,16 @@ private struct CodeBlock: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Space.s1) {
                 let target = CodeTarget.path(info: language, before: before)
-                Text(language.split(separator: " ").first.map { String($0).components(separatedBy: ":")[0] } ?? "code")
-                    .coreFont(size: MacTextSize.meta, weight: .medium).foregroundStyle(SessionInk.text2)
-                if let target {
-                    Text(target).coreFont(size: MacTextSize.meta, design: .monospaced).foregroundStyle(SessionInk.text2)
-                        .lineLimit(1).truncationMode(.middle)
-                }
+                Text(
+                    ([language.split(separator: " ").first.map { String($0).components(separatedBy: ":")[0] } ?? "code", target]
+                        .compactMap { $0 }).joined(separator: " · ")
+                )
+                .coreFont(size: ThreadText.meta).foregroundStyle(ThreadInk.ink3).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: Space.s2)
-                if let apply {
-                    if let target {
-                        CoreIconButton(symbol: "square.and.arrow.down", label: "Apply to \(target)") {
-                            apply.write(target, text)
-                        }
-                        .help("Write this to \(target)")
-                    } else if !apply.files.isEmpty {
-                        CoreDropdown(
-                            items: apply.files.map { f in CoreDropdownItem(f) { apply.write(f, text) } }
-                        ) {
-                            Image(systemName: "square.and.arrow.down").coreFont(size: MacTextSize.body)
-                                .foregroundStyle(GlassInk.secondary)
-                                .frame(width: MacSize.controlSm, height: MacSize.controlSm)
-                                .contentShape(coreShape(Radius.control))
-                        }
-                        .help("Apply to a file: pick which").accessibilityLabel("Apply to a file")
-                    }
-                }
-                CoreIconButton(symbol: "text.alignleft", label: wrap ? "Do not wrap lines" : "Wrap lines") {
-                    wrap.toggle()
-                }
-                .help(wrap ? "Scroll long lines" : "Wrap long lines")
-                CoreIconButton(symbol: copied ? "checkmark" : "doc.on.doc", label: copied ? "Copied" : "Copy the code")
-                {
+                Button(wrap ? "No Wrap" : "Wrap") { wrap.toggle() }
+                    .buttonStyle(CoreButtonStyle(.plain, size: .small))
+                    .help(wrap ? "Scroll long lines" : "Wrap long lines")
+                Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
                     copied = true
@@ -244,45 +224,68 @@ private struct CodeBlock: View {
                         try? await Task.sleep(for: .seconds(1.5))
                         copied = false
                     }
+                } label: {
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
                 }
-                .help("Copy the code")
+                .buttonStyle(CoreButtonStyle(.plain, size: .small)).help("Copy the code")
+                if let apply {
+                    if let target {
+                        Button("Apply to File") { apply.write(target, text) }
+                            .buttonStyle(CoreButtonStyle(.secondary, size: .small)).help("Write this to \(target)")
+                    } else if !apply.files.isEmpty {
+                        CoreDropdown(items: apply.files.map { f in CoreDropdownItem(f) { apply.write(f, text) } }) {
+                            Text("Apply to File").coreFont(size: ThreadText.meta).foregroundStyle(ThreadInk.ink)
+                                .padding(.horizontal, 10).frame(height: MacSize.controlSm + 4)
+                                .background(ThreadInk.well2, in: coreShape(Radius.control))
+                        }
+                        .help("Apply to a file: pick which").accessibilityLabel("Apply to a file")
+                    }
+                }
             }
-            .padding(.leading, Space.s3).padding(.trailing, Space.s1).frame(height: MacSize.controlLg)
+            .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 6)
             let code = Text(SyntaxHighlight.attributed(text))
-                .font(.system(size: MacTextSize.body - 1, design: .monospaced)).textSelection(.enabled)
+                .font(.system(size: 12.5, design: .monospaced)).lineSpacing(3).textSelection(.enabled)
             if wrap {
-                code.frame(maxWidth: .infinity, alignment: .leading).padding([.horizontal, .bottom], Space.s3)
+                code.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 12)
             } else {
-                ScrollView(.horizontal) { code.fixedSize().padding([.horizontal, .bottom], Space.s3) }
+                ScrollView(.horizontal) { code.fixedSize().padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 12) }
                     .scrollIndicators(.never)
             }
         }
-        .background(SessionInk.code, in: coreShape(Radius.row))
+        .background(ThreadInk.code, in: coreShape(12))
     }
 }
 
-/// A Markdown table: header row in bold, cells aligned in columns, scrolls sideways when it does not fit.
+/// A Markdown table (v6): raised on the pane, the header one tone step up, rows told apart by tone, no grid lines. Scrolls
+/// sideways when it does not fit.
 private struct MarkdownTable: View {
     let header: [String]
     let rows: [[String]]
 
     var body: some View {
         ScrollView(.horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: Space.s4, verticalSpacing: Space.s2) {
-                GridRow {
-                    ForEach(Array(header.enumerated()), id: \.offset) { _, h in
-                        Text(MarkdownBlock.inline(h)).fontWeight(.semibold)
-                    }
-                }
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
-                    GridRow {
-                        ForEach(Array(r.enumerated()), id: \.offset) { _, c in Text(MarkdownBlock.inline(c)) }
-                    }
+            // One grid, so the columns line up; each cell carries its row's tone, so the bands are unbroken.
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow { cells(header, head: true, tone: ThreadInk.well) }
+                ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+                    GridRow { cells(r, head: false, tone: i % 2 == 1 ? ThreadInk.well.opacity(0.45) : .clear) }
                 }
             }
-            .textSelection(.enabled).padding(Space.s3)
+            .textSelection(.enabled)
         }
-        .background(SessionInk.code, in: coreShape(Radius.row))
+        .scrollIndicators(.never)
+        .background(ThreadInk.raise, in: coreShape(12)).clipShape(coreShape(12))
+    }
+
+    @ViewBuilder private func cells(_ row: [String], head: Bool, tone: Color) -> some View {
+        ForEach(Array(row.enumerated()), id: \.offset) { _, c in
+            Text(MarkdownBlock.inline(c)).fontWeight(head ? .semibold : .regular)
+                .foregroundStyle(head ? ThreadInk.ink2 : ThreadInk.ink)
+                .coreFont(size: ThreadText.ui + 0.5)
+                .padding(.horizontal, 12).padding(.vertical, head ? 9 : 8)
+                .frame(minWidth: 90, maxWidth: .infinity, alignment: .leading)
+                .background(tone)
+        }
     }
 }
 

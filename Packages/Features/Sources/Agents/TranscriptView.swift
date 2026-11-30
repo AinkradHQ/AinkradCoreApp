@@ -18,8 +18,8 @@ struct TranscriptView: View {
     /// Runs of tool steps the person opened or folded (by first seq); ⌥⌘→ / ⌥⌘← set them all.
     @State private var runOpen: [Int64: Bool] = [:]
     @State private var runsAll: Bool?
-    /// The newest run of tool steps: it stays as you saw it (open) when it finishes, and folds when the next one starts.
-    @State private var keptRun: Int64?
+    /// What each finished turn changed, worked out once (a finished turn never changes).
+    @State private var turnChanges = TurnChangeCache()
     /// Reduce Motion: a brief dip in opacity around a jump to the end, so it never snaps with no transition.
     @State private var jumpDim = false
     @Environment(\.sessionUI) private var ui
@@ -38,26 +38,31 @@ struct TranscriptView: View {
         ScrollViewReader { proxy in
             ZStack(alignment: .bottom) {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: Space.s4) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         header(store)
                         // Everything the rows need, worked out once per pass (the scroll stuttered when each row
                         // rescanned the transcript: n × n work on every redraw, Ahmed 2026-11-16).
                         let turns = ConversationWords.turns(store.entries, counted: !store.hasEarlier)
                         let latest = Self.latest(store.entries)
-                        let lastEnd = Self.lastTurnEnd(store.entries)
                         let thoughts = ConversationWords.thinkingSeconds(store.entries)
-                        ForEach(columnRows(store)) { c in
+                        let changes = TurnChanges.byTurnEnd(store.entries, cache: turnChanges)
+                        let rows = columnRows(store)
+                        let liveRun = liveRunSeq(store, rows)
+                        let turnStart = ConversationWords.turnStart(store.entries)
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { i, c in
                             Group {
                                 switch c.kind {
                                 case .entry(let e, let inRun):
                                     marked(e) {
                                         row(
-                                            e, store, turn: turns[e.seq], latest: latest.contains(e.seq), lastEnd: e.seq == lastEnd,
-                                            thought: thoughts[e.seq])
+                                            e, store, turn: turns[e.seq], latest: latest.contains(e.seq),
+                                            changes: changes[e.seq], thought: thoughts[e.seq])
                                     }
-                                    .padding(.leading, inRun ? Space.s4 : 0)
+                                    .padding(.leading, inRun ? 20 : 0)
                                 case .run(let es, let open):
-                                    ToolRunHeader(entries: es, open: open) {
+                                    ToolRunHeader(
+                                        entries: es, open: open, live: liveRun == es[0].seq, since: turnStart
+                                    ) {
                                         withAnimation(Motion.calm(Motion.out(Motion.ui), reduce)) {
                                             runOpen[es[0].seq] = !open
                                         }
@@ -66,36 +71,44 @@ struct TranscriptView: View {
                                     SubSessionsCard(model: model, session: session, entries: es)
                                 }
                             }
+                            .padding(.top, Self.gap(rows, i, changes: changes))
                             .id(c.id)
                             // A new entry rises 6 pt as it fades in; with Reduce Motion it only fades.
                             .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
                         }
                         // The Core's own holds are not transcript entries: they stand after the last one, newest last.
-                        ForEach(store.heldList.filter { $0.status(now: Date(), sessionOver: session.over) != .pending })
-                        {
-                            r in
-                            ApprovalEntryCard(model: model, request: r)
-                                .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
-                        }
-                        // The foot of an ended conversation: its end card, or the held messages that did not send.
-                        if let cue = EndCue.of(
-                            session, runner: model.runnerName(session.runner), files: model.filesTouched(session.id).count,
-                            seconds: ConversationWords.lastTurnSeconds(turns), canCompact: screen.compact != nil)
-                        {
-                            EndCueView(model: model, session: session, cue: cue, compact: screen.compact) {
-                                screen.review()
-                            }
+                        ForEach(store.heldList.filter { $0.status(now: Date(), sessionOver: session.over) != .pending }) { r in
+                            ApprovalHistoryLine(
+                                request: r, who: AgentWords.harnessName(session.harness),
+                                status: r.status(now: Date(), sessionOver: session.over)
+                            )
+                            .padding(.top, 2)
                             .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
                         }
-                        SendFailedCue(model: model, id: session.id)
-                        // Never "Thinking" while it starts or waits for an account: the cue above says what it waits for.
-                        if let live = liveKind(store) { LiveLine(kind: live) }
+                        // The foot of an ended conversation: its end card, or the held messages that did not send.
+                        Group {
+                            if let cue = EndCue.of(
+                                session, runner: model.runnerName(session.runner),
+                                files: model.filesTouched(session.id).count,
+                                seconds: ConversationWords.lastTurnSeconds(turns), canCompact: screen.compact != nil,
+                                excerpt: Self.failedExcerpt(store.entries))
+                            {
+                                EndCueView(model: model, session: session, cue: cue, compact: screen.compact) {
+                                    screen.review()
+                                }
+                                .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
+                            }
+                            SendFailedCue(model: model, id: session.id)
+                            // Never "Thinking" while it starts or waits for an account: the cue above says what it waits for.
+                            if let live = liveKind(store, liveRun: liveRun) { LiveLine(kind: live) }
+                        }
+                        .padding(.top, 18)
                         Color.clear.frame(height: 1).id("end")
                             .onAppear { atEnd = true }
                             .onDisappear { atEnd = false }
                     }
-                    .readingColumn()
-                    .padding(.horizontal, Space.s4).padding(.bottom, Space.s3)
+                    .threadColumn()
+                    .padding(.horizontal, Space.s4).padding(.top, 8).padding(.bottom, Space.s3)
                 }
                 .shortStartsAtTop(follow: atEnd)
                 .opacity(jumpDim ? 0.6 : 1)
@@ -105,7 +118,6 @@ struct TranscriptView: View {
                 .softScrollEdges()
                 .animation(Motion.out(Motion.ui), value: store.entries.count)
                 .onChange(of: store.lastSeq) { _, _ in
-                    rememberLatestRun(store)
                     guard atEnd, !scrollQueued else { return }
                     scrollQueued = true
                     Task { @MainActor in
@@ -148,8 +160,9 @@ struct TranscriptView: View {
         }
     }
 
-    /// What the live line says, or nil when nothing is working: not while it waits for an account, nor once it is over.
-    private func liveKind(_ store: TranscriptStore) -> LiveLine.Kind? {
+    /// What the live line says, or nil when nothing is working: not while it waits for an account, nor once it is over, nor
+    /// while the turn's own run line ("Working · 0:42 · …") already says it.
+    private func liveKind(_ store: TranscriptStore, liveRun: Int64?) -> LiveLine.Kind? {
         guard session.live, store.load == .ready else { return nil }
         // While an approval waits, say so where the work would show (the turn is not running).
         if let asked = model.pending.first(where: { $0.session == session.id })?.requestedAt { return .answer(since: asked) }
@@ -158,9 +171,46 @@ struct TranscriptView: View {
         case .starting: return .starting(runner: model.runnerName(session.runner), resuming: false)
         case .interrupted: return .starting(runner: model.runnerName(session.runner), resuming: true)
         default:
+            if liveRun != nil { return nil }
             return .working(
                 since: ConversationWords.turnStart(store.entries) ?? session.updatedAt, cost: session.turnCostMicros)
         }
+    }
+
+    /// The run of the turn in flight (no turn end after it) while the AI session works: its line counts up and names the step.
+    private func liveRunSeq(_ store: TranscriptStore, _ rows: [ColumnRow]) -> Int64? {
+        guard session.live, !session.idle, store.load == .ready, session.state == .running else { return nil }
+        guard let run = rows.last(where: { if case .run = $0.kind { true } else { false } }),
+            case .run(let es, _) = run.kind
+        else { return nil }
+        let lastEnd = store.entries.last { if case .turnEnded = $0.kind { true } else { false } }?.seq ?? 0
+        return es[0].seq > lastEnd ? es[0].seq : nil
+    }
+
+    /// The air above row `i`: 18 pt between blocks; a turn's steps sit close under their line; the meta sits close under the card.
+    static func gap(_ rows: [ColumnRow], _ i: Int, changes: [Int64: [FileTouch]]) -> CGFloat {
+        guard i > 0 else { return 0 }
+        guard case .entry(let e, let inRun) = rows[i].kind else { return 18 }
+        if inRun {
+            if case .run = rows[i - 1].kind { return 6 }
+            return 2
+        }
+        if case .turnEnded = e.kind { return changes[e.seq] == nil ? 10 : 18 }
+        return 18
+    }
+
+    /// The tail of the last failed step's output, for the failed end card's code well.
+    static func failedExcerpt(_ entries: [TranscriptEntry]) -> String? {
+        for e in entries.reversed() {
+            let out: String
+            switch e.kind {
+            case .toolDone(_, _, _, false, _, let o, _), .toolResult(_, _, false, _, let o, _): out = o
+            default: continue
+            }
+            let lines = out.split(separator: "\n", omittingEmptySubsequences: true).suffix(3)
+            if !lines.isEmpty { return lines.joined(separator: "\n") }
+        }
+        return nil
     }
 
     private func columnRows(_ store: TranscriptStore) -> [ColumnRow] {
@@ -170,18 +220,7 @@ struct TranscriptView: View {
         return ColumnRow.rows(TranscriptItem.items(Self.visible(store.entries, pending: pending, hideEnded: session.over))) { seq, es in
             // A run holding the find bar's match opens, so the mark can show.
             if let focus, es.contains(where: { $0.seq == focus }) { return true }
-            return runOpen[seq] ?? runsAll ?? (ColumnRow.openByDefault(es) || seq == keptRun)
-        }
-    }
-
-    /// Keeps the newest run open once it has finished (U-45): older ones fold when a newer run starts.
-    private func rememberLatestRun(_ store: TranscriptStore) {
-        let rows = columnRows(store)
-        for r in rows.reversed() {
-            if case .run(let es, let open) = r.kind {
-                if open, keptRun != es[0].seq { keptRun = es[0].seq }
-                return
-            }
+            return runOpen[seq] ?? runsAll ?? ColumnRow.openByDefault(es)
         }
     }
 
@@ -234,19 +273,21 @@ struct TranscriptView: View {
     }
 
     @ViewBuilder private func row(
-        _ e: TranscriptEntry, _ store: TranscriptStore, turn: ConversationWords.Turn?, latest: Bool, lastEnd: Bool,
-        thought: Int?
+        _ e: TranscriptEntry, _ store: TranscriptStore, turn: ConversationWords.Turn?, latest: Bool,
+        changes: [FileTouch]?, thought: Int?
     ) -> some View {
         if case .approvalRequest(let id, _, _, _) = e.kind, let r = store.approvals[id] {
             // A pending one is pinned above the composer (PinnedApprovals); answered or expired, it stays here as history.
-            if r.status(now: Date(), sessionOver: session.over) != .pending {
-                ApprovalEntryCard(model: model, request: r)
+            let status = r.status(now: Date(), sessionOver: session.over)
+            if status != .pending {
+                ApprovalHistoryLine(request: r, who: AgentWords.harnessName(session.harness), status: status)
                     .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
             }
         } else {
-            VStack(alignment: .leading, spacing: Space.s2) {
-                if lastEnd, !session.over, case let files = model.filesTouched(session.id), !files.isEmpty {
-                    ReviewCard(files: files, branch: session.branch) { screen.review() }
+            VStack(alignment: .leading, spacing: Space.s2 + 2) {
+                // The turn's changes card, then its meta: "3 files changed +61 −3", "31 s · $0.46 · 12K tokens".
+                if let changes {
+                    ReviewCard(files: changes, branch: session.branch, undo: undo(changes)) { screen.review() }
                         .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
                 }
                 EntryRow(
@@ -262,6 +303,14 @@ struct TranscriptView: View {
                 .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
             }
         }
+    }
+
+    /// Undo puts the turn's files back; it shows only when the Core has the revert route and this session takes writes.
+    private func undo(_ files: [FileTouch]) -> (() -> Void)? {
+        guard model.sessionTools, model.canWrite(session) else { return nil }
+        let id = session.id
+        let paths = files.map(\.path)
+        return { Task { await model.revert(id, paths: paths) } }
     }
 
     /// A tool step's "ran on X": the session's job that started inside the step's run window (`at` to `at` + its duration).

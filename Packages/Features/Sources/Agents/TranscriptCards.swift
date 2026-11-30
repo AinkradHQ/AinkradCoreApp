@@ -70,9 +70,9 @@ struct LiveLine: View {
     var body: some View {
         HStack(spacing: Space.s3) {
             if case .answer = kind {
-                Image(systemName: "hand.raised").foregroundStyle(GlassInk.amberInk).frame(width: Space.s8)
+                Image(systemName: "hand.raised").foregroundStyle(ThreadInk.amber).frame(width: 44)
             } else {
-                CoreWorkingBar(width: Space.s8)
+                CoreWorkingBar(width: 44)
             }
             switch kind {
             case .working(let since, let cost): ticking(since) { LiveWords.working(seconds: $0, cost: cost) }
@@ -100,67 +100,85 @@ struct LiveLine: View {
     }
 
     private func text(_ s: String) -> some View {
-        Text(s).coreFont(size: MacTextSize.body).foregroundStyle(SessionInk.text2).monospacedDigit()
+        Text(s).coreFont(size: ThreadText.ui).foregroundStyle(ThreadInk.ink3).monospacedDigit()
     }
 }
 
-/// The sub-AI sessions a turn started, as one card (the mockup's `v5-subs`): a square for the state, the job, how it is going,
-/// and Stop or Open at the right. Stop needs a tool that can stop one on its own; Open shows the report in the panel.
+/// The helpers (sub-AI sessions) a turn started, as one card (v6 `helpers.png`): "3 helpers · 2 working · 1 done · Stop All",
+/// then a row per helper: a state square, its job, what it is, its time, Stop or Open, and the result in a well when done.
+/// Stop needs a tool that can stop one on its own; Open shows the report in the panel.
 struct SubSessionsCard: View {
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
     let entries: [TranscriptEntry]
     @Environment(\.screen) private var screen
     @Environment(\.sessionOver) private var over
-    @Environment(\.corePalette) private var palette
 
     var body: some View {
         let list = SubAgentInfo.all(entries)
-        VStack(alignment: .leading, spacing: Space.s1) {
-            HStack(spacing: Space.s2) {
-                Image(systemName: "square.stack").coreFont(size: MacTextSize.body).foregroundStyle(SessionInk.text2)
-                    .frame(width: Space.s4)
-                Text("Sub-AI Sessions").coreFont(size: MacTextSize.body, weight: .semibold)
-                Text("\(list.count) started by this turn").coreFont(size: MacTextSize.meta)
-                    .foregroundStyle(SessionInk.text2)
+        let working = list.filter { $0.ok == nil && !over }
+        let done = list.filter { $0.ok == true }.count
+        let canStop = session.canStopSubagents && model.canStopTurn(session)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Text("\(list.count) \(list.count == 1 ? "helper" : "helpers")")
+                    .coreFont(size: ThreadText.ui, weight: .semibold)
+                Text(Self.counts(working: working.count, done: done, failed: list.filter { $0.ok == false }.count))
+                    .coreFont(size: ThreadText.ui).foregroundStyle(ThreadInk.ink3)
                 Spacer(minLength: 0)
-            }
-            .padding(.horizontal, Space.s2).padding(.bottom, Space.s1)
-            ForEach(list) { row($0) }
-        }
-        .padding(Space.s2).frame(maxWidth: .infinity, alignment: .leading)
-        .background(SessionInk.card, in: coreShape(Radius.cardMac))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Sub-AI sessions, \(list.count)")
-    }
-
-    private func row(_ a: SubAgentInfo) -> some View {
-        let working = a.ok == nil && !over
-        let tone: Tone = working ? .run : a.ok == false ? .fail : .done
-        return HStack(spacing: Space.s3) {
-            coreShape(Space.s1 / 2).fill(palette.tone(tone).ink).frame(width: 8, height: 8).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(a.task).coreFont(size: MacTextSize.body, weight: .medium).lineLimit(1)
-                if working {
-                    TimelineView(.periodic(from: a.at, by: 1)) { ctx in
-                        Text("Working · \(AgentWords.clock(max(0, ctx.date.timeIntervalSince(a.at)))) · \(SubAgentInfo.kind(a.type))")
-                            .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2).monospacedDigit()
-                    }
-                } else {
-                    Text(done(a)).coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
+                if !working.isEmpty {
+                    Button("Stop All") { for a in working { model.stopSubagent(session.id, a.id) } }
+                        .buttonStyle(CoreButtonStyle(.plain, size: .small)).disabled(!canStop)
+                        .help(canStop ? "Stop every helper; the rest of the turn goes on" : "This tool cannot stop one helper on its own.")
                 }
             }
-            Spacer(minLength: Space.s2)
-            if working {
-                CoreWorkingBar(width: Space.s8 * 2)
-                stop(a)
-            } else {
-                Button("Open") { screen.openPanel(.plan) }
-                    .buttonStyle(CoreButtonStyle(.plain, size: .small))
-                    .help("Open its report in the panel, under Helpers")
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            ForEach(list) { row($0, canStop: canStop) }
+        }
+        .padding(6).frame(maxWidth: .infinity, alignment: .leading)
+        .background(ThreadInk.raise, in: coreShape(14))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Helpers, \(list.count)")
+    }
+
+    /// "2 working · 1 done".
+    static func counts(working: Int, done: Int, failed: Int) -> String {
+        [working > 0 ? "\(working) working" : nil, done > 0 ? "\(done) done" : nil, failed > 0 ? "\(failed) failed" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func row(_ a: SubAgentInfo, canStop: Bool) -> some View {
+        let live = a.ok == nil && !over
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 10) {
+                HelperSquare(tone: live ? .run : a.ok == false ? .fail : .done)
+                Text(a.task).coreFont(size: ThreadText.ui, weight: .medium).lineLimit(1)
+                Spacer(minLength: Space.s2)
+                if live {
+                    TimelineView(.periodic(from: a.at, by: 1)) { ctx in
+                        Text(AgentWords.clock(max(0, ctx.date.timeIntervalSince(a.at)))).monospacedDigit()
+                    }
+                    .coreFont(size: ThreadText.meta).foregroundStyle(ThreadInk.ink3)
+                    Button("Stop") { model.stopSubagent(session.id, a.id) }
+                        .buttonStyle(CoreButtonStyle(.plain, size: .small)).disabled(!canStop)
+                        .help(canStop ? "Stop this one; the rest of the turn goes on" : "This tool cannot stop one helper on its own.")
+                } else {
+                    Text(done(a)).coreFont(size: ThreadText.meta).foregroundStyle(a.ok == false ? ThreadInk.bad : ThreadInk.ink3)
+                    Button("Open") { screen.openPanel(.plan) }
+                        .buttonStyle(CoreButtonStyle(.plain, size: .small))
+                        .help("Open its report in the panel, under Helpers")
+                }
+            }
+            Text(live ? SubAgentInfo.kind(a.type) : (a.ok == nil ? "Stopped" : SubAgentInfo.kind(a.type)))
+                .coreFont(size: ThreadText.meta).foregroundStyle(ThreadInk.ink3).lineLimit(1).padding(.leading, 18)
+            if !live, let r = a.result, !r.isEmpty {
+                Text(r).coreFont(size: ThreadText.ui).foregroundStyle(ThreadInk.ink2).lineLimit(6)
+                    .padding(.horizontal, 10).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(ThreadInk.well, in: coreShape(8)).padding(.leading, 18).padding(.top, 4)
+                    .textSelection(.enabled)
             }
         }
-        .padding(.horizontal, Space.s2).frame(minHeight: 40)
+        .padding(.horizontal, 10).padding(.vertical, 9)
         .help(a.task)
         .accessibilityElement(children: .combine)
     }
@@ -170,11 +188,28 @@ struct SubSessionsCard: View {
         let t = a.ms.map { ConversationWords.took(max(1, ($0 + 500) / 1000)) }
         return a.ok == true ? "Done" + (t.map { " in \($0)" } ?? "") : "Failed" + (t.map { " after \($0)" } ?? "")
     }
+}
 
-    private func stop(_ a: SubAgentInfo) -> some View {
-        let can = session.canStopSubagents && model.canStopTurn(session)
-        return Button("Stop") { model.stopSubagent(session.id, a.id) }
-            .buttonStyle(CoreButtonStyle(.plain, size: .small)).disabled(!can)
-            .help(can ? "Stop this one; the rest of the turn goes on" : "This tool cannot stop one sub-AI session on its own.")
+/// The state square of a helper or a task: accent breathing while it works, outlined when done, red when failed.
+struct HelperSquare: View {
+    @Environment(\.coreAccent) private var paneAccent
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    let tone: Tone
+    @State private var dim = false
+
+    var body: some View {
+        Group {
+            switch tone {
+            case .run:
+                coreShape(2.5).fill(GlassInk.accent(paneAccent)).opacity(dim ? 0.3 : 1)
+                    .animation(.easeInOut(duration: reduce ? 1.2 : 0.8).repeatForever(autoreverses: true), value: dim)
+                    .onAppear { dim = true }
+            case .fail: coreShape(2.5).fill(ThreadInk.bad)
+            case .done: coreShape(2.5).stroke(ThreadInk.ink3, lineWidth: 1.5)
+            case .warn: coreShape(2.5).fill(ThreadInk.amber)
+            case .queue: coreShape(2.5).fill(ThreadInk.ink3)
+            }
+        }
+        .frame(width: 8, height: 8).frame(width: 14).accessibilityHidden(true)
     }
 }
