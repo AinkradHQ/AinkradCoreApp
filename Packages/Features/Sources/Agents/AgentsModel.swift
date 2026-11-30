@@ -57,6 +57,8 @@ public final class AgentsModel {
     public let shell: ShellModel
     public let sessions = SessionsStore()
     public internal(set) var transcripts: [String: TranscriptStore] = [:]
+    /// The answer each session is writing right now (`agent.partial`), until its own entry arrives (AgentsModel+Partial).
+    public internal(set) var partials: [String: AnswerPartial] = [:]
     public internal(set) var runners: [RunnerInfo] = []
     /// The Core's project names by id, for the sidebar's By Project groups. Empty until read, or for a device that may not.
     public internal(set) var projectNames: [Int64: String] = [:]
@@ -411,6 +413,8 @@ public final class AgentsModel {
             return
         }
         guard let id = e.session else { return }
+        if e.kind == "agent.partial" { return livePartial(e, id) }
+        defer { settlePartial(id) }
         switch e.kind {
         case "agent.created", "agent.state", "agent.ended", "agent.message", "agent.turn_ended", "agent.title",
             "agent.renamed":

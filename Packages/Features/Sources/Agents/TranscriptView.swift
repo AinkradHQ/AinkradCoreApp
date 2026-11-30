@@ -85,6 +85,11 @@ struct TranscriptView: View {
                             .padding(.top, 2)
                             .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
                         }
+                        // The answer being written, word by word, until its own entry replaces it (Core API 114).
+                        if let p = model.partials[session.id] {
+                            MarkdownText(p.text, streaming: true).frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.top, 18).id("partial")
+                        }
                         // The foot of an ended conversation: its end card, or the held messages that did not send.
                         Group {
                             if let cue = EndCue.of(
@@ -117,15 +122,8 @@ struct TranscriptView: View {
                 // scrolling layer render offscreen on every frame.
                 .softScrollEdges()
                 // New rows bring their own transition; animating the whole column on every entry made streaming jitter.
-                .onChange(of: store.lastSeq) { _, _ in
-                    guard atEnd, !scrollQueued else { return }
-                    scrollQueued = true
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(16))
-                        scrollQueued = false
-                        toEnd(proxy)
-                    }
-                }
+                .onChange(of: store.lastSeq) { _, _ in follow(proxy) }
+                .onChange(of: model.partials[session.id]?.text.count) { _, _ in follow(proxy) }
                 .onChange(of: jump) { _, _ in toEnd(proxy) }
                 .onChange(of: ui?.steps.gen) { _, _ in
                     guard let ui else { return }
@@ -157,6 +155,17 @@ struct TranscriptView: View {
                         .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
                 }
             }
+        }
+    }
+
+    /// Keeps the newest words in view while the reader is at the end: at most one scroll per frame.
+    private func follow(_ proxy: ScrollViewProxy) {
+        guard atEnd, !scrollQueued else { return }
+        scrollQueued = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(16))
+            scrollQueued = false
+            toEnd(proxy)
         }
     }
 
@@ -294,6 +303,7 @@ struct TranscriptView: View {
                     entry: e, harness: session.harness, runner: model.runnerName(session.runner), folder: session.folder,
                     ranOn: ranOn(e), thought: thought, turn: turn, latest: latest,
                     streaming: e.seq == store.entries.last(where: { $0.kind != .hidden })?.seq && latest && session.live
+                        && model.partials[session.id] == nil
                         && !session.idle,
                     openConnections: { model.shell.launcher.entry("connections")?.run() },
                     actions: EntryActions.make(model, session, ui: ui)

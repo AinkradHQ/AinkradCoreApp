@@ -360,7 +360,8 @@ public struct LiveAgentsAPI: AgentsAPI {
                                 AgentEvent(
                                     kind: e.kind, session: p["session"] as? String, request: p["request"] as? String,
                                     tool: p["tool"] as? String, from: (p["from"] as? NSNumber)?.int64Value,
-                                    to: (p["to"] as? NSNumber)?.int64Value)))
+                                    to: (p["to"] as? NSNumber)?.int64Value, text: p["text"] as? String,
+                                    seq: (p["seq"] as? NSNumber)?.int64Value, thinking: p["thinking"] as? Bool)))
                     }
                 }
                 out.finish()

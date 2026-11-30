@@ -184,6 +184,12 @@ enum AgentsSnapshots {
         UserDefaults.standard.set("review", forKey: "agents.panel.tab")
         only { a.openSession(showcase) }
         await shot("showcase", wait: 2)
+        // v6: the answer shows while it is written (Core API 114).
+        await a.debugPartial(
+            showcase,
+            "The limiter is in. Next I'll add a test for the **429** path:\n\n1. Five failed logins from one address\n2. The sixth")
+        await shot("typing", wait: 2)
+        await a.debugPartial(showcase, nil)
         // v6: a question from the AI session, in the composer.
         only { a.openSession(id(21)) }
         await shot("question", wait: 2)
