@@ -44,7 +44,7 @@ struct SessionView: View {
     static let sidebarKey = "agents.sessionSidebar"
     /// The other sessions show at the left only when the pane has room for them beside a readable conversation.
     static let sidebarRoom: CGFloat = 900
-    static let sidebarWidth: CGFloat = 240
+    static let sidebarWidth: CGFloat = ThreadMetrics.sidebar
     @State private var keyMonitor: Any?
     @State private var clickMonitor: Any?
     /// The conversation fades in and rises 8 pt when a session opens or the sidebar switches to it.
@@ -59,12 +59,11 @@ struct SessionView: View {
             GeometryReader { geo in
                 let room = geo.size.width >= Self.sidebarRoom
                 let side = sidebarOn && room && !ScrollBench.off.contains("sidebar")
-                let rest = geo.size.width - (side ? Self.sidebarWidth + Space.s3 : 0)
+                let rest = geo.size.width - (side ? Self.sidebarWidth + ThreadMetrics.paneGap : 0)
                 let wide = PanelRules.fits(rest) && panelOn
-                HStack(alignment: .top, spacing: 0) {
+                HStack(alignment: .top, spacing: ThreadMetrics.paneGap) {
                     if side {
                         SessionSwitcher(model: model, current: sessionID).frame(width: Self.sidebarWidth)
-                            .padding(.leading, Space.s3).padding(.vertical, Space.s2)
                             .transition(.move(edge: .leading).combined(with: .opacity))
                     }
                     let target = HeroLayout(panel: wide, compact: rest < Self.compact)
@@ -80,28 +79,14 @@ struct SessionView: View {
                                 withAnimation(Motion.calm(Motion.out(Motion.hover), reduce)) { heroLayout = new }
                             }
                         }
-                        // The fixed toggles keep their corners while their side is hidden: the column clears them.
-                        .padding(.leading, room && !side ? Space.s8 + Space.s3 : 0)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).threadPane()
                     if wide && !ScrollBench.off.contains("panel") {
                         SessionSidePanel(model: model, session: s, find: openFind, close: togglePanel)
                             .frame(width: PanelRules.width)
-                            .padding(
-                                .trailing, Space.s3
-                            )
-                            .padding(.top, Space.s2)
                             .transition(reduce ? .opacity : .move(edge: .trailing).combined(with: .opacity))
                     }
                 }
-                // The sidebar toggle, as in the mockup: a plain icon fixed at the top-left corner, beside "AI Sessions"
-                // when the sidebar shows, in the same place when it does not.
-                .overlay(alignment: .topLeading) {
-                    if room {
-                        CoreIconButton(symbol: "sidebar.left", label: "Your other sessions") { toggleSidebar() }
-                            .help(sidebarOn ? "Hide your other sessions (⌃⌘S)" : "Show your other sessions (⌃⌘S)")
-                            .keyHint(.sidebar)
-                            .padding(.leading, Space.s3 + Space.s2).padding(.top, Space.s2 + Space.s2)
-                    }
-                }
+                .padding(ThreadMetrics.paneGap)
                 .onChange(of: PanelRules.fits(rest), initial: true) { _, now in panelRoom = now }
                 // Another pane (or a scene) changed the saved choice: follow it.
                 .onChange(of: showPanel) { _, on in if on != panelOn { withAnimation(Self.toggleMotion) { panelOn = on } } }
@@ -207,7 +192,6 @@ struct SessionView: View {
             #if DEBUG
             .onChange(of: model.debugPaletteQuery) { _, q in ui.palette = q != nil }
             #endif
-            .onChange(of: PanelRules.finishedTurns(entries)) { old, new in autoOpenPanel(old, new) }
             .environment(\.sessionUI, ui)
             .environment(\.sessionOver, s.over)
             .onChange(of: ui.jumpTo) { _, seq in if let seq { focusSeq = seq } }
@@ -217,8 +201,8 @@ struct SessionView: View {
             }
             // The day backing fills the whole pane, under the sidebar, the corner toggles and the panel: never a strip
             // of bare wallpaper beside the conversation (Ahmed, 2026-11-16).
-            .background(SessionInk.backing)
-            .paneLook(AgentPrefs.shared.look)
+            .background(ThreadInk.ground)
+            .foregroundStyle(ThreadInk.ink)
             .appLookTheme(AgentPrefs.shared.appLook)
             .clipShape(coreShape(Radius.cardMac))
             .accessibilityElement(children: .contain)

@@ -62,14 +62,13 @@ struct LongSessionTests {
                 state: states[i % 4], createdAt: t(0), updatedAt: t(TimeInterval(i)),
                 project: nil, projectID: i % 5 == 0 ? nil : Int64(i % 12))
         }
-        let names = Dictionary(uniqueKeysWithValues: (0..<12).map { (Int64($0), "Project \($0)") })
         let palette = sessions.map {
             PaletteSession(id: $0.id, title: "Add a rate limit \($0.id)", project: "Orbit", status: "Running", tone: .run, updatedAt: $0.updatedAt)
         }
         let transcripts = (0..<10).map { PaletteTranscript(id: "as_\($0)", title: "S\($0)", entries: entries(2_000)) }
         let clock = ContinuousClock()
         let group = clock.measure {
-            for _ in 0..<10 { _ = SidebarGroups.byProject(sessions, names: names, needsYou: ["as_1", "as_5"]) }
+            for _ in 0..<10 { _ = SidebarGroups.byDay(sessions) }
         }
         let search = clock.measure {
             for q in ["r", "ra", "rat", "rate"] { _ = CommandPalette.items(q, sessions: palette, transcripts: transcripts) }

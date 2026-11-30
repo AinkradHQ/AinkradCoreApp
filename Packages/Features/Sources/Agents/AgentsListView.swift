@@ -21,11 +21,10 @@ struct AgentsListView: View {
         GeometryReader { geo in
             let room = geo.size.width >= SessionView.sidebarRoom
             let side = sidebarOn && room
-            let inner = geo.size.width - (side ? SessionView.sidebarWidth + Space.s3 : 0) - Space.s5 * 2
-            HStack(alignment: .top, spacing: 0) {
+            let inner = geo.size.width - (side ? SessionView.sidebarWidth + ThreadMetrics.paneGap : 0) - Space.s5 * 2 - ThreadMetrics.paneGap * 2
+            HStack(alignment: .top, spacing: ThreadMetrics.paneGap) {
                 if side {
                     SessionSwitcher(model: model, current: "", listOpen: true).frame(width: SessionView.sidebarWidth)
-                        .padding(.leading, Space.s3).padding(.vertical, Space.s2)
                         .transition(.opacity)
                 }
                 VStack(alignment: .leading, spacing: 0) {
@@ -48,23 +47,12 @@ struct AgentsListView: View {
                     content(rows, columns: SessionTable.visible(width: inner), waiting: index.needsYou)
                 }
                 .padding(.horizontal, Space.s5)
-                // The sidebar's toggle keeps its corner while the sidebar is hidden: the column clears it.
-                .padding(.leading, room && !side ? Space.s8 : 0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).threadPane()
             }
-            .overlay(alignment: .topLeading) {
-                if room {
-                    CoreIconButton(symbol: "sidebar.left", label: "Your other sessions") {
-                        withAnimation(Motion.calm(SessionView.toggleMotion, reduce)) { sidebarOn.toggle() }
-                    }
-                    .help(sidebarOn ? "Hide your other sessions (⌃⌘S)" : "Show your other sessions (⌃⌘S)")
-                    .padding(.leading, Space.s3 + Space.s2).padding(.top, Space.s2 + Space.s2)
-                }
-            }
+            .padding(ThreadMetrics.paneGap)
         }
         .foregroundStyle(palette.text)
-        // The same light backing by day as the conversation screen, over the Look.
-        .background(SessionInk.backing)
-        .paneLook(AgentPrefs.shared.look)
+        .background(ThreadInk.ground)
         .appLookTheme(AgentPrefs.shared.appLook)
         .clipShape(coreShape(Radius.cardMac))
         .accessibilityElement(children: .contain)
@@ -89,7 +77,7 @@ struct AgentsListView: View {
                 .buttonStyle(CoreButtonStyle(.prominent)).environment(\.coreKeycap, "⌘N")
                 .help("Open a new AI session with the defaults (⌘N)")
         }
-        .padding(.top, Space.s8).padding(.bottom, Space.s3)
+        .padding(.top, Space.s4).padding(.bottom, Space.s3)
     }
 
     private static let states: [(value: SessionScope, title: String)] = [

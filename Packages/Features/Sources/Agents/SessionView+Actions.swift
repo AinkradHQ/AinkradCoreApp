@@ -14,17 +14,6 @@ extension SessionView {
         if !panelOn { togglePanel() }
     }
 
-    /// A turn that just finished with file changes opens the panel on Changes by itself (when it is closed and there is room).
-    func autoOpenPanel(_ before: Int, _ now: Int) {
-        let last = entries.last { if case .turnEnded = $0.kind { true } else { false } }
-        guard
-            PanelRules.shouldAutoOpen(
-                finishedBefore: before, finishedNow: now, age: Date().timeIntervalSince(last?.at ?? .distantPast),
-                changed: PanelRules.edited(PanelRules.turnSlice(entries)).count, panelOpen: panelOn, room: panelRoom)
-        else { return }
-        openPanel(.changes)
-    }
-
     /// The transcript is loaded and empty, and the session takes messages: the home hero shows instead of the conversation.
     func isFresh(_ s: AgentSessionInfo) -> Bool {
         guard let t = model.transcripts[s.id], case .ready = t.load else { return false }

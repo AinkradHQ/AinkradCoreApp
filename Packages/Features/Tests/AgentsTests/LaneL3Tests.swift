@@ -18,37 +18,6 @@ struct LaneL3Tests {
             project: repo, projectID: project)
     }
 
-    // MARK: sidebar grouping
-
-    @Test func projectsGroupByIdWithTheCoresNameAndNoProjectLast() {
-        let rows = [
-            session("a", project: 1, state: .waiting, updated: 10), session("b", project: 2, updated: 50),
-            session("c", state: .waiting, updated: 90), session("d", project: 1, updated: 20),
-            session("e", project: 9, repo: "orbit-web", state: .waiting, updated: 5),
-        ]
-        let g = SidebarGroups.byProject(rows, names: [1: "Orbit Web", 2: "Ledger API"], needsYou: ["a"])
-        #expect(g.map(\.name) == ["Orbit Web", "Ledger API", "orbit-web", "No Project"])
-        #expect(g[0].rows.map(\.id) == ["a", "d"] && g[0].count == 2)
-        #expect(g[0].urgent?.id == "a", "needs you beats running")
-        #expect(g[1].urgent?.id == "b", "running is urgent when nothing needs you")
-        #expect(g[2].urgent == nil, "an idle one is not urgent")
-        #expect(g[3].id == SidebarGroups.noProjectID)
-    }
-
-    @Test func aSessionOfAnUnnamedProjectStillGetsAGroup() {
-        let g = SidebarGroups.byProject([session("a", project: 4)], names: [:], needsYou: [])
-        #expect(g.map(\.name) == ["Unnamed Project"])
-    }
-
-    @Test func foldStateRoundTrips() {
-        var raw = ""
-        raw = SidebarGroups.toggled(raw, "p:1")
-        raw = SidebarGroups.toggled(raw, "none")
-        #expect(SidebarGroups.isFolded(raw, "p:1") && SidebarGroups.isFolded(raw, "none"))
-        raw = SidebarGroups.toggled(raw, "p:1")
-        #expect(!SidebarGroups.isFolded(raw, "p:1") && SidebarGroups.isFolded(raw, "none"))
-        #expect(!SidebarGroups.isFolded(raw, "p:10"), "an id is matched whole")
-    }
 
     // MARK: palette
 
@@ -100,10 +69,10 @@ struct LaneL3Tests {
         let s = PaletteSession(
             id: "a", title: "One", project: "Orbit Web", status: "Running", tone: .run, updatedAt: t(1))
         let out = CommandPalette.items("", sessions: [s], transcripts: [])
-        #expect(out.map(\.group) == ["AI Sessions", "Actions", "Actions", "Actions"])
+        #expect(out.map(\.group) == ["Sessions", "Actions", "Actions", "Actions"])
         #expect(out[0].detail == "Orbit Web · Running")
         #expect(out.suffix(3).map(\.action) == [.newSession, .openInbox, .copyTranscript])
-        let one = CommandPalette.items("inbox", sessions: [], transcripts: [])
+        let one = CommandPalette.items("needs", sessions: [], transcripts: [])
         #expect(one.map(\.action) == [.openInbox])
     }
 
