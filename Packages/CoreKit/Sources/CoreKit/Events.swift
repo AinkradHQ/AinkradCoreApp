@@ -34,6 +34,11 @@ enum EventWire {
         return Int64(rest.prefix { $0.isASCII && $0.isNumber })
     }
 
+    /// Whether a raw event is live only (`"live": true`): sent as it happens, never stored.
+    static func isLive(_ data: Data) -> Bool {
+        (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["live"] as? Bool == true
+    }
+
     /// The seq of a raw event, readable even when the rest of it does not decode (so a cursor can pass it).
     static func rawSeq(_ data: Data) -> Int64? {
         (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["seq"] as? Int64
@@ -244,6 +249,12 @@ struct EventRunner: Sendable {
     /// Delivers one event: each seq once and in order. A resume may repeat what was delivered; an undecodable event is skipped
     /// but still passed by the cursor.
     private func deliver(_ data: Data, _ last: inout Int64, _ out: AsyncStream<EventUpdate>.Continuation) throws {
+        // A live event (`agent.partial`, Core API 114) repeats the last stored seq and is never replayed: it passes the
+        // cursor untouched, and one the app is too slow for is simply skipped (the next replaces it).
+        if EventWire.isLive(data) {
+            if let event = EventWire.decode(data) { out.yield(.event(event)) }
+            return
+        }
         guard let seq = EventWire.rawSeq(data), seq > last else { return }
         if let event = EventWire.decode(data), case .dropped = out.yield(.event(event)) {
             throw EventBackpressure()  // the cursor stays before this event

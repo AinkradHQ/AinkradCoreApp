@@ -33,6 +33,14 @@ private func event(_ seq: Int64, kind: String = "audit") -> [String: Any] {
         #expect(EventWire.decode(jsonBody(["seq": 1, "at": "yesterday", "kind": "k", "payload": [:]])) == nil)
     }
 
+    @Test func liveEventsDecodeAndAreMarkedLive() {
+        var e = event(5)
+        e["live"] = true
+        #expect(EventWire.isLive(jsonBody(e)))
+        #expect(EventWire.decode(jsonBody(e))?.seq == 5)
+        #expect(!EventWire.isLive(jsonBody(event(5))))
+    }
+
     @Test func closeReasonCarriesTheFloor() {
         #expect(EventWire.floor(fromCloseReason: "past retention, floor 42; re-sync from /api/v1/events/latest") == 42)
         #expect(EventWire.floor(fromCloseReason: "revoked") == nil)

@@ -327,6 +327,9 @@ struct LiveCoreService: CoreService {
                     case .gap: out.yield(.gap)
                     case .ended(let e): out.yield(.ended(e))
                     case .event(let e):
+                        // The answer being written (up to ten a second) is for the conversation alone (AI Sessions'
+                        // own feed); Home, Admin and the rest must not refresh on it.
+                        if e.kind == "agent.partial" { continue }
                         let p = Self.flatten(e.payload.value)
                         let kind = Self.eventKind(e.kind, p)
                         out.yield(
