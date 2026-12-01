@@ -7,6 +7,9 @@ struct TurnFooterLine: View {
     let words: String
     let help: String
     let copy: (() -> Void)?
+    /// Asks for the answer again (the latest turn only) and quotes the answer into the composer.
+    var retry: (() -> Void)?
+    var quote: (() -> Void)?
     @State private var hovering = false
 
     var body: some View {
@@ -17,6 +20,12 @@ struct TurnFooterLine: View {
                 if let copy {
                     CoreIconButton(symbol: "doc.on.doc", label: "Copy Turn", action: copy)
                         .help("Copy this turn as Markdown: your message, the answer and the steps. Tool output is left out.")
+                }
+                if let retry {
+                    CoreIconButton(symbol: "arrow.clockwise", label: "Retry", action: retry).help("Ask for this answer again")
+                }
+                if let quote {
+                    CoreIconButton(symbol: "text.quote", label: "Quote", action: quote).help("Quote the answer in your reply")
                 }
                 CoreIconButton(symbol: "arrow.triangle.branch", label: "Branch From Here") {}
                     .disabled(true)
@@ -29,7 +38,11 @@ struct TurnFooterLine: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .animation(Motion.out(Motion.hover), value: hovering)
-        .contextMenu { if let copy { Button("Copy Turn", action: copy) } }
+        .contextMenu {
+            if let copy { Button("Copy Turn", action: copy) }
+            if let retry { Button("Retry", action: retry) }
+            if let quote { Button("Quote", action: quote) }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(words)
     }

@@ -90,6 +90,7 @@ public enum CodeModeWords {
         case "unknown_session": "This AI session is no longer running."
         case "unavailable": "The Core could not answer. Trying again is safe."
         case "not_exposed": "That operation is never offered to AI sessions."
+        case "not_available": "Running scripts is not available on this Core yet."
         default: "The Core refused it (\(code))."
         }
     }

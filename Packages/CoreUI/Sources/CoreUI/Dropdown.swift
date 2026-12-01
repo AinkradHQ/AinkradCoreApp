@@ -14,6 +14,10 @@ public struct CoreDropdownItem: Identifiable {
     public let checked: Bool
     /// Quiet words at the right of the row.
     public let note: String?
+    /// A heading over a group of rows ("Model", "Effort"), or quiet words at the foot: not a choice.
+    public var isHeader = false
+    /// A symbol at the right of the row (an effort level's bars).
+    public var trailingSymbol: String?
     public let run: @MainActor () -> Void
     public init(
         _ title: String, symbol: String? = nil, destructive: Bool = false, enabled: Bool = true, indented: Bool = false,
@@ -27,6 +31,13 @@ public struct CoreDropdownItem: Identifiable {
         self.checked = checked
         self.note = note
         self.run = run
+    }
+
+    /// A group heading, or quiet words at the foot of the panel: drawn small and passed over by the keys.
+    public static func header(_ title: String) -> CoreDropdownItem {
+        var h = CoreDropdownItem(title, enabled: false) {}
+        h.isHeader = true
+        return h
     }
 }
 
@@ -119,7 +130,18 @@ public struct CoreDropdown<Label: View>: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func row(_ item: CoreDropdownItem, on: Bool) -> some View {
+    @ViewBuilder private func row(_ item: CoreDropdownItem, on: Bool) -> some View {
+        if item.isHeader {
+            Text(item.title).coreFont(size: MacTextSize.meta, weight: .medium).foregroundStyle(GlassInk.secondary)
+                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: Space.s8 * 7, alignment: .leading)
+                .padding(.horizontal, Space.s3).padding(.top, Space.s1)
+                .accessibilityAddTraits(.isHeader)
+        } else {
+            choice(item, on: on)
+        }
+    }
+
+    private func choice(_ item: CoreDropdownItem, on: Bool) -> some View {
         Button {
             choose(item)
         } label: {
@@ -139,6 +161,10 @@ public struct CoreDropdown<Label: View>: View {
                 Spacer(minLength: Space.s3)
                 if let note = item.note {
                     Text(note).coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary)
+                }
+                if let t = item.trailingSymbol {
+                    Image(systemName: t).coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary)
+                        .accessibilityHidden(true)
                 }
             }
             .foregroundStyle(item.destructive ? GlassInk.red : GlassInk.primary)

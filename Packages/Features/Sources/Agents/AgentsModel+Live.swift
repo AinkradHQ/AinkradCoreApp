@@ -131,6 +131,7 @@ extension AgentsModel {
                         project: d.projectID == nil ? d.repo : nil, branch: d.projectID == nil ? d.branch : nil,
                         projectID: d.projectID)
                     new.plan = d.plan
+                    new.branchName = words
                     return try await api.create(new)
                 }
                 sessions.upsert(s)

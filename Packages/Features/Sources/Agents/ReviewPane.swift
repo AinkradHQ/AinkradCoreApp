@@ -77,15 +77,22 @@ struct ChangesTab: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     private let store = ReviewStore.shared
 
-    /// A repo's heading among a project session's changes: its folder, how many files, and the lines.
-    private func repoHeading(_ repo: String, _ g: RepoGroups.Group) -> some View {
+    /// A repo's heading among a project session's changes: its folder, how many files, the lines, and where its git stands
+    /// (uncommitted, unpushed), as the runner read it.
+    private func repoHeading(_ repo: String, _ g: RepoGroups.Group, _ git: RepoGitState?) -> some View {
         HStack(spacing: Space.s2) {
             Image(systemName: "shippingbox").foregroundStyle(palette.text2).accessibilityHidden(true)
             Text(repo).coreFont(size: MacTextSize.body, weight: .semibold)
-            Text(g.files.count == 1 ? "1 file" : "\(g.files.count) files").foregroundStyle(palette.text2)
-            Text("+\(g.added)").foregroundStyle(ThreadInk.add)
-            Text("−\(g.removed)").foregroundStyle(ThreadInk.del)
+            if !g.files.isEmpty {
+                Text(g.files.count == 1 ? "1 file" : "\(g.files.count) files").foregroundStyle(palette.text2)
+                Text("+\(g.added)").foregroundStyle(ThreadInk.add)
+                Text("−\(g.removed)").foregroundStyle(ThreadInk.del)
+            }
             Spacer(minLength: 0)
+            if let git {
+                Text(git.words).foregroundStyle(git.hasWork ? ThreadInk.amber : palette.text2).lineLimit(1).help(
+                    git.where)
+            }
         }
         .coreFont(size: MacTextSize.meta).monospacedDigit()
         .padding(.horizontal, Space.s1).padding(.top, Space.s2)
@@ -98,6 +105,8 @@ struct ChangesTab: View {
         let current = files.first { $0.path == selected } ?? files.first
         let reviewed = files.filter { store.state(session.id, $0.path) != .toReview }.count
         let denied = scope == .thisTurn ? [] : Self.denied(entries)
+        let git = model.repoStates[session.id] ?? [:]
+        let quiet = scope == .thisTurn ? [] : RepoGroups.quietWork(git, touched: files, repos: session.repos)
         VStack(alignment: .leading, spacing: Space.s2) {
             ScopeBar(scope: $scope, reviewed: reviewed, total: files.count) {
                 for f in files { store.set(session.id, f.path, .accepted) }
@@ -107,16 +116,20 @@ struct ChangesTab: View {
             if !files.isEmpty { ChangeSummary(files: files) }
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s2) {
-                    if files.isEmpty && denied.isEmpty {
+                    if files.isEmpty && denied.isEmpty && quiet.isEmpty {
                         Text(scope == .thisTurn ? "This turn changed no files." : "Nothing changed yet.")
                             .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2).padding(Space.s2)
                     }
                     // A project's session: the changes under each repo's own heading (2026-12-01).
                     ForEach(RepoGroups.split(files, repos: session.repos)) { g in
-                        if let repo = g.repo { repoHeading(repo, g) }
+                        if let repo = g.repo { repoHeading(repo, g, git[repo]) }
                         ForEach(g.files) { f in
                             card(f, slice: slice, on: f.path == current?.path)
                         }
+                    }
+                    // Repos with git work the conversation did not record (a shell command's edits, a commit not pushed).
+                    ForEach(quiet, id: \.dir) { r in
+                        repoHeading(r.dir, RepoGroups.Group(repo: r.dir, files: []), r)
                     }
                     ForEach(denied, id: \.self) { path in
                         HStack(spacing: Space.s2) {
@@ -137,6 +150,10 @@ struct ChangesTab: View {
         .foregroundStyle(palette.text)
         .focusable().focusEffectDisabled().focused($focused)
         .onAppear { focused = true }
+        // Where each repo stands: read on open, and again when a turn ends or the files touched change.
+        .task(id: "\(session.id) \(session.state) \(model.filesTouched(session.id).count)") {
+            if !session.repos.isEmpty { await model.loadRepoStates(session.id) }
+        }
         .onKeyPress(.upArrow) { move(-1, files, current?.path) }
         .onKeyPress(.downArrow) { move(1, files, current?.path) }
         .onKeyPress(phases: .down) { press in

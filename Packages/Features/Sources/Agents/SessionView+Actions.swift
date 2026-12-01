@@ -101,7 +101,10 @@ extension SessionView {
         case .panel:
             guard panelRoom else { return false }
             togglePanel()
-        case .tabOverview, .tabChanges, .tabFiles, .tabTerminal:
+        case .tabTerminal:
+            // Terminal is no longer a panel tab: ⌥⌘4 opens the Terminals app in the session's folder.
+            model.host?.openTerminal(on: s.runner, session: s.id)
+        case .tabOverview, .tabChanges, .tabFiles:
             guard let i = [SessionShortcut.tabOverview, .tabChanges, .tabFiles, .tabTerminal].firstIndex(of: key),
                 let tab = PanelRules.tab(forDigit: i + 1)
             else { return false }

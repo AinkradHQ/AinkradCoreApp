@@ -16,47 +16,45 @@ struct ActivityCard: View {
         let secs = Double(steps.compactMap(\.ms).reduce(0, +)) / 1000
         let kinds = ToolStep.Kind.allCases.map { k in (k, steps.filter { $0.kind == k }) }.filter { !$0.1.isEmpty }
         let top = max(kinds.map(\.1.count).max() ?? 1, 1)
-        SideCard(
-            id: "activity", title: "Activity", foldedAtFirst: true, count: "\(steps.count) tools",
-            summary: "\(failed) failed · \(coreDecimal(secs, 1)) s"
-        ) {
-            VStack(alignment: .leading, spacing: Space.s3) {
+        // The approved layout (panel v7): the label above the card with the totals at its right, then a bar per kind with
+        // its failures in red at the end.
+        VStack(alignment: .leading, spacing: Space.s2) {
+            HStack {
+                Text("Activity").coreFont(size: 11.5, weight: .semibold)
+                Spacer()
+                Text("\(steps.count) \(steps.count == 1 ? "call" : "calls") · \(failed) failed · \(coreDecimal(secs, 1)) s")
+                    .coreFont(size: 11.5).monospacedDigit()
+            }
+            .foregroundStyle(SessionInk.text2).padding(.horizontal, Space.s1).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: Space.s2) {
                 if turns.count > 1 {
                     CoreSelect(nil, selection: $turn, options: options(turns))
                         .help("Show the tools of one turn, or of all of them")
                 }
-                HStack(spacing: Space.s4) {
-                    figure("\(steps.count)", "calls")
-                    figure("\(failed)", "failed")
-                    figure("\(coreDecimal(secs, 1)) s", "tool time")
-                }
-                if let t = turn.flatMap({ Self.tokens(turns[safe: $0 - 1] ?? []) }) {
-                    Text("\(AgentWords.tokens(t)) tokens this turn")
-                        .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
-                }
-                VStack(alignment: .leading, spacing: Space.s1) {
-                    ForEach(kinds, id: \.0) { k, list in
-                        let bad = list.filter { $0.ok == false }.count
-                        HStack(spacing: Space.s2) {
-                            Text(Self.name(k)).coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
-                                .frame(width: 64, alignment: .leading)
-                            GeometryReader { g in
-                                HStack(spacing: 1) {
-                                    coreShape(Space.s1 / 2).fill(SessionInk.ink.opacity(0.7))
-                                        .frame(width: g.size.width * CGFloat(list.count - bad) / CGFloat(top))
-                                    if bad > 0 {
-                                        coreShape(Space.s1 / 2).fill(SessionInk.bad)
-                                            .frame(width: g.size.width * CGFloat(bad) / CGFloat(top))
-                                    }
+                ForEach(kinds, id: \.0) { k, list in
+                    let bad = list.filter { $0.ok == false }.count
+                    HStack(spacing: Space.s3) {
+                        Text(Self.name(k)).coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
+                            .frame(width: 64, alignment: .leading)
+                        GeometryReader { g in
+                            HStack(spacing: 0) {
+                                coreShape(Space.s1 / 2).fill(SessionInk.text2.opacity(0.55))
+                                    .frame(width: g.size.width * CGFloat(list.count - bad) / CGFloat(top))
+                                if bad > 0 {
+                                    coreShape(Space.s1 / 2).fill(SessionInk.bad)
+                                        .frame(width: g.size.width * CGFloat(bad) / CGFloat(top))
                                 }
                             }
-                            .frame(height: 6)
-                            Text("\(list.count)").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
-                                .monospacedDigit().frame(width: 20, alignment: .trailing)
                         }
+                        .frame(height: 4)
+                        Text("\(list.count)").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
+                            .monospacedDigit().frame(width: 20, alignment: .trailing)
                     }
+                    .help(bad > 0 ? "\(list.count) \(Self.name(k).lowercased()), \(bad) failed" : "")
                 }
             }
+            .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
+            .background(SessionInk.card, in: coreShape(Radius.cardMac))
         }
     }
 
@@ -66,14 +64,6 @@ struct ActivityCard: View {
             + turns.indices.map { i in
                 CoreSelectOption(i + 1, "Turn \(i + 1)" + (running && i == turns.count - 1 ? " · running" : ""))
             }
-    }
-
-    private func figure(_ value: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(value).coreFont(size: MacTextSize.title, weight: .semibold).foregroundStyle(SessionInk.text)
-                .monospacedDigit()
-            Text(label).coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
-        }
     }
 
     nonisolated static func ends(_ e: TranscriptEntry) -> Bool {

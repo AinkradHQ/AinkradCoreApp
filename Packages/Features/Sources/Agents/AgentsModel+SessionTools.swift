@@ -27,6 +27,13 @@ extension AgentsModel {
         }
     }
 
+    /// Reads where each of the session's git repos stands (Changes tab). A failure keeps what was held.
+    func loadRepoStates(_ id: String) async {
+        guard let api, let got = try? await api.repoStates(id) else { return }
+        let by = Dictionary(got.map { ($0.dir, $0) }, uniquingKeysWith: { a, _ in a })
+        if repoStates[id] != by { repoStates[id] = by }
+    }
+
     /// The names under `dir` that start with `prefix`, folders first: what the @ picker offers. Loads the directory on first ask.
     func mentionMatches(_ id: String, dir: String, prefix: String) -> [FolderEntry] {
         let all = folders[id]?[dir]?.entries ?? []

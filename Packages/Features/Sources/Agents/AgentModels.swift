@@ -204,6 +204,8 @@ public struct NewAgentSession: Equatable, Sendable {
     public var agent: String?
     /// A Core project (`project_id`): the Core builds the session's workspace from the project's repos. Excludes `project`.
     public var projectID: Int64?
+    /// With `projectID`: the words the session's branch is named after (its task); the Core makes the name (API 115).
+    public var branchName: String?
     public init(
         runner: String?, harness: String, model: String? = nil, prompt: String, mode: String = "ask",
         secrets: [String] = [], chain: Int64? = nil, agent: String? = nil, project: String? = nil,

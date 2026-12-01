@@ -148,7 +148,7 @@ struct ComposerView: View {
             // screen has its own tray under the field instead.
             VStack(spacing: 0) {
                 if !roomy && session.id != AgentsModel.draftID {
-                    SessionPlaceStrip(model: model, session: session, changes: changes) { _ = command(.review) }
+                    SessionPlaceStrip(model: model, session: session, changes: changes) { _ = command($0) }
                 }
                 box(on)
             }
@@ -264,21 +264,30 @@ struct ComposerView: View {
     }
 
     func modelItems() -> [CoreDropdownItem] {
+        // The approved menu (session-v6 `model`): a Model group and an Effort group under headings, the current one
+        // checked, effort levels with their bars, and how to switch at the foot.
         var items: [CoreDropdownItem] = []
         if session.harness == "claude" {
+            let current = (session.model ?? "").lowercased()
+            items.append(.header("Model"))
             items += ComposerView.claudeModels.map { m in
-                CoreDropdownItem(m.title, checked: (session.model ?? "").lowercased().contains(m.id), note: m.note) {
+                let on = m.id == "default" ? current.isEmpty || current == "default" : current.contains(m.id)
+                return CoreDropdownItem(m.title, checked: on, note: m.note) {
                     Task { await model.say(session.id, "/model \(m.id)") }
                 }
             }
         }
         if session.canSetEffort {
+            items.append(.header("Effort"))
             items += Effort.all.map { e in
-                CoreDropdownItem("\(e.title) Effort", checked: session.effort == e.id, note: e.note) {
+                var row = CoreDropdownItem(e.title, checked: session.effort == e.id) {
                     Task { await model.setEffort(session.id, e.id) }
                 }
+                row.trailingSymbol = "chart.bar.fill"
+                return row
             }
         }
+        if !items.isEmpty { items.append(.header("Switch with ⇧⌘M · effort sticks to this session")) }
         return items
     }
 

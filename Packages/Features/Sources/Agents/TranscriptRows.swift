@@ -120,7 +120,9 @@ struct EntryRow: View, Equatable {
                 words: TurnFooter.words(seconds: turn?.seconds, cost: cost, tokens: tokens),
                 help: [entry.at.formatted(date: .omitted, time: .shortened), AgentWords.exactCost(cost)]
                     .compactMap { $0 }.joined(separator: " · "),
-                copy: actions.map { a in { a.copyTurn(entry.seq) } })
+                copy: actions.map { a in { a.copyTurn(entry.seq) } },
+                retry: actions.flatMap { a in latest && a.canSend ? { a.send("Please try that again.") } : nil },
+                quote: actions.flatMap { a in a.canSend ? { a.quoteTurn(entry.seq) } : nil })
         case .approvalRequest, .approvalDecided: EmptyView()  // drawn as one line by the transcript
         case .ended(_, let reason):
             SystemLine(

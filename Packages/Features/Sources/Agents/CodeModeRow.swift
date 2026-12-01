@@ -40,6 +40,14 @@ struct CodeModeResult: Equatable {
             r.console = String(body[c.upperBound...])
             body = String(body[..<c.lowerBound])
         }
+        if body.hasPrefix("{"), let d = body.data(using: .utf8),
+            let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let code = o["code"] as? String
+        {
+            // A refusal as JSON (`{"code":"not_available","message":…}`): said in words, never as raw JSON.
+            r.code = code
+            r.message = o["message"] as? String
+            return r
+        }
         if body.hasPrefix("error: ") {
             var msg = String(body.dropFirst(7))
             if let m = msg.range(of: #" \[([a-z_]+)\]$"#, options: .regularExpression) {
@@ -87,12 +95,12 @@ struct CodeModeCard: View {
     private var result: CodeModeResult { CodeModeResult.parse(output) }
     private var title: String {
         switch (tool, status) {
-        case (.run, .running): "Running a script"
-        case (.run, .done): "Ran a script"
-        case (.run, .failed): "A script stopped"
-        case (.search, .running): "Searching the operations"
-        case (.search, .done): "Searched the operations"
-        case (.search, .failed): "A search failed"
+        case (.run, .running): "Running on Ainkrad"
+        case (.run, .done): "Ran on Ainkrad"
+        case (.run, .failed): "Ainkrad didn't run it"
+        case (.search, .running): "Searching Ainkrad for"
+        case (.search, .done): "Searched Ainkrad for"
+        case (.search, .failed): "Ainkrad search failed for"
         }
     }
 

@@ -254,8 +254,11 @@ private struct ContextTile: View {
                         .help("Put /compact in the message field (⇧⌘K)")
                 }
             }
-            Text("\(Int((fill * 100).rounded())) %").coreFont(size: 20, weight: .semibold).monospacedDigit()
-                .contentTransition(.numericText())
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text("\(Int((fill * 100).rounded()))").coreFont(size: 20, weight: .semibold).monospacedDigit()
+                    .contentTransition(.numericText())
+                Text("%").coreFont(size: 12).foregroundStyle(SessionInk.text2)
+            }
             CoreMeter(fill, low: fill > 0.8, label: "Context used").padding(.vertical, Space.s1)
             Text("\(AgentWords.tokens(used)) of \(AgentWords.tokens(window))").coreFont(size: 11.5)
                 .foregroundStyle(SessionInk.text2).monospacedDigit()
@@ -279,29 +282,32 @@ private struct CostTile: View {
         let shown = Array(costs.suffix(12))
         let top = Double(max(shown.map(\.cost).max() ?? 1, 1))
         let secs = TurnStrip.turns(entries, running: false).map(\.seconds).reduce(0, +)
+        // The approved tile (panel v7): the spend, then each turn as a bar across the tile; tokens and time in the tooltip.
         return VStack(alignment: .leading, spacing: Space.s1) {
             Text("Cost").coreFont(size: 11.5, weight: .semibold).foregroundStyle(SessionInk.text2)
-            HStack(alignment: .bottom) {
-                Text(AgentWords.cost(session.usage?.costMicros) ?? "$0.00").coreFont(size: 20, weight: .semibold)
-                    .monospacedDigit().contentTransition(.numericText())
-                Spacer(minLength: Space.s2)
-                HStack(alignment: .bottom, spacing: 3) {
+            Text(AgentWords.cost(session.usage?.costMicros) ?? "$0.00").coreFont(size: 20, weight: .semibold)
+                .monospacedDigit().contentTransition(.numericText())
+            if shown.isEmpty {
+                // No turn has a cost yet: what it used, in the bars' place.
+                let used = (session.usage?.input ?? 0, session.usage?.output ?? 0)
+                Text("\(AgentWords.tokens(used.0)) in · \(AgentWords.tokens(used.1)) out")
+                    .coreFont(size: 11.5).foregroundStyle(SessionInk.text2).monospacedDigit().lineLimit(1)
+                    .padding(.top, Space.s1)
+            } else {
+                HStack(alignment: .bottom, spacing: Space.s1) {
                     ForEach(Array(shown.enumerated()), id: \.offset) { _, c in
-                        coreShape(2).fill(c.now ? GlassInk.accent(accent) : SessionInk.text2.opacity(0.5))
-                            .frame(width: Space.s2, height: max(3, 24 * Double(c.cost) / top))
+                        coreShape(3).fill(c.now ? GlassInk.accent(accent) : SessionInk.text2.opacity(0.45))
+                            .frame(maxWidth: .infinity).frame(height: max(4, 24 * Double(c.cost) / top))
                     }
                 }
-                .frame(height: 24, alignment: .bottom)
+                .frame(height: 24, alignment: .bottom).padding(.top, Space.s1)
                 .accessibilityLabel("Cost per turn")
             }
-            Text(
-                "\(AgentWords.tokens(session.usage?.input ?? 0)) in · \(AgentWords.tokens(session.usage?.output ?? 0)) out"
-                    + (secs > 0 ? " · " + ConversationWords.took(secs) : "")
-            )
-            .coreFont(size: 11.5).foregroundStyle(SessionInk.text2).monospacedDigit().lineLimit(1)
-            .padding(.top, Space.s1)
         }
         .overviewCard()
+        .help(
+            "\(AgentWords.tokens(session.usage?.input ?? 0)) in · \(AgentWords.tokens(session.usage?.output ?? 0)) out"
+                + (secs > 0 ? " · " + ConversationWords.took(secs) : ""))
     }
 }
 

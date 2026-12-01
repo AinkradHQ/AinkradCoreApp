@@ -1,3 +1,4 @@
+import AppKit
 import CoreUI
 import SwiftUI
 
@@ -303,7 +304,8 @@ struct SessionPlaceStrip: View {
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
     let changes: (added: Int, removed: Int)
-    let review: () -> Void
+    /// Runs a session command: Review the changes, the Files tab.
+    let command: (SessionShortcut) -> Void
     @State private var over = false
 
     var body: some View {
@@ -313,27 +315,27 @@ struct SessionPlaceStrip: View {
                 model.projectName(session).map(PathWords.short) ?? "Fresh Folder",
                 help: session.repo ?? session.folder ?? "A new, empty folder on the runner")
             if let b = session.branch {
-                Button(action: review) {
+                CoreDropdown(items: worktreeItems(b)) {
                     HStack(spacing: Space.s1 + 2) {
                         Image(systemName: "arrow.triangle.branch").coreFont(size: 11.5).accessibilityHidden(true)
+                        Text(BranchWords.friendly(b)).coreFont(size: 12, weight: .medium).lineLimit(1)
+                            .truncationMode(.middle)
                         if session.repos.count > 1 {
-                            Text("\(session.repos.count) repos ·").coreFont(size: 12, weight: .medium)
+                            Text("· \(session.repos.count) repos").foregroundStyle(ThreadInk.ink3)
                         }
-                        Text(b).coreFont(size: 12, design: .monospaced).lineLimit(1).truncationMode(.middle)
                         if changes.added + changes.removed > 0 {
                             Text("+\(changes.added)").foregroundStyle(ThreadInk.add)
                             Text("−\(changes.removed)").foregroundStyle(ThreadInk.del)
                         }
+                        Image(systemName: "chevron.down").coreFont(size: 8.5, weight: .bold).opacity(0.6)
+                            .accessibilityHidden(true)
                     }
                     .coreFont(size: 12).monospacedDigit().foregroundStyle(ThreadInk.ink2)
                     .padding(.horizontal, Space.s2).frame(height: 24)
                     .background(over ? GlassInk.well : .clear, in: coreShape(Radius.chip))
-                    .contentShape(Rectangle())
+                    .contentShape(Rectangle()).onHover { over = $0 }
                 }
-                .buttonStyle(.plain).onHover { over = $0 }
-                .help(
-                    (session.repos.count > 1 ? session.repos.joined(separator: ", ") + " on " : "")
-                        + "\(b): its own worktree. Review the changes (⇧⌘R)")
+                .help("The session's worktree, branch \(b)")
             }
             Spacer(minLength: Space.s2)
             fact("server.rack", model.runnerName(session.runner), help: "Runs on \(model.runnerName(session.runner))")
@@ -346,6 +348,29 @@ struct SessionPlaceStrip: View {
         )
         .padding(.horizontal, Space.s4)
         .accessibilityElement(children: .contain)
+        // Where each repo stands, for the menu and the Changes tab: read on open and when a turn ends.
+        .task(id: "\(session.id) \(session.state) \(changes.added + changes.removed)") {
+            if !session.repos.isEmpty { await model.loadRepoStates(session.id) }
+        }
+    }
+
+    /// The worktree menu: each repo and where its git stands, then the session's changes, files and a terminal.
+    private func worktreeItems(_ branch: String) -> [CoreDropdownItem] {
+        let git = model.repoStates[session.id] ?? [:]
+        var items = session.repos.map { r in
+            CoreDropdownItem(r, symbol: "shippingbox", note: git[r]?.words) { command(.tabFiles) }
+        }
+        let changed = changes.added + changes.removed > 0 || git.values.contains(where: \.hasWork)
+        items += [
+            CoreDropdownItem("Review the Changes", symbol: "plusminus", enabled: changed) { command(.review) },
+            CoreDropdownItem("Show the Files", symbol: "folder") { command(.tabFiles) },
+            CoreDropdownItem("Open a Terminal Here", symbol: "terminal") { command(.tabTerminal) },
+            CoreDropdownItem("Copy the Branch Name", symbol: "doc.on.doc") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(branch, forType: .string)
+            },
+        ]
+        return items
     }
 
     private func fact(_ symbol: String, _ text: String, help: String) -> some View {
@@ -355,5 +380,17 @@ struct SessionPlaceStrip: View {
         }
         .foregroundStyle(ThreadInk.ink2).padding(.horizontal, Space.s2).frame(height: 24)
         .help(help)
+    }
+}
+
+/// A session branch in words: `ainkrad/fix-the-login-redirect-x7k2` is "fix the login redirect"; a branch named at random
+/// (`ainkrad/39b3g2fpkq`) is "Session worktree"; any other branch is itself.
+enum BranchWords {
+    static func friendly(_ branch: String) -> String {
+        guard branch.hasPrefix("ainkrad/") else { return branch }
+        var words = branch.dropFirst(8).split(separator: "-").map(String.init)
+        if words.count > 1, words.last?.count == 4 { words.removeLast() }
+        if words.count <= 1 { return "Session worktree" }
+        return words.joined(separator: " ")
     }
 }

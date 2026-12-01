@@ -23,8 +23,15 @@ struct ToolCard: View {
     private static func lower(_ n: String) -> String { n.lowercased() }
     private static func connection(_ name: String) -> String? {
         guard name.lowercased().hasPrefix("mcp__") else { return nil }
-        let server = name.dropFirst(5).components(separatedBy: "__").first ?? ""
-        return server.isEmpty ? nil : server.prefix(1).uppercased() + server.dropFirst()
+        return server(String(name.dropFirst(5).components(separatedBy: "__").first ?? ""))
+    }
+
+    /// An MCP server's id as a name: `ainkrad-connections` and `ainkrad` are "Ainkrad", `github` is "Github".
+    private static func server(_ id: String) -> String? {
+        if id.isEmpty { return nil }
+        if id.lowercased().hasPrefix("ainkrad") { return "Ainkrad" }
+        let words = id.split(whereSeparator: { $0 == "-" || $0 == "_" })
+        return words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 
     /// What the tool did, as a verb: "Read", "Searched for", "Listed", "Ran", or the connection's name.
@@ -38,6 +45,7 @@ struct ToolCard: View {
         case "bash", "shell": "Ran"
         case "webfetch": "Fetched"
         case "websearch": "Searched the web for"
+        case "toolsearch": "Loaded tools"
         default: connection(name) ?? name
         }
     }
@@ -57,10 +65,21 @@ struct ToolCard: View {
         }
     }
 
-    /// A connected tool's id (`mcp__github__get_issue`) as words ("github get issue"); other names as they are.
+    /// A connected tool's id (`mcp__github__get_issue`) as words ("Github get issue"; Ainkrad's own as "Ainkrad search");
+    /// other names as they are.
     static func plain(_ name: String) -> String {
         guard name.lowercased().hasPrefix("mcp__") else { return name }
-        return name.dropFirst(5).replacingOccurrences(of: "__", with: " ").replacingOccurrences(of: "_", with: " ")
+        let parts = name.dropFirst(5).components(separatedBy: "__")
+        var tool = (parts.dropFirst().first ?? "").replacingOccurrences(of: "_", with: " ")
+        if tool.lowercased().hasPrefix("ainkrad ") { tool = String(tool.dropFirst(8)) }
+        return [server(parts.first ?? ""), tool.isEmpty ? nil : tool].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// What a `ToolSearch` loaded (`select:mcp__a__x,mcp__a__y`, or search words) as names: "Ainkrad search, Ainkrad run".
+    static func loaded(_ query: String) -> String {
+        guard query.hasPrefix("select:") else { return query }
+        return query.dropFirst(7).split(separator: ",").map { plain(String($0).trimmingCharacters(in: .whitespaces)) }
+            .joined(separator: ", ")
     }
 
     static func symbol(_ name: String) -> String {
@@ -79,6 +98,7 @@ struct ToolCard: View {
     private var searches: Bool { ["grep", "glob", "ls"].contains(Self.lower(name)) }
 
     private var target: String {
+        if Self.lower(name) == "toolsearch" { return Self.loaded(summary) }
         let t = summary.isEmpty ? Self.plain(name) : PathWords.short(summary)
         return quoted ? "“\(t)”" : t
     }

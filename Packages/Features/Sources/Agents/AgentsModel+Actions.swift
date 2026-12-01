@@ -293,6 +293,7 @@ extension AgentsModel {
         let words = request.prompt
         var new = request
         new.prompt = ""
+        if new.branchName == nil { new.branchName = words }
         do {
             let s = try await elevated(
                 "Start \(AgentWords.toolName(new.harness)) on \(new.runner.map(runnerName) ?? "the Core")."

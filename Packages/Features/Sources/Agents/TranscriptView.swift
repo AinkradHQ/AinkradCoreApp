@@ -245,7 +245,8 @@ struct TranscriptView: View {
             }
             if user != nil && answer != nil { break }
         }
-        return Set([user, answer].compactMap { $0 })
+        // The newest turn's footer carries Retry.
+        return Set([user, answer, lastTurnEnd(entries)].compactMap { $0 })
     }
 
     /// The newest finished turn: the review card stands above its footer.

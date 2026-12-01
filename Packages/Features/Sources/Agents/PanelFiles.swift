@@ -88,7 +88,8 @@ struct FilesTab: View {
         let created = Set(touched.filter(\.created).map(\.path))
         return VStack(alignment: .leading, spacing: Space.s1) {
             HStack {
-                Text(session.project.map(PathWords.short) ?? "Fresh Folder").coreFont(size: MacTextSize.meta)
+                // The project's home (all its repos side by side), or the session's own folder without a project.
+                Text(model.projectName(session) ?? "Session Folder").coreFont(size: MacTextSize.meta)
                     .foregroundStyle(SessionInk.text2).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
                 if model.sessionTools {

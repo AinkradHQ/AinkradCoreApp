@@ -152,6 +152,12 @@ enum RepoGroups {
         return (repos.map(Optional.some) + [nil]).compactMap { r in by[r].map { Group(repo: r, files: $0) } }
     }
 
+    /// The repos with uncommitted or unpushed git work and no file among `touched`, in the project's order.
+    static func quietWork(_ git: [String: RepoGitState], touched: [FileTouch], repos: [String]) -> [RepoGitState] {
+        let seen = Set(touched.compactMap { repo(of: $0.path, in: repos) })
+        return repos.compactMap { git[$0] }.filter { !seen.contains($0.dir) && $0.hasWork }
+    }
+
     /// The repo whose folder is a component of `path` ("api/src/a.rs", "/…/0/api/src/a.rs").
     static func repo(of path: String, in repos: [String]) -> String? {
         let parts = path.split(separator: "/").map(String.init)
