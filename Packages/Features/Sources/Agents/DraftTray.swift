@@ -316,6 +316,9 @@ struct SessionPlaceStrip: View {
                 Button(action: review) {
                     HStack(spacing: Space.s1 + 2) {
                         Image(systemName: "arrow.triangle.branch").coreFont(size: 11.5).accessibilityHidden(true)
+                        if session.repos.count > 1 {
+                            Text("\(session.repos.count) repos ·").coreFont(size: 12, weight: .medium)
+                        }
                         Text(b).coreFont(size: 12, design: .monospaced).lineLimit(1).truncationMode(.middle)
                         if changes.added + changes.removed > 0 {
                             Text("+\(changes.added)").foregroundStyle(ThreadInk.add)
@@ -328,7 +331,9 @@ struct SessionPlaceStrip: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).onHover { over = $0 }
-                .help("\(b): its own worktree. Review the changes (⇧⌘R)")
+                .help(
+                    (session.repos.count > 1 ? session.repos.joined(separator: ", ") + " on " : "")
+                        + "\(b): its own worktree. Review the changes (⇧⌘R)")
             }
             Spacer(minLength: Space.s2)
             fact("server.rack", model.runnerName(session.runner), help: "Runs on \(model.runnerName(session.runner))")

@@ -391,6 +391,14 @@ public struct LiveAgentsAPI: AgentsAPI {
             ])
     }
 
+    /// The repo folders of a workspace that names several (`name`, then each of `also`); none for one repo.
+    static func repoFolders(_ w: [String: (any Sendable)?]?) -> [String] {
+        func name(_ o: [String: (any Sendable)?]) -> String? { (o["name"] ?? nil) as? String }
+        guard let w, let also = (w["also"] ?? nil) as? [(any Sendable)?], !also.isEmpty else { return [] }
+        let rest = also.compactMap { (($0 ?? nil) as? [String: (any Sendable)?]).flatMap(name) }
+        return (name(w).map { [$0] } ?? []) + rest
+    }
+
     /// The project's name for lists: the last part of the repo's URL or path, without `.git`.
     static func projectName(_ repo: String) -> String {
         let last = repo.split(whereSeparator: { $0 == "/" || $0 == ":" }).last.map(String.init) ?? repo
@@ -414,6 +422,7 @@ public struct LiveAgentsAPI: AgentsAPI {
             branch: s.workspace?.value["branch"] as? String, keepsOpen: s.live, idleSince: s.idleSince,
             policy: s.policy, plan: s.plan ?? false, folder: s.folder, projectID: s.projectId)
         info.repo = s.workspace?.value["repo"] as? String
+        info.repos = Self.repoFolders(s.workspace?.value)
         info.turnCostMicros = s.turnCostUsdMicros
         info.turnCostApproximate = s.turnCostApproximate ?? false
         info.canStopSubagents = s.canStopSubagents ?? false

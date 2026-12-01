@@ -77,6 +77,21 @@ struct ChangesTab: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     private let store = ReviewStore.shared
 
+    /// A repo's heading among a project session's changes: its folder, how many files, and the lines.
+    private func repoHeading(_ repo: String, _ g: RepoGroups.Group) -> some View {
+        HStack(spacing: Space.s2) {
+            Image(systemName: "shippingbox").foregroundStyle(palette.text2).accessibilityHidden(true)
+            Text(repo).coreFont(size: MacTextSize.body, weight: .semibold)
+            Text(g.files.count == 1 ? "1 file" : "\(g.files.count) files").foregroundStyle(palette.text2)
+            Text("+\(g.added)").foregroundStyle(ThreadInk.add)
+            Text("−\(g.removed)").foregroundStyle(ThreadInk.del)
+            Spacer(minLength: 0)
+        }
+        .coreFont(size: MacTextSize.meta).monospacedDigit()
+        .padding(.horizontal, Space.s1).padding(.top, Space.s2)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+    }
+
     var body: some View {
         let slice = scope == .thisTurn ? PanelRules.turnSlice(entries) : entries[...]
         let files = scope == .thisTurn ? PanelRules.touches(slice) : model.filesTouched(session.id)
@@ -96,8 +111,12 @@ struct ChangesTab: View {
                         Text(scope == .thisTurn ? "This turn changed no files." : "Nothing changed yet.")
                             .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2).padding(Space.s2)
                     }
-                    ForEach(files) { f in
-                        card(f, slice: slice, on: f.path == current?.path)
+                    // A project's session: the changes under each repo's own heading (2026-12-01).
+                    ForEach(RepoGroups.split(files, repos: session.repos)) { g in
+                        if let repo = g.repo { repoHeading(repo, g) }
+                        ForEach(g.files) { f in
+                            card(f, slice: slice, on: f.path == current?.path)
+                        }
                     }
                     ForEach(denied, id: \.self) { path in
                         HStack(spacing: Space.s2) {
@@ -170,7 +189,8 @@ struct ChangesTab: View {
                 } label: {
                     HStack(spacing: Space.s2) {
                         Image(systemName: "chevron.down").coreFont(size: MacTextSize.meta, weight: .semibold)
-                            .foregroundStyle(palette.text2).rotationEffect(.degrees(open ? 0 : -90)).frame(width: Space.s3)
+                            .foregroundStyle(palette.text2).rotationEffect(.degrees(open ? 0 : -90)).frame(
+                                width: Space.s3)
                         Text(f.path).coreFont(size: 12, design: .monospaced).lineLimit(1).truncationMode(.middle)
                         if f.created { Text("New").foregroundStyle(palette.text2).fixedSize() }
                         Text("+\(f.added)").foregroundStyle(palette.tone(.run).ink).fixedSize()

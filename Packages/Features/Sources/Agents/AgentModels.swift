@@ -44,6 +44,9 @@ public struct AgentSessionInfo: Identifiable, Equatable, Sendable {
     public var project: String?
     /// The repo it works in as the Core has it (an https or ssh URL); `project` is only its short name, for lists.
     public var repo: String?
+    /// The folder of each repo when the workspace holds several (a project's session): the repos sit side by side in
+    /// the session's folder, one folder each. Empty for one repo or none.
+    public var repos: [String] = []
     /// The Core project it was started for (`project_id`); nil for a session that was not. The sidebar groups by it.
     public var projectID: Int64?
     /// The branch it works on, when it is a repo.
