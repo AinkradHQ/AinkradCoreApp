@@ -1,4 +1,4 @@
 # The macOS runner bundled into the app: the AinkradCore release asset ainkrad-runner-<VERSION>-macos-arm64.zip
 # (made by AinkradCore scripts/release/mac-package.sh) and its SHA-256. Empty until a Core release publishes it.
-VERSION=0.10.17
-SHA256_ARM64=b85b5134cc71b25c3998a02733f393122199b7d160f10eab924037faf7420278
+VERSION=0.10.18
+SHA256_ARM64=4125e235be78c5f36bd13c32a9345a574e7e57549d5ddf827292f86dbb6ee941
