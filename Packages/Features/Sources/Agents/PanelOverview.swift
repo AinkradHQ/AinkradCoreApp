@@ -27,10 +27,12 @@ struct OverviewTab: View {
                 } else {
                     if let todos { plan(todos) }
                     if !tasks.isEmpty { running(tasks) }
+                    // Side by side at one height (the approved panel's two tiles).
                     HStack(alignment: .top, spacing: Space.s2) {
                         ContextTile(model: model, session: session)
                         CostTile(model: model, session: session, entries: entries)
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                     if entries.contains(where: { ToolStep($0) != nil }) { ActivityCard(entries: entries) }
                     ApprovalsCard(model: model, session: session, entries: entries)
                 }
@@ -72,6 +74,15 @@ struct OverviewTab: View {
                                     .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
                                     .monospacedDigit()
                                     .lineLimit(1).fixedSize()
+                                // The approved row: a running helper stops from here; the rest keep its room.
+                                if t.kind == .helper, t.running(over: session.over), session.canStopSubagents {
+                                    CoreIconButton(symbol: "stop", label: "Stop") {
+                                        model.stopSubagent(session.id, t.id)
+                                    }
+                                    .help("Stop this helper; the rest of the turn goes on")
+                                } else {
+                                    Color.clear.frame(width: MacSize.controlMd, height: 1)
+                                }
                             }
                             .padding(.horizontal, Space.s2).frame(minHeight: 30).contentShape(Rectangle())
                         }
@@ -135,12 +146,22 @@ private struct NowCard: View {
                         .environment(\.coreKeycap, "esc").help("Stop this turn; the session stays open (esc)")
                 }
             }
-            Text(place).coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2).lineLimit(1)
-                .truncationMode(.middle).padding(.leading, Space.s4).help(place)
+            // "Sonnet 4.5 · Azure · ⑂ feat/x" (approved panel v7): the branch with its glyph.
+            HStack(spacing: Space.s1) {
+                Text(place).lineLimit(1).truncationMode(.middle)
+                if let b = session.branch {
+                    Text("·")
+                    Image(systemName: "arrow.triangle.branch").coreFont(size: 10.5).accessibilityHidden(true)
+                    Text(BranchWords.friendly(b)).lineLimit(1).truncationMode(.middle)
+                }
+                if session.repos.count > 1 { Text("· \(session.repos.count) repos") }
+            }
+            .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2).padding(.leading, Space.s4)
+            .help(session.branch.map { "\(place) · branch \($0)" } ?? place)
             if !turns.isEmpty {
                 SlimTurns(turns: turns) { ui?.jumpTo = $0 }.padding(.top, Space.s2)
                 HStack {
-                    Text(turns.count == 1 ? "1 turn" : "\(turns.count) turns")
+                    Text("Turn \(turns.count) of \(turns.count)")
                     Spacer()
                     Text(ConversationWords.took(turns.map(\.seconds).reduce(0, +)))
                 }
@@ -150,13 +171,13 @@ private struct NowCard: View {
         .overviewCard()
     }
 
-    /// "Sonnet 4.5 · Azure · feat/x", or the folder when there is no branch.
+    /// "Sonnet 4.5 · Azure", then the folder when there is no branch (the branch follows with its glyph).
     private var place: String {
         [
             session.model.map(AgentWords.modelName) ?? AgentWords.toolName(session.harness),
             model.runnerName(session.runner),
-            session.branch.map(BranchWords.friendly) ?? session.project.map(PathWords.short) ?? "a fresh folder",
-        ].joined(separator: " · ") + (session.repos.count > 1 ? " · \(session.repos.count) repos" : "")
+            session.branch == nil ? session.project.map(PathWords.short) ?? "a fresh folder" : nil,
+        ].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -260,7 +281,7 @@ private struct ContextTile: View {
                 Text("%").coreFont(size: 12).foregroundStyle(SessionInk.text2)
             }
             CoreMeter(fill, low: fill > 0.8, label: "Context used").padding(.vertical, Space.s1)
-            Text("\(AgentWords.tokens(used)) of \(AgentWords.tokens(window))").coreFont(size: 11.5)
+            Text("\(AgentWords.tokens(used)) of \(AgentWords.tokens(window)) tokens").coreFont(size: 11.5)
                 .foregroundStyle(SessionInk.text2).monospacedDigit()
         }
         .overviewCard()
@@ -279,6 +300,9 @@ private struct CostTile: View {
     var body: some View {
         var costs = model.turnCosts(session.id).map { (cost: $0.cost, now: false) }
         if let c = session.turnCostMicros { costs.append((c, true)) }
+        // A turn whose cost the harness did not report still gets its bar (the approved tile always has them).
+        let turnCount = TurnStrip.turns(entries, running: false).count
+        if costs.isEmpty { costs = Array(repeating: (cost: Int64(1), now: false), count: max(turnCount, 1)) }
         let shown = Array(costs.suffix(12))
         let top = Double(max(shown.map(\.cost).max() ?? 1, 1))
         let secs = TurnStrip.turns(entries, running: false).map(\.seconds).reduce(0, +)
@@ -287,22 +311,15 @@ private struct CostTile: View {
             Text("Cost").coreFont(size: 11.5, weight: .semibold).foregroundStyle(SessionInk.text2)
             Text(AgentWords.cost(session.usage?.costMicros) ?? "$0.00").coreFont(size: 20, weight: .semibold)
                 .monospacedDigit().contentTransition(.numericText())
-            if shown.isEmpty {
-                // No turn has a cost yet: what it used, in the bars' place.
-                let used = (session.usage?.input ?? 0, session.usage?.output ?? 0)
-                Text("\(AgentWords.tokens(used.0)) in · \(AgentWords.tokens(used.1)) out")
-                    .coreFont(size: 11.5).foregroundStyle(SessionInk.text2).monospacedDigit().lineLimit(1)
-                    .padding(.top, Space.s1)
-            } else {
-                HStack(alignment: .bottom, spacing: Space.s1) {
-                    ForEach(Array(shown.enumerated()), id: \.offset) { _, c in
-                        coreShape(3).fill(c.now ? GlassInk.accent(accent) : SessionInk.text2.opacity(0.45))
-                            .frame(maxWidth: .infinity).frame(height: max(4, 24 * Double(c.cost) / top))
-                    }
+            HStack(alignment: .bottom, spacing: Space.s1) {
+                ForEach(Array(shown.enumerated()), id: \.offset) { _, c in
+                    coreShape(3).fill(c.now ? GlassInk.accent(accent) : SessionInk.text2.opacity(0.45))
+                        .frame(maxWidth: Space.s8 + Space.s2).frame(height: max(4, 24 * Double(c.cost) / top))
                 }
-                .frame(height: 24, alignment: .bottom).padding(.top, Space.s1)
-                .accessibilityLabel("Cost per turn")
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 24, alignment: .bottom).padding(.top, Space.s1)
+            .accessibilityLabel("Cost per turn")
         }
         .overviewCard()
         .help(
@@ -314,7 +331,7 @@ private struct CostTile: View {
 extension View {
     /// The Overview's card: the Look's well, 12 pt corners, 12 pt inside.
     fileprivate func overviewCard() -> some View {
-        padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
+        padding(Space.s3).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(SessionInk.card, in: coreShape(Radius.cardMac))
     }
 }

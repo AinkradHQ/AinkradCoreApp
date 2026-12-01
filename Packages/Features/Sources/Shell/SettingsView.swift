@@ -150,7 +150,6 @@ public final class SettingsRegistry {
 struct SettingsView: View {
     @Bindable var shell: ShellModel
     @Namespace private var glide
-    @State private var closeHover = false
     @State private var showSaved = false
     @Environment(\.corePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -226,10 +225,7 @@ struct SettingsView: View {
                             .transition(.opacity).accessibilityLabel("Saved")
                     }
                     // The close button turns a quarter on hover (Reduce Motion: no turn).
-                    CoreIconButton(symbol: "xmark", label: "Close Settings") { shell.overlay = nil }
-                        .rotationEffect(.degrees(closeHover && !reduce ? 90 : 0))
-                        .animation(Motion.out(Motion.ui), value: closeHover)
-                        .onHover { closeHover = $0 }
+                    CoreCloseButton("Close Settings") { shell.overlay = nil }
                 }
                 .padding(.trailing, Space.s6)
                 if let current, shell.settings.back == nil, !shell.settings.tabs(of: current).isEmpty {

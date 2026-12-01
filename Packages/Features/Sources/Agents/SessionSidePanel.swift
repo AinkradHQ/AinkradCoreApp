@@ -48,7 +48,7 @@ struct SessionSidePanel: View {
                     model.host?.openTerminal(on: session.runner, session: session.id)
                 }
                 .help("Open a terminal in this session's folder")
-                CoreIconButton(symbol: "xmark", label: "Close the Panel", action: close).help("Close the panel (⌘\\)")
+                CoreCloseButton("Close the Panel", action: close).help("Close the panel (⌘\\)")
             }
             .padding(.leading, Space.s3).padding(.trailing, Space.s2).padding(.top, Space.s2 + 2).padding(
                 .bottom, Space.s2)
