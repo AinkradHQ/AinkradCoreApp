@@ -54,6 +54,24 @@ enum AgentsSnapshots {
             NSApp.terminate(nil)
             return
         }
+        // `CORE_AGENTS_ONLY=panel`: the session panel's tabs (v7) on the showcase, a session with changes and a fresh one.
+        if env["CORE_AGENTS_ONLY"] == "panel" {
+            UserDefaults.standard.set(true, forKey: "agents.sessionPanel")
+            for (tab, session) in [
+                ("overview", showcase), ("overview", id(13)), ("review", id(13)), ("files", id(13)),
+                ("terminal", id(13)),
+                ("tasks", showcase), ("overview", id(21)),
+            ] {
+                UserDefaults.standard.set(tab, forKey: "agents.panel.tab")
+                only { a.openSession(session) }
+                await shot("panel-\(tab)-\(session.suffix(2))", wait: 1.8)
+            }
+            UserDefaults.standard.set("overview", forKey: "agents.panel.tab")
+            only { a.openNewSession() }
+            await shot("panel-overview-fresh", wait: 2.5)
+            NSApp.terminate(nil)
+            return
+        }
         if env["CORE_AGENTS_ONLY"] == "codemode" {
             await a.debugCodeMode(session: id(3))
             only { a.openSession(id(3)) }
@@ -175,19 +193,20 @@ enum AgentsSnapshots {
         // v5: the session panel on each tab, the showcase (plan, images, tables), the composer's menus and queue, and the
         // sidebar while it loads or fails.
         UserDefaults.standard.set(true, forKey: "agents.sessionPanel")
-        for tab in ["review", "files", "terminal", "plan", "tasks", "context"] {
+        for tab in ["overview", "review", "files", "terminal", "tasks"] {
             UserDefaults.standard.set(tab, forKey: "agents.panel.tab")
-            only { a.openSession(["plan", "tasks", "context"].contains(tab) ? showcase : id(13)) }
+            only { a.openSession(["overview", "tasks"].contains(tab) ? showcase : id(13)) }
             await shot("panel-\(tab)", wait: 1.5)
         }
         UserDefaults.standard.set(false, forKey: "agents.sessionPanel")
-        UserDefaults.standard.set("review", forKey: "agents.panel.tab")
+        UserDefaults.standard.set("overview", forKey: "agents.panel.tab")
         only { a.openSession(showcase) }
         await shot("showcase", wait: 2)
         // v6: the answer shows while it is written (Core API 114).
         await a.debugPartial(
             showcase,
-            "The limiter is in. Next I'll add a test for the **429** path:\n\n1. Five failed logins from one address\n2. The sixth")
+            "The limiter is in. Next I'll add a test for the **429** path:\n\n1. Five failed logins from one address\n2. The sixth"
+        )
         await shot("typing", wait: 2)
         await a.debugPartial(showcase, nil)
         // v6: a question from the AI session, in the composer.
