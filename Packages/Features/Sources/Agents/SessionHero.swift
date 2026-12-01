@@ -117,8 +117,11 @@ struct SessionHero: View {
 
     /// "repo · branch · runner".
     private var contextLine: String {
-        [model.projectName(session).map(PathWords.short), session.branch, model.runnerName(session.runner)]
-            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let parts = [
+            model.projectName(session).map(PathWords.short), session.branch.map(BranchWords.friendly),
+            model.runnerName(session.runner),
+        ]
+        return parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// Why it runs where it does: the runner's reason, else the machine's name.

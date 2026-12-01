@@ -155,7 +155,7 @@ private struct NowCard: View {
         [
             session.model.map(AgentWords.modelName) ?? AgentWords.toolName(session.harness),
             model.runnerName(session.runner),
-            session.branch ?? session.project.map(PathWords.short) ?? "a fresh folder",
+            session.branch.map(BranchWords.friendly) ?? session.project.map(PathWords.short) ?? "a fresh folder",
         ].joined(separator: " · ") + (session.repos.count > 1 ? " · \(session.repos.count) repos" : "")
     }
 }

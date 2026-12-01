@@ -11,7 +11,7 @@ struct BranchLine: View {
     var body: some View {
         HStack(spacing: Space.s2) {
             Image(systemName: "arrow.triangle.branch").foregroundStyle(palette.text2).accessibilityHidden(true)
-            Text(session.branch ?? "No branch").coreFont(size: MacTextSize.body, weight: .semibold, design: .monospaced)
+            Text(session.branch.map(BranchWords.friendly) ?? "No branch").coreFont(size: MacTextSize.body, weight: .semibold)
                 .lineLimit(1).truncationMode(.middle)
             Text(count == 1 ? "1 file changed" : "\(count) files changed").coreFont(size: MacTextSize.meta)
                 .foregroundStyle(palette.text2).fixedSize()
