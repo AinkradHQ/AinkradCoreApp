@@ -44,32 +44,37 @@ struct NewSessionHero: View {
                 )
                 .coreFont(size: 14).foregroundStyle(ThreadInk.ink2).multilineTextAlignment(.center).lineLimit(2)
             }
-            VStack(spacing: 8) {
-                ComposerView(model: model, session: session, focused: focused, command: command)
-                HStack(spacing: Space.s2) {
-                    Spacer(minLength: 0)
-                    Button("Options…") { model.openNewSession(advanced: true) }
-                        .buttonStyle(CoreButtonStyle(.plain, size: .small)).environment(\.coreKeycap, "⌥↩")
-                        .keyboardShortcut(.return, modifiers: .option)
-                        .help("Choose the tool, runner, folder or repo, model, account order and budget (⌥↩)")
+            if session.id == AgentsModel.draftID {
+                // The field, and under it the tray that says where the session works (Ahmed, 2026-12-01).
+                VStack(spacing: 0) {
+                    ComposerView(model: model, session: session, roomy: true, focused: focused, command: command)
+                        .shadow(color: GlassInk.shade(0.22), radius: 18, y: 8)
+                        .zIndex(1)
+                    DraftTray(model: model, session: session).frame(maxWidth: ComposerDock.width).frame(
+                        maxWidth: .infinity
+                    )
+                    .padding(.horizontal, 24)
                 }
-                .readingColumn().padding(.horizontal, Space.s4)
+            } else {
+                VStack(spacing: 8) {
+                    ComposerView(model: model, session: session, focused: focused, command: command)
+                    HStack(spacing: Space.s2) {
+                        Spacer(minLength: 0)
+                        Button("Options…") { model.openNewSession(advanced: true) }
+                            .buttonStyle(CoreButtonStyle(.plain, size: .small)).environment(\.coreKeycap, "⌥↩")
+                            .keyboardShortcut(.return, modifiers: .option)
+                            .help("Choose the tool, runner, folder or repo, model, account order and budget (⌥↩)")
+                    }
+                    .readingColumn().padding(.horizontal, Space.s4)
+                }
             }
             HStack(spacing: 8) {
                 ForEach(Array(Self.suggestions.enumerated()), id: \.offset) { i, text in
-                    Button {
+                    Button(text) {
                         model.drafts[session.id] = text
                         focused.wrappedValue = true
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text(text)
-                            Text("⌥\(i + 1)").font(.system(size: 11, weight: .medium)).opacity(0.55)
-                        }
-                        .coreFont(size: 12.5).foregroundStyle(ThreadInk.ink2)
-                        .padding(.horizontal, 11).frame(height: 28)
-                        .background(ThreadInk.raise, in: coreShape(8))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CoreButtonStyle(.secondary, size: .small)).environment(\.coreKeycap, "⌥\(i + 1)")
                     .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .option)
                     .opacity(shown || reduce ? 1 : 0).offset(y: shown || reduce ? 0 : Space.s1)
                     .animation(Motion.out(Motion.ui).delay(Double(i) * 0.04), value: shown)

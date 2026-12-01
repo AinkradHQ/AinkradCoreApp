@@ -42,6 +42,8 @@ public struct AgentSessionInfo: Identifiable, Equatable, Sendable {
     public var title: String?
     /// The folder or repo it works in (the Core's `folder` / `repo`), for grouping by project. Nil until the Core says.
     public var project: String?
+    /// The repo it works in as the Core has it (an https or ssh URL); `project` is only its short name, for lists.
+    public var repo: String?
     /// The Core project it was started for (`project_id`); nil for a session that was not. The sidebar groups by it.
     public var projectID: Int64?
     /// The branch it works on, when it is a repo.
@@ -157,6 +159,8 @@ public struct RunnerInfo: Identifiable, Equatable, Sendable {
     }
     /// Whether it said it runs agents. Unknown (never connected) counts as no: the Core refuses it with the reason.
     public var runsAgents: Bool { drivers.contains("agent") }
+    /// Every AI session slot is taken: the Core refuses a new session here ("at their capacity").
+    public var full: Bool { capacity.map { load >= $0 } ?? false }
 }
 
 /// A chain a session can start from: its name and, in order, the pools and models it tries. Only admins are given any.
@@ -450,7 +454,8 @@ public enum AgentWords {
     /// The prompt-less name: never an id, `Untitled AI Session · Claude Code`.
     /// A session started without a first message: the tool and when it started ("Claude Code · Today 10:21"), so twenty of
     /// them in the sidebar still read apart. Never the id.
-    public static func fallbackTitle(_ s: AgentSessionInfo, now: Date = Date(), calendar: Calendar = .current) -> String {
+    public static func fallbackTitle(_ s: AgentSessionInfo, now: Date = Date(), calendar: Calendar = .current) -> String
+    {
         let at = s.createdAt
         let time = at.formatted(date: .omitted, time: .shortened)
         let day =

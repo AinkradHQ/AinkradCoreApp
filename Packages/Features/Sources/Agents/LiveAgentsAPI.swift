@@ -413,6 +413,7 @@ public struct LiveAgentsAPI: AgentsAPI {
             project: (s.workspace?.value["repo"] as? String).map(projectName),
             branch: s.workspace?.value["branch"] as? String, keepsOpen: s.live, idleSince: s.idleSince,
             policy: s.policy, plan: s.plan ?? false, folder: s.folder, projectID: s.projectId)
+        info.repo = s.workspace?.value["repo"] as? String
         info.turnCostMicros = s.turnCostUsdMicros
         info.turnCostApproximate = s.turnCostApproximate ?? false
         info.canStopSubagents = s.canStopSubagents ?? false

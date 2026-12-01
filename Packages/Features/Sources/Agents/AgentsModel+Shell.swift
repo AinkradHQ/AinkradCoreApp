@@ -26,24 +26,25 @@ extension AgentsModel {
         ) {
             AgentsListView(model: self)
         }
-        spec.tab = "AI Sessions"
-        shell.openPane(spec)
+        show(spec)
     }
 
-    /// Shows session `id` in the pane that shows `current` (the session sidebar): the pane switches, no new tab.
+    /// AI Sessions is one pane (Ahmed, 2026-12-01: "keep the sidebar and change the rest"): the list, Needs You and every
+    /// session take the place of the AI Sessions pane already open here; only when none is open does a pane open.
+    func show(_ spec: PaneSpec) {
+        var spec = spec
+        spec.tab = "AI Sessions"
+        if let host = shell.panes.first(where: { $0.id.hasPrefix("agents.") && $0.id != spec.id }) {
+            shell.replacePane(host.id, with: spec)
+        } else {
+            shell.openPane(spec)
+        }
+    }
+
+    /// Shows session `id` in the AI Sessions pane in place of `current`: the pane switches, no new tab.
     public func switchSession(from current: String, to id: String) {
-        guard current != id, let s = sessions.session(id) else { return }
-        selected = id
-        _ = transcript(id)
-        retryTranscript(id)
-        loadTitle(id)
-        let head = head(s)
-        shell.replacePane(
-            current.isEmpty ? Self.inboxPane : Self.paneID(current),
-            with: PaneSpec(
-                id: Self.paneID(id), title: head.title, sub: head.sub, symbol: Self.harnessSymbol(s.harness),
-                chip: head.chip, minWidth: 460
-            ) { SessionView(model: self, sessionID: id) })
+        guard current != id else { return }
+        openSession(id)
     }
 
     public func openSession(_ id: String) {
@@ -67,7 +68,7 @@ extension AgentsModel {
         retryTranscript(id)
         loadTitle(id)
         let head = head(s)
-        shell.openPane(
+        show(
             PaneSpec(
                 id: Self.paneID(id), title: head.title, sub: head.sub, symbol: Self.harnessSymbol(s.harness),
                 chip: head.chip, minWidth: 460
@@ -184,32 +185,23 @@ extension AgentsModel {
         if advanced || runner != nil {
             shell.present(ShellDialog(id: "agents.new") { NewSessionSheet(model: self) })
         } else {
-            // ⌘N: the session opens at once with the defaults and an empty composer. A refusal shows as a sheet.
-            Task { [weak self] in
-                guard let self, let n = await self.startLiveSession() else { return }
-                self.shell.presentSheet(
-                    title: n.title, message: n.detail,
-                    actions: [
-                        ShellSheetAction("Close"),
-                        ShellSheetAction("Advanced…", primary: true) { [weak self] in
-                            self?.openNewSession(advanced: true)
-                        },
-                    ])
-            }
+            // ⌘N: the empty session shows at once; the Core starts it with the first message (Ahmed, 2026-12-01).
+            Task { [weak self] in await self?.openDraft() }
         }
     }
 
     /// The Inbox is a page in the AI Sessions pane, with the session sidebar beside it; Esc closes it again.
     public func openInbox() {
         shell.closeDialog()
-        shell.openPane(
+        show(
             PaneSpec(
                 id: Self.inboxPane, title: "Inbox", sub: "Home Core", symbol: "tray", chip: listChip,
                 minHeight: ShellMetrics.listPaneMinHeight
             ) { InboxPage(model: self) })
     }
 
-    public func closeInbox() { shell.closePane(Self.inboxPane) }
+    /// Esc on Needs You goes back to the list in the same pane.
+    public func closeInbox() { openList() }
 
     // MARK: launcher
 

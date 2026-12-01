@@ -10,6 +10,12 @@ struct FilesTab: View {
     let session: AgentSessionInfo
     @State private var open: Set<String> = []
     @State private var picked: String?
+    @State private var query = ""
+    /// Only the files this session changed (the "Changed" switch).
+    @State private var changedOnly = false
+    @FocusState private var filterFocus: Bool
+    /// The tree's own height, so a short list does not leave an empty band above the preview.
+    @State private var treeHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     /// One visible line of the tree.
@@ -32,12 +38,46 @@ struct FilesTab: View {
         return out
     }
 
+    // v7 (2026-12-01): filter and All / Changed on top, the tree, the preview under it; the panel is too narrow for columns.
     var body: some View {
-        HStack(alignment: .top, spacing: Space.s3) {
-            ScrollView { tree.padding(.bottom, Space.s4) }.scrollIndicators(.never).frame(width: 200)
-            FilePreview(model: model, session: session, path: picked)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        VStack(alignment: .leading, spacing: Space.s3) {
+            HStack(spacing: Space.s2) {
+                HStack(spacing: Space.s2) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(SessionInk.text2).accessibilityHidden(true)
+                    TextField("Filter Files", text: $query).textFieldStyle(.plain).focused($filterFocus)
+                        .onKeyPress(.escape) {
+                            query = ""
+                            filterFocus = false
+                            return .handled
+                        }
+                }
+                .coreFont(size: MacTextSize.body).padding(.horizontal, Space.s2 + 2).frame(height: 30)
+                .coreFieldSurface(focused: filterFocus)
+                .help("Filter the files by name; Esc clears it")
+                if model.sessionTools {
+                    CoreSegmented(
+                        "Files shown", segments: [CoreSegment(false, "All"), CoreSegment(true, "Changed")],
+                        selection: $changedOnly, compact: true
+                    )
+                    .fixedSize()
+                }
+            }
+            ScrollView {
+                tree.padding(.bottom, Space.s2)
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.height
+                    } action: {
+                        treeHeight = $0
+                    }
+            }
+            .scrollIndicators(.never)
+            .frame(maxHeight: picked == nil ? .infinity : min(max(treeHeight, 1), 240))
+            if picked != nil {
+                FilePreview(model: model, session: session, path: picked)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
         }
+        .onAppear { if picked == nil { picked = model.filesTouched(session.id).first?.path } }
         .task(id: session.id) { await model.listFolder(session.id) }
         .task(id: model.sessionTools) { await model.listFolder(session.id) }
     }
@@ -60,8 +100,11 @@ struct FilesTab: View {
                     .help("Reload the folder")
                 }
             }
-            if model.sessionTools {
-                let lines = Self.lines(model.folders[session.id] ?? [:], open: open)
+            let q = query.trimmingCharacters(in: .whitespaces)
+            if model.sessionTools && !changedOnly {
+                let all = Self.lines(model.folders[session.id] ?? [:], open: open)
+                let lines =
+                    q.isEmpty ? all : all.filter { $0.entry.dir || $0.entry.name.localizedCaseInsensitiveContains(q) }
                 if model.folders[session.id]?[""] == nil {
                     Text("Loading the folder…").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
                 } else if let why = model.folders[session.id]?[""]?.failure {
@@ -80,18 +123,25 @@ struct FilesTab: View {
                         tag: l.entry.dir
                             ? nil
                             : created.contains { $0 == l.path || $0.hasSuffix("/" + l.path) }
-                                ? "New" : changed.contains { $0 == l.path || $0.hasSuffix("/" + l.path) } ? "Changed" : nil)
+                                ? "New"
+                                : changed.contains { $0 == l.path || $0.hasSuffix("/" + l.path) } ? "Changed" : nil)
                 }
                 if model.folders[session.id]?[""]?.truncated == true {
                     Text("Only the first 500 entries of a folder are listed.").coreFont(size: MacTextSize.meta)
                         .foregroundStyle(SessionInk.text2)
                 }
             } else {
-                if touched.isEmpty {
-                    Text("Nothing touched yet.").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
+                let shown = q.isEmpty ? touched : touched.filter { $0.path.localizedCaseInsensitiveContains(q) }
+                if shown.isEmpty {
+                    Text(touched.isEmpty ? "Nothing changed yet." : "No changed file matches.").coreFont(
+                        size: MacTextSize.meta
+                    )
+                    .foregroundStyle(SessionInk.text2)
                 }
-                ForEach(touched) { f in
-                    Button { picked = f.path } label: {
+                ForEach(shown) { f in
+                    Button {
+                        picked = f.path
+                    } label: {
                         HStack(spacing: Space.s2) {
                             Image(systemName: f.created ? "doc.badge.plus" : "pencil").foregroundStyle(SessionInk.text2)
                                 .frame(width: Space.s4)
@@ -153,7 +203,8 @@ struct FilePreview: View {
     @Environment(\.corePalette) private var palette
 
     static func isImage(_ path: String) -> Bool {
-        ["png", "jpg", "jpeg", "gif", "heic", "webp", "tiff", "bmp"].contains((path as NSString).pathExtension.lowercased())
+        ["png", "jpg", "jpeg", "gif", "heic", "webp", "tiff", "bmp"].contains(
+            (path as NSString).pathExtension.lowercased())
     }
 
     /// The file on this Mac, when the session's runner is this Mac and it reported its folder.

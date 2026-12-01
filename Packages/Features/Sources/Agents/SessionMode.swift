@@ -90,6 +90,13 @@ public enum SessionMode: String, CaseIterable, Equatable, Sendable {
 extension AgentsModel {
     /// Switches the session's mode; a step-up first, as the Core asks for it (it can widen what the tool does unasked).
     public func setMode(_ id: String, policy: String?, plan: Bool?) async {
+        // The draft has no session on the Core yet: the mode is kept for its start.
+        if id == Self.draftID, var d = sessions.draft {
+            if let policy { d.policy = policy }
+            if let plan { d.plan = plan }
+            sessions.draft = d
+            return
+        }
         guard let api, sessions.session(id) != nil else { return }
         note(id, nil)
         do {

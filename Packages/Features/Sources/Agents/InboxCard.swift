@@ -90,7 +90,7 @@ struct InboxCard: View {
             model.openSession(request.session)
         }
         .help("Open this AI session\(selected ? " (⌘O)" : "")")
-        if selected { b.keyboardShortcut("o", modifiers: .command).keyHint("⌘O") } else { b }
+        if selected { b.keyboardShortcut("o", modifiers: .command) } else { b }
     }
 
     private func answer(approve: Bool, busy: Bool) -> some View {
@@ -108,9 +108,9 @@ struct InboxCard: View {
         return Group {
             if selected {
                 if approve {
-                    tile.keyboardShortcut(.return, modifiers: .command).keyHint(key)
+                    tile.keyboardShortcut(.return, modifiers: .command)
                 } else {
-                    tile.keyboardShortcut(.delete, modifiers: .command).keyHint(key)
+                    tile.keyboardShortcut(.delete, modifiers: .command)
                 }
             } else {
                 tile

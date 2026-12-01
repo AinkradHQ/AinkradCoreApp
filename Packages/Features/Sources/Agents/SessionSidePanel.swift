@@ -1,10 +1,10 @@
 import CoreUI
 import SwiftUI
 
-/// The conversation's side pane (AI Sessions v6): it opens beside the conversation only on request, with five quiet text tabs,
-/// Review ⌥⌘1, Files ⌥⌘2, Terminal ⌥⌘3, Plan ⌥⌘4 and Tasks ⌥⌘5, and Close ⌘\. Context and cost (/context, /cost) is a sixth
-/// view with no tab. Review holds the diffs and the commit box, Files a tree with a preview, Terminal a real shell, Plan the
-/// checklist and helpers, Tasks what runs in the session.
+/// The conversation's side pane (v7, Ahmed 2026-12-01: "minimal, visualized and smart"): four quiet tabs, Overview ⌥⌘1,
+/// Changes ⌥⌘2, Files ⌥⌘3 and Terminal ⌥⌘4, and Close ⌘\. Overview gathers what the session is doing, what waits on you,
+/// the plan, what runs, context, cost and activity; each part shows only when it has something. The whole Tasks
+/// list opens from it as a view of its own.
 struct SessionSidePanel: View {
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
@@ -13,52 +13,42 @@ struct SessionSidePanel: View {
 
     static let width = PanelRules.width
 
-    @AppStorage("agents.panel.tab") private var tabName = PanelTab.review.rawValue
+    @AppStorage("agents.panel.tab") private var tabName = PanelTab.overview.rawValue
 
-    private var tab: PanelTab { PanelTab(rawValue: tabName) ?? .review }
+    private var tab: PanelTab { PanelTab(rawValue: tabName) ?? .overview }
 
     var body: some View {
         let entries = model.transcripts[session.id]?.entries ?? []
         let changed = model.filesTouched(session.id).count
-        let running = SessionTask.all(entries).filter { $0.running(over: session.over) }.count
+        let waiting = model.pending.filter { $0.session == session.id }.count
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Space.s1) {
-                // The app's own tabs (one look across apps); a count follows the name where there is one.
                 CoreTabs(
                     "Panel",
                     tabs: PanelTab.allCases.map { t in
-                        let n = t == .review ? changed : t == .tasks ? running : 0
-                        return CoreTab(t, n > 0 ? "\(t.title) \(n)" : t.title)
+                        switch t {
+                        case .overview: CoreTab(t, t.title, count: waiting > 0 ? "\(waiting)" : nil, attention: true)
+                        case .review: CoreTab(t, t.title, count: changed > 0 ? "\(changed)" : nil)
+                        default: CoreTab(t, t.title)
+                        }
                     },
-                    selection: Binding(get: { tab }, set: { tabName = $0.rawValue })
+                    selection: Binding(get: { tab.shownAs }, set: { tabName = $0.rawValue }), quiet: true
                 )
                 .fixedSize()
                 Spacer(minLength: Space.s1)
-                Button { tabName = PanelTab.context.rawValue } label: { Image(systemName: "gauge.with.dots.needle.33percent") }
-                    .buttonStyle(CoreButtonStyle(.plain, size: .small)).help("Context and cost")
                 Button(action: close) { Image(systemName: "xmark") }
                     .buttonStyle(CoreButtonStyle(.plain, size: .small)).help("Close the panel (⌘\\)")
             }
-            .padding(.horizontal, Space.s3).frame(height: 50)
+            .padding(.leading, Space.s3).padding(.trailing, Space.s2).padding(.top, Space.s2 + 2).padding(
+                .bottom, Space.s2)
             Group {
                 switch tab {
+                case .overview, .plan:
+                    OverviewTab(model: model, session: session, entries: entries) { tabName = $0.rawValue }
                 case .review: ChangesTab(model: model, session: session, entries: entries)
                 case .files: FilesTab(model: model, session: session)
                 case .terminal: TerminalTab(model: model, session: session)
                 case .tasks: TasksTab(model: model, session: session, entries: entries)
-                case .context: ContextCostPane(model: model, session: session, entries: entries)
-                case .plan:
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: Space.s3) {
-                            PlanTab(model: model, session: session, entries: entries)
-                            SessionCard(model: model, session: session, entries: entries)
-                            ActivityCard(entries: entries)
-                            ApprovalsCard(model: model, session: session, entries: entries)
-                            UsageCard(model: model, session: session)
-                        }
-                        .padding(.bottom, Space.s4)
-                    }
-                    .scrollIndicators(.never).softScrollEdges()
                 }
             }
             .padding(.horizontal, Space.s3).padding(.bottom, Space.s3)
@@ -69,14 +59,8 @@ struct SessionSidePanel: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .threadPane()
         .animation(Motion.out(Motion.hover), value: tab)
-        // ⌥⌘5 (Tasks) has no entry in SessionKeys; it works here while the pane is open.
-        .background {
-            Button("Tasks") { tabName = PanelTab.tasks.rawValue }.keyboardShortcut("5", modifiers: [.command, .option])
-                .opacity(0).accessibilityHidden(true)
-        }
         // The route is followed by SessionHero alone (F-31: one poll per session, not two).
     }
-
 }
 
 enum ThreadPane { static let radius: CGFloat = 14 }

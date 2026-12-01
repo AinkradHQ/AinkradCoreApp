@@ -33,55 +33,101 @@ struct ScopeBar: View {
     @Environment(\.corePalette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s2) {
-            HStack(spacing: Space.s1) {
-                // The app's own segmented control (one look across apps).
-                CoreSegmented(
-                    "Changes", segments: ChangeScope.shown.filter { $0.unavailable == nil }.map { CoreSegment($0, $0.title) },
-                    selection: $scope
-                )
-                .fixedSize()
-                Menu {
-                    Button("Uncommitted (\(GitRoutes.why))") {}.disabled(true)
-                } label: {
-                    Image(systemName: "ellipsis")
-                }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("More ways to list changes")
-                Spacer(minLength: 0)
-            }
-            HStack(spacing: Space.s2) {
+        // One row, as the mockup: the scope, then the count and the bulk actions only when there is something to review.
+        HStack(spacing: Space.s2) {
+            CoreSegmented(
+                "Changes", segments: ChangeScope.shown.filter { $0.unavailable == nil }.map { CoreSegment($0, $0.title) },
+                selection: $scope, compact: true
+            )
+            .fixedSize()
+            Spacer(minLength: 0)
+            if total > 0 {
                 Text("\(reviewed) of \(total) reviewed").coreFont(size: MacTextSize.meta).monospacedDigit()
-                    .foregroundStyle(palette.text2)
-                Spacer(minLength: 0)
+                    .foregroundStyle(palette.text2).fixedSize()
                 Button("Revert All…", action: revertAll).buttonStyle(CoreButtonStyle(.plain, size: .small))
-                    .fixedSize().disabled(total == 0).help(total == 0 ? "No files to put back" : "Put every listed file back")
+                    .fixedSize().help("Put every listed file back")
                 Button("Accept All", action: acceptAll).buttonStyle(CoreButtonStyle(.secondary, size: .small))
-                    .environment(\.coreKeycap, "⇧A").fixedSize().disabled(total == 0)
-                    .help(total == 0 ? "No files to accept" : "Mark every listed file as reviewed (⇧A)")
+                    .environment(\.coreKeycap, "⇧A").fixedSize().help("Mark every listed file as reviewed (⇧A)")
             }
         }
     }
 }
 
-/// The commit box at the foot of Review: a message, Commit, Push and Commit and Open PR. All wait for the Core's git routes,
-/// and the box says so in its own line, not only in tooltips.
+/// The commit box at the foot of Changes: a message, Commit, Push and Commit and Open PR. Until the Core can commit by itself
+/// (its git routes), each is sent to the AI as a request, and the box says so.
 struct CommitBox: View {
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
     @State private var message = ""
 
     var body: some View {
+        let words = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = words.isEmpty ? model.title(session) : words
+        let can = model.canWrite(session)
         VStack(alignment: .leading, spacing: Space.s2) {
-            CoreTextField("", placeholder: model.title(session), text: $message).disabled(true)
+            CoreTextField("", placeholder: model.title(session), text: $message)
             HStack(spacing: Space.s2) {
-                Button("Commit") {}.buttonStyle(CoreButtonStyle(.secondary, size: .small))
-                    .environment(\.coreKeycap, "⌘↩")
-                Button("Push") {}.buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                Button("Commit") { ask("Commit the changes with the message \"\(title)\".") }
+                    .buttonStyle(CoreButtonStyle(.secondary, size: .small)).help("Ask the AI to commit with this message")
+                Button("Push") { ask("Push the branch.") }.buttonStyle(CoreButtonStyle(.plain, size: .small))
+                    .help("Ask the AI to push the branch")
                 Spacer(minLength: 0)
-                Button("Commit and Open PR") {}.buttonStyle(CoreButtonStyle(.prominent, size: .small))
+                Button("Commit and Open PR") {
+                    ask("Commit the changes with the message \"\(title)\", push the branch and open a pull request.")
+                }
+                .buttonStyle(CoreButtonStyle(.prominent, size: .small)).help("Ask the AI to commit, push and open a PR")
             }
-            .disabled(true).help(GitRoutes.why)
-            Text(GitRoutes.why).coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
+            .disabled(!can)
+            Text(
+                can
+                    ? "Asked of \(AgentWords.toolName(session.harness)) until the Core can commit by itself."
+                    : "This AI session takes no messages now."
+            )
+            .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
         }
+        .padding(Space.s3).background(SessionInk.card, in: coreShape(Radius.cardMac))
+    }
+
+    private func ask(_ text: String) {
+        message = ""
+        Task { await model.say(session.id, text) }
+    }
+}
+
+/// "3 files +61 −3" over one bar: each file a segment as wide as its lines changed, added in green, removed in red.
+struct ChangeSummary: View {
+    let files: [FileTouch]
+
+    var body: some View {
+        let added = files.map(\.added).reduce(0, +)
+        let removed = files.map(\.removed).reduce(0, +)
+        let total = CGFloat(max(added + removed, 1))
+        VStack(alignment: .leading, spacing: Space.s1 + 2) {
+            HStack(spacing: Space.s2) {
+                Text(files.count == 1 ? "1 file" : "\(files.count) files").foregroundStyle(SessionInk.text2)
+                Text("+\(added)").foregroundStyle(ThreadInk.add)
+                Text("−\(removed)").foregroundStyle(ThreadInk.del)
+            }
+            .coreFont(size: MacTextSize.meta).monospacedDigit()
+            GeometryReader { g in
+                let free = max(g.size.width - CGFloat(files.count * 2) * 2, 0)
+                HStack(spacing: 2) {
+                    ForEach(files) { f in
+                        if f.added > 0 {
+                            coreShape(2).fill(ThreadInk.add.opacity(0.8)).frame(width: free * CGFloat(f.added) / total)
+                                .help("\(f.path) +\(f.added)")
+                        }
+                        if f.removed > 0 {
+                            coreShape(2).fill(ThreadInk.del.opacity(0.8))
+                                .frame(width: free * CGFloat(f.removed) / total).help("\(f.path) −\(f.removed)")
+                        }
+                    }
+                }
+            }
+            .frame(height: 6)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(files.count) files, \(added) lines added, \(removed) removed")
+        }
+        .padding(.horizontal, Space.s1)
     }
 }

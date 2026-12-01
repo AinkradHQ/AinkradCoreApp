@@ -15,7 +15,8 @@ extension AgentsModel {
             SessionIndex.Inputs(
                 items: sessions.items, needsYou: needs, pinned: pinned, archived: archived, now: now,
                 archiveDays: AgentPrefs.shared.keepDays,
-                title: { [self] in title($0) }, runnerName: { [self] in runnerName($0) }, project: { [self] in projectName($0) }))
+                title: { [self] in title($0) }, runnerName: { [self] in runnerName($0) },
+                project: { [self] in projectName($0) }))
     }
 
     func togglePin(_ id: String) {
@@ -41,19 +42,136 @@ extension AgentsModel {
         defer { starting = false }
         await loadRunners()
         let prefs = AgentPrefs.shared
-        let pick =
-            runner ?? (prefs.runner.isEmpty ? nil : runners.first { $0.id == prefs.runner && $0.online }?.id)
-            ?? runners.first { $0.online && $0.runsAgents && !$0.degraded }?.id ?? runners.first { $0.online }?.id
-        guard let pick else {
-            return InlineNotice(
-                title: "No runner is online.",
-                detail: "Bring a runner online, or choose one in New AI session (advanced).")
-        }
+        guard let pick = pickRunner(runner) else { return Self.noRunner }
         let chain = defaultChain
         return await create(
             NewAgentSession(
                 runner: pick, harness: prefs.harness, model: chain == nil && !prefs.model.isEmpty ? prefs.model : nil,
                 prompt: prompt, mode: prefs.mode, chain: chain?.id, projectID: projectID))
+    }
+
+    static let noRunner = InlineNotice(
+        title: "No runner is online.", detail: "Bring a runner online, or choose one in New AI session (advanced).")
+
+    /// The runner a quick session goes to: the one asked for, the saved one when online, else the best ready one.
+    func pickRunner(_ runner: String? = nil) -> String? {
+        let prefs = AgentPrefs.shared
+        // A full runner is passed over (2026-12-01: the default was a runner whose slots were all taken).
+        return runner
+            ?? (prefs.runner.isEmpty ? nil : runners.first { $0.id == prefs.runner && $0.online && !$0.full }?.id)
+            ?? runners.first { $0.online && $0.runsAgents && !$0.degraded && !$0.full }?.id
+            ?? runners.first { $0.online && !$0.full }?.id ?? runners.first { $0.online }?.id
+    }
+
+    // MARK: the draft (New Session before its first message)
+
+    static let draftID = "draft"
+
+    /// ⌘N shows the empty session at once, but nothing is started on the Core until the first message is sent.
+    func openDraft() async {
+        // At once from the runners already known; the Core is asked only when none is (the wait was a network round trip).
+        if pickRunner() == nil { await loadRunners() } else { Task { await loadRunners() } }
+        // The project menu lists what exists now: a project made since the list loaded shows (2026-12-01).
+        Task { [weak self] in
+            guard let self, let api = self.api, let names = try? await api.projectNames() else { return }
+            self.projectNames = names
+        }
+        guard let pick = pickRunner() else {
+            shell.presentSheet(
+                title: Self.noRunner.title, message: Self.noRunner.detail,
+                actions: [
+                    ShellSheetAction("Close"),
+                    ShellSheetAction("Advanced…", primary: true) { [weak self] in self?.openNewSession(advanced: true)
+                    },
+                ])
+            return
+        }
+        let prefs = AgentPrefs.shared
+        let now = Date()
+        sessions.draft = AgentSessionInfo(
+            id: Self.draftID, runner: pick, harness: prefs.harness,
+            model: defaultChain == nil && !prefs.model.isEmpty ? prefs.model : nil, state: .waiting, createdAt: now,
+            updatedAt: now, title: "New Session", policy: prefs.mode)
+        selected = Self.draftID
+        shell.closeDialog()
+        show(
+            PaneSpec(
+                id: Self.paneID(Self.draftID), title: "New Session", sub: "New Session",
+                symbol: Self.harnessSymbol(prefs.harness), minWidth: 460
+            ) { SessionView(model: self, sessionID: Self.draftID) })
+    }
+
+    /// Changes what the draft starts with (the tray under its field: project, folder, branch, runner).
+    func editDraft(_ change: (inout AgentSessionInfo) -> Void) {
+        guard var d = sessions.draft else { return }
+        change(&d)
+        sessions.draft = d
+    }
+
+    /// The draft's first Send: start the session on the Core, then send the words and files as its first message once it is
+    /// up, so the message is in the conversation like any other (a prompt given at the start is not: the Core keeps it out
+    /// of the transcript, and it never showed, 2026-12-01). The words stay on screen as sent while the session comes up.
+    func sendDraft() async {
+        guard let d = sessions.draft, !starting else { return }
+        let words = drafts[Self.draftID] ?? ""
+        let files = attachments[Self.draftID] ?? []
+        starting = true
+        draftSending = words
+        defer { draftSending = nil }
+        let chain = defaultChain
+        let id: String? = await {
+            defer { starting = false }
+            guard let api else { return nil }
+            do {
+                let s = try await elevated("Start \(AgentWords.toolName(d.harness)) on \(runnerName(d.runner)).") {
+                    var new = NewAgentSession(
+                        runner: d.runner, harness: d.harness, model: d.model, prompt: "",
+                        mode: d.policy ?? AgentPrefs.shared.mode, chain: chain?.id,
+                        // A Core project builds the workspace itself; otherwise a folder or repo, and its branch.
+                        project: d.projectID == nil ? d.repo : nil, branch: d.projectID == nil ? d.branch : nil,
+                        projectID: d.projectID)
+                    new.plan = d.plan
+                    return try await api.create(new)
+                }
+                sessions.upsert(s)
+                return s.id
+            } catch {
+                note(Self.draftID, Self.notice(error, doing: "Starting the AI session"))
+                return nil
+            }
+        }()
+        guard let id else { return }
+        if let t = AgentWords.title(prompt: words) { titles[id] = t }
+        startedWithWords[id] = words
+        drafts[Self.draftID] = nil
+        attachments[Self.draftID] = nil
+        DraftStore.save(Self.draftID, "")
+        sessions.draft = nil
+        drafts[id] = words
+        attachments[id] = files
+        openSession(id)
+        // The first message goes once the session is on its runner: "starting" is not enough, the Core refuses a message
+        // then ("the session is not on its runner yet", 2026-12-01). Up to three minutes, as a project's repos are cloned
+        // first; a session that ends or fails meanwhile stops the wait.
+        for tick in 0..<360 {
+            // Every 5 s ask the Core too, in case the live feed missed the change.
+            if tick % 10 == 9, let api, let fresh = try? await api.session(id) { sessions.upsert(fresh) }
+            guard let st = sessions.session(id)?.state else { break }
+            if st == .waiting || st == .running || !(sessions.session(id)?.live ?? false) { break }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        if let st = sessions.session(id)?.state, st == .waiting || st == .running, canSend(id) { await send(id) }
+        // Sent: the transcript shows it from here. Not sent: the words are back in the field and the reason says why.
+        if drafts[id]?.isEmpty == false || attachments[id]?.isEmpty == false {
+            startedWithWords[id] = nil
+            if notices[id] == nil {
+                note(
+                    id,
+                    InlineNotice(
+                        title: "The session is still starting.",
+                        detail: "Your message is in the field: send it once it is up.", tone: .warn))
+            }
+        }
     }
 
     // MARK: the live conversation

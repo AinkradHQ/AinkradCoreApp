@@ -13,13 +13,17 @@ struct SidebarRow: View {
     let open: () -> Void
     /// A row of the empty list: "Nothing said · date" with an Archive button.
     var nothingSaid = false
+    /// "⌘1"…"⌘9": its switch key, always shown at the end of the row.
+    var key: String?
+    @Environment(\.corePalette) private var palette
     @State private var over = false
 
     var body: some View {
         let s = session
         let st = SidebarGroups.stateWord(s, waiting: waiting)
         let title = nothingSaid ? "Nothing said · " + s.updatedAt.formatted(.dateTime.month(.abbreviated).day().hour().minute()) : model.title(s)
-        let project = model.projectName(s).map(PathWords.short) ?? "No project"
+        // Minimal (Ahmed, 2026-12-01): the day header dates the row, and "No project" says nothing.
+        let sub = [model.projectName(s).map(PathWords.short), st.word].compactMap { $0 }.joined(separator: " · ")
         let unread = SidebarGroups.unread(st.kind, open: selected)
         Button(action: open) {
             VStack(alignment: .leading, spacing: 2) {
@@ -32,20 +36,19 @@ struct SidebarRow: View {
                         Button("Archive") { model.toggleArchive(s.id) }
                             .buttonStyle(CoreButtonStyle(.plain, size: .small))
                             .help("Archive this empty AI session")
-                    } else {
-                        Text(SidebarGroups.shortAge(s.updatedAt, now: now)).coreFont(size: 11.5)
-                            .foregroundStyle(ThreadInk.ink3).lineLimit(1)
+                    } else if let key {
+                        SidebarKey(key)
                     }
                 }
                 if !nothingSaid {
-                    Text("\(project) · \(st.word)").coreFont(size: 11.5).foregroundStyle(ThreadInk.ink3)
+                    Text(sub).coreFont(size: 11.5).foregroundStyle(ThreadInk.ink3)
                         .lineLimit(1).truncationMode(.tail).padding(.leading, 24)
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, nothingSaid ? 6 : 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                selected ? ThreadInk.well : cursor || over ? ThreadInk.hover : .clear, in: coreShape(8)
+                selected ? palette.navActive : cursor || over ? palette.rowHover : .clear, in: coreShape(Radius.row)
             )
             .contentShape(Rectangle())
         }
@@ -53,7 +56,7 @@ struct SidebarRow: View {
         .onHover { over = $0 }
         // No prompt title yet: the first message becomes it, never an id.
         .onAppear { model.loadTitle(s.id) }
-        .help("\(title)\n\(st.word)")
+        .help("\(title)\n\(st.word)" + (key.map { " (\($0))" } ?? ""))
         .accessibilityLabel("\(title), \(st.word)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -68,6 +71,7 @@ struct SidebarPlace<Trailing: View>: View {
     var on = false
     let action: () -> Void
     @ViewBuilder let trailing: Trailing
+    @Environment(\.corePalette) private var palette
     @State private var over = false
 
     var body: some View {
@@ -81,7 +85,7 @@ struct SidebarPlace<Trailing: View>: View {
             .coreFont(size: MacTextSize.body)
             .foregroundStyle(on ? ThreadInk.ink : ThreadInk.ink2)
             .padding(.horizontal, 10).frame(minHeight: 32)
-            .background(on ? ThreadInk.well : over ? ThreadInk.hover : .clear, in: coreShape(8))
+            .background(on ? palette.navActive : over ? palette.rowHover : .clear, in: coreShape(Radius.row))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

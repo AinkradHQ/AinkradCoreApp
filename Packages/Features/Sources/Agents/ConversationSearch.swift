@@ -62,10 +62,10 @@ struct ConversationFindBar: View {
             Text(query.isEmpty ? "" : count == 0 ? "No match" : "\(index + 1) of \(count)")
                 .coreFont(size: MacTextSize.meta).foregroundStyle(GlassInk.secondary).monospacedDigit()
             CoreIconButton(symbol: "chevron.up", label: "Previous match") { step(-1) }.disabled(count == 0)
-                .help("Previous match (⇧⌘G)").keyHint(.findPrevious)
+                .help("Previous match (⇧⌘G)")
             CoreIconButton(symbol: "chevron.down", label: "Next match") { step(1) }.disabled(count == 0)
-                .help("Next match (⏎ or ⌘G)").keyHint(.findNext)
-            CoreIconButton(symbol: "xmark", label: "Close find") { close() }.help("Close (Esc)").keyHint("esc")
+                .help("Next match (⏎ or ⌘G)")
+            CoreIconButton(symbol: "xmark", label: "Close find") { close() }.help("Close (Esc)")
         }
         .coreFont(size: MacTextSize.body)
         .padding(.horizontal, Space.s3).frame(height: MacSize.controlLg)

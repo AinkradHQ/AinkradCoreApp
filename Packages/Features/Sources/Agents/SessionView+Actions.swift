@@ -15,7 +15,18 @@ extension SessionView {
     }
 
     /// The transcript is loaded and empty, and the session takes messages: the home hero shows instead of the conversation.
+    /// The first message of a session started from New Session, while the Core's transcript does not have it yet: the
+    /// screen keeps showing it as sent (the same view as during the start), so nothing flashes.
+    func waitingFirst(_ s: AgentSessionInfo) -> String? {
+        guard let words = model.startedWithWords[s.id], s.live else { return nil }
+        let said =
+            model.transcripts[s.id]?.entries.contains { if case .user = $0.kind { true } else { false } } ?? false
+        return said ? nil : words
+    }
+
     func isFresh(_ s: AgentSessionInfo) -> Bool {
+        if s.id == AgentsModel.draftID { return true }
+        if model.startedWithWords[s.id] != nil { return false }
         guard let t = model.transcripts[s.id], case .ready = t.load else { return false }
         // The start line ("Today 9:32 · mac-studio") and hidden bookkeeping never count as something said.
         let said = TranscriptView.visible(t.entries).contains {
@@ -90,8 +101,8 @@ extension SessionView {
         case .panel:
             guard panelRoom else { return false }
             togglePanel()
-        case .tabChanges, .tabFiles, .tabTerminal, .tabPlan:
-            guard let i = [SessionShortcut.tabChanges, .tabFiles, .tabTerminal, .tabPlan].firstIndex(of: key),
+        case .tabOverview, .tabChanges, .tabFiles, .tabTerminal:
+            guard let i = [SessionShortcut.tabOverview, .tabChanges, .tabFiles, .tabTerminal].firstIndex(of: key),
                 let tab = PanelRules.tab(forDigit: i + 1)
             else { return false }
             openPanel(tab)

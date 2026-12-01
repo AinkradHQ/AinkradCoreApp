@@ -155,7 +155,8 @@ struct BoxQuestion: View {
             footer
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .background(ThreadInk.well, in: coreShape(12))
+        // A step darker than the composer it sits in (Ahmed, 2026-12-01).
+        .background(ThreadInk.code, in: coreShape(12))
         .accessibilityElement(children: .contain)
     }
 

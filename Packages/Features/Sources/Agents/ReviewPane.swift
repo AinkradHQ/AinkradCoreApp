@@ -89,6 +89,7 @@ struct ChangesTab: View {
             } revertAll: {
                 confirmRevertAll = true
             }
+            if !files.isEmpty { ChangeSummary(files: files) }
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.s2) {
                     if files.isEmpty && denied.isEmpty {
@@ -111,7 +112,8 @@ struct ChangesTab: View {
                 }
             }
             .scrollIndicators(.never)
-            CommitBox(model: model, session: session)
+            // Nothing to commit until the session has changed a file.
+            if !model.filesTouched(session.id).isEmpty { CommitBox(model: model, session: session) }
         }
         .foregroundStyle(palette.text)
         .focusable().focusEffectDisabled().focused($focused)

@@ -155,7 +155,8 @@ struct BoxApproval: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ThreadInk.well, in: coreShape(12))
+        // A step darker than the composer it sits in (Ahmed, 2026-12-01).
+        .background(ThreadInk.code, in: coreShape(12))
     }
 
     @ViewBuilder private var targetView: some View {

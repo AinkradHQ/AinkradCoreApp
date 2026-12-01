@@ -89,7 +89,6 @@ private struct MessageActions: ViewModifier {
                     ForEach(shown) { act in
                         CoreIconButton(symbol: act.symbol, label: act.id, action: act.run)
                             .help(help(act.id))
-                            .keyHint(act.id == "Copy" && !user ? "⇧⌘C" : "")
                     }
                 }
                 // v6: message actions show on hover only, their room kept so nothing jumps.

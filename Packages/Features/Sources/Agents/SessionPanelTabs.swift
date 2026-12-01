@@ -4,24 +4,29 @@ import SwiftUI
 /// The side pane's five tabs, in the mockup's order: Review, Files, Terminal, Plan, Tasks. `context` is the pane's sixth view
 /// (Context and cost, from /context or /cost); it has no tab. The chosen tab is remembered.
 enum PanelTab: String, CaseIterable, Sendable {
-    case review, files, terminal, plan, tasks, context
+    case overview, review, files, terminal, plan, tasks
 
-    static var allCases: [PanelTab] { [.review, .files, .terminal, .plan, .tasks] }
+    /// The tabs shown (v7, 2026-12-01). Plan, Tasks, context and cost live in Overview; the whole Tasks list still opens as a
+    /// view of its own from it, with no tab.
+    static var allCases: [PanelTab] { [.overview, .review, .files, .terminal] }
     /// What the Changes tab was called before v6.
     static var changes: PanelTab { .review }
 
     var title: String {
         switch self {
-        case .review: "Review"
+        case .overview: "Overview"
+        case .review: "Changes"
         case .files: "Files"
         case .terminal: "Terminal"
         case .plan: "Plan"
         case .tasks: "Tasks"
-        case .context: "Context and Cost"
         }
     }
 
-    /// ⌥⌘1 to ⌥⌘5, in tab order.
+    /// The tab that shows it: Plan is part of Overview, and Tasks lights Overview while open.
+    var shownAs: PanelTab { Self.allCases.contains(self) ? self : .overview }
+
+    /// ⌥⌘1 to ⌥⌘4, in tab order.
     var key: String { Self.allCases.firstIndex(of: self).map { "⌥⌘" + String($0 + 1) } ?? "" }
 }
 
@@ -101,43 +106,5 @@ struct TodoStrip: View {
             .accessibilityLabel("Steps: \(done) of \(items.count) done")
         }
         .background(SessionInk.row, in: coreShape(Radius.row))
-    }
-}
-
-/// The Plan tab: the plan card (progress and steps), the plan the AI proposed, then the Helpers card.
-struct PlanTab: View {
-    @Bindable var model: AgentsModel
-    let session: AgentSessionInfo
-    let entries: [TranscriptEntry]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s3) {
-            let plan = entries.reversed().compactMap { e -> String? in
-                if case .plan(_, let t) = e.kind { return t }
-                return nil
-            }.first
-            let todos = TodoStrip.latest(entries)
-            if plan == nil && todos == nil {
-                Text("No plan yet. Switch to Plan mode (⇧⇥) and the AI writes one before it edits anything.")
-                    .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
-            }
-            if let todos {
-                let done = todos.filter { $0.status == .completed }.count
-                VStack(alignment: .leading, spacing: Space.s3) {
-                    HStack(spacing: Space.s2) {
-                        Text("Plan").coreFont(size: MacTextSize.body, weight: .semibold)
-                        Text("\(done) of \(todos.count) done").coreFont(size: MacTextSize.meta).monospacedDigit()
-                            .foregroundStyle(SessionInk.text2)
-                    }
-                    CoreMeter(todos.isEmpty ? 0 : Double(done) / Double(todos.count), label: "Steps done")
-                    TodoRows(items: todos)
-                }
-                .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-                .background(SessionInk.card, in: coreShape(Radius.cardMac))
-            }
-            if let plan { PlanCard(text: plan) }
-            let helpers = SessionTask.helpers(entries)
-            if !helpers.isEmpty { HelpersCard(tasks: helpers, over: session.over) }
-        }
     }
 }

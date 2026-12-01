@@ -57,7 +57,7 @@ struct SideCard<Content: View>: View {
                 .accessibilityValue(folded ? "Folded" : "Open")
                 if let action, !folded {
                     Button(action.title, action: action.run).buttonStyle(CoreButtonStyle(.plain, size: .small))
-                        .fixedSize().help("\(action.title) (\(action.key))").keyHint(action.key)
+                        .fixedSize().help("\(action.title) (\(action.key))")
                 }
             }
             .padding(.trailing, toggleRoom ? Space.s8 + Space.s2 : 0)
@@ -73,79 +73,7 @@ struct SideCard<Content: View>: View {
     }
 }
 
-// MARK: Session
-
-/// What the session is doing now, where it runs, and its turns as a strip (each as wide as it took; click to jump).
-struct SessionCard: View {
-    @Bindable var model: AgentsModel
-    let session: AgentSessionInfo
-    let entries: [TranscriptEntry]
-    @Environment(\.sessionUI) private var ui
-    @Environment(\.corePalette) private var palette
-
-    var body: some View {
-        let waiting = model.pending.first { $0.session == session.id }
-        let st = AgentWords.status(session, waiting: waiting != nil)
-        let turns = TurnStrip.turns(entries, running: session.live && !session.idle && waiting == nil)
-        SideCard(id: "session", title: "Session", summary: st.label) {
-            VStack(alignment: .leading, spacing: Space.s3) {
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
-                        Image(systemName: st.symbol).foregroundStyle(palette.tone(st.tone).ink)
-                            .accessibilityHidden(true)
-                        Text(st.label).coreFont(size: MacTextSize.title, weight: .semibold)
-                        if let w = waiting {
-                            Text("waiting " + AgentWords.clock(ctx.date.timeIntervalSince(w.requestedAt)))
-                                .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2).monospacedDigit()
-                        }
-                    }
-                }
-                if let w = waiting {
-                    HStack(spacing: Space.s2) {
-                        Image(systemName: "terminal").foregroundStyle(SessionInk.text2)
-                        Text(w.input).coreFont(size: 12, design: .monospaced).lineLimit(1).truncationMode(.tail)
-                    }
-                    .padding(.horizontal, Space.s2).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                    .background(SessionInk.row, in: coreShape(Radius.control))
-                    .help(w.input)
-                }
-                FlowRow(spacing: Space.s1) {
-                    if let mode = SessionMode.of(session) { tag(mode.symbol, mode.title).help(mode.help) }
-                    tag(
-                        "terminal",
-                        AgentWords.toolName(session.harness) + " · " + (session.model ?? "default model"))
-                    tag("server.rack", model.runnerName(session.runner))
-                    tag("folder", session.project ?? "Fresh folder")
-                    if let b = session.branch { tag("arrow.triangle.branch", b) }
-                    if let a = session.route?.account { tag("person", model.accountNames[a] ?? "an account") }
-                }
-                if !turns.isEmpty {
-                    VStack(alignment: .leading, spacing: Space.s1) {
-                        // A long transcript loads in pages: say these are the loaded turns, not the session's first ones.
-                        let paged = model.transcripts[session.id]?.hasEarlier == true
-                        let resumed = turns.filter(\.interrupted).count
-                        Text(
-                            (paged ? "Latest \(turns.count) turns loaded" : "Turns \(turns.count)")
-                                + (resumed == 1 ? " · resumed once" : resumed > 1 ? " · resumed \(resumed) times" : "")
-                        )
-                        .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
-                        TurnStrip(turns: turns) { ui?.jumpTo = $0 }
-                    }
-                }
-                HStack {
-                    Text("Started " + session.createdAt.formatted(date: .omitted, time: .shortened))
-                    Spacer()
-                    Text("Last activity " + AgentWords.ago(session.updatedAt))
-                }
-                .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
-            }
-        }
-    }
-
-    private func tag(_ symbol: String, _ text: String) -> some View {
-        CoreChip(text.count > 28 ? String(text.prefix(27)) + "…" : text, symbol: symbol, minWidth: 0).help(text)
-    }
-}
+// MARK: Turns
 
 /// The session's turns side by side: each as wide as it took (at least a label's width), a mark where it was interrupted,
 /// the running turn's bar moving. Hover shows its time and cost; a click jumps the conversation to it.

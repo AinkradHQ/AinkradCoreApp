@@ -64,7 +64,6 @@ struct SessionSwitcher: View {
             symbol: "plus", name: "New Session", help: "Start a new AI session (⌘N)", on: false,
             action: { model.openNewSession() }, trailing: { SidebarKey("⌘N") }
         )
-        .keyHint("⌘N")
     }
 
     /// "Filter ⌥⌘F": narrows the list below as you type; Return opens the first match, Esc clears it.
@@ -90,7 +89,7 @@ struct SessionSwitcher: View {
         }
         .coreFont(size: MacTextSize.body)
         .padding(.horizontal, 10).frame(height: 32)
-        .background(ThreadInk.well, in: coreShape(8))
+        .coreFieldSurface(focused: filterFocus)
         .background {
             Button("Filter") { filterFocus = true }
                 .keyboardShortcut("f", modifiers: [.command, .option]).opacity(0).frame(width: 0, height: 0)
@@ -117,11 +116,11 @@ struct SessionSwitcher: View {
             .keyboardShortcut("r", modifiers: .command).frame(maxHeight: .infinity, alignment: .top)
         default:
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     if q.isEmpty {
                         ForEach(groups) { g in
                             groupTitle(g.day.title)
-                            ForEach(g.rows) { s in row(s, waiting: waiting, now: now) }
+                            ForEach(g.rows) { s in row(s, waiting: waiting, now: now, key: order.firstIndex(of: s.id)) }
                         }
                         if showEmpty && !empties.isEmpty {
                             HStack {
@@ -135,7 +134,7 @@ struct SessionSwitcher: View {
                         }
                     } else {
                         groupTitle(hits.isEmpty ? "No sessions match" : "\(hits.count) session\(hits.count == 1 ? "" : "s") match")
-                        ForEach(hits) { s in row(s, waiting: waiting, now: now) }
+                        ForEach(hits) { s in row(s, waiting: waiting, now: now, key: order.firstIndex(of: s.id)) }
                         SidebarPlace(
                             symbol: "magnifyingglass", name: "Search “\(q)” in conversations",
                             help: "Search inside the conversations (\(SessionShortcut.palette.label))",
@@ -166,10 +165,17 @@ struct SessionSwitcher: View {
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func row(_ s: AgentSessionInfo, waiting: Set<String>, now: Date, nothingSaid: Bool = false) -> some View {
-        SidebarRow(
+    /// `key` is the row's place in what is listed: the first nine switch with ⌘1–⌘9, as in Terminals and Projects.
+    private func row(_ s: AgentSessionInfo, waiting: Set<String>, now: Date, key: Int? = nil, nothingSaid: Bool = false)
+        -> some View
+    {
+        let n = key.flatMap { $0 < 9 ? $0 + 1 : nil }
+        return SidebarRow(
             model: model, session: s, selected: s.id == current, cursor: s.id == cursor && listFocus,
-            waiting: waiting.contains(s.id), now: now, open: { open(s.id) }, nothingSaid: nothingSaid)
+            waiting: waiting.contains(s.id), now: now, open: { open(s.id) }, nothingSaid: nothingSaid,
+            key: n.map { "⌘\($0)" }
+        )
+        .keyboardShortcut(n.map { KeyboardShortcut(KeyEquivalent(Character("\($0)")), modifiers: .command) })
     }
 
     /// The foot: older and empty sessions counted, then how many runners answer.
@@ -212,8 +218,8 @@ struct SessionSwitcher: View {
     }
 
     private func open(_ id: String) {
-        // From a page there is no conversation pane to switch: open it like a double-click does.
-        if listOpen || inboxOpen || current.isEmpty { model.openSession(id) } else { model.switchSession(from: current, to: id) }
+        // The AI Sessions pane shows it in place of the list, Needs You or the session open now.
+        model.switchSession(from: current, to: id)
     }
 
     /// ↑↓ move the highlighted row through what is listed.

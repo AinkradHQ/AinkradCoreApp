@@ -5,12 +5,16 @@ import SwiftUI
 struct ProjectCell: View {
     let name: String?
     @Environment(\.corePalette) private var palette
+    @Environment(\.coreAccent) private var accent
 
     var body: some View {
         HStack(spacing: Space.s2) {
             Text(name.map { $0.prefix(1).uppercased() } ?? "–").coreFont(size: MacTextSize.meta, weight: .bold)
                 .foregroundStyle(.white).frame(width: Space.s4 + 2, height: Space.s4 + 2)
-                .background(name.map(ProjectHeader.tint) ?? GlassInk.slate, in: coreShape(Space.s1 + 1))
+                .background(
+                    name.map { ProjectHeader.tint($0, accent: GlassInk.accent(accent)) } ?? GlassInk.slate,
+                    in: coreShape(Space.s1 + 1)
+                )
                 .accessibilityHidden(true)
             Text(name ?? "No Project").lineLimit(1).truncationMode(.tail)
         }

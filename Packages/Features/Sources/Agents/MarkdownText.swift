@@ -293,7 +293,8 @@ private struct MarkdownTable: View {
                 .coreFont(size: ThreadText.ui + 0.5)
                 .padding(.horizontal, 12).padding(.vertical, head ? 9 : 8)
                 .frame(minWidth: 90, maxWidth: .infinity, alignment: .leading)
-                .background(tone)
+                // Square bands: only the table itself is rounded (Ahmed, 2026-12-01).
+                .background(Rectangle().fill(tone))
         }
     }
 }

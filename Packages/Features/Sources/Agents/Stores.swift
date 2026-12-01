@@ -344,7 +344,10 @@ public final class SessionsStore {
 
     public init() {}
 
-    public func session(_ id: String) -> AgentSessionInfo? { items.first { $0.id == id } }
+    /// New Session before its first message (Ahmed, 2026-12-01): shown like a session, never listed, nothing on the Core yet.
+    public var draft: AgentSessionInfo?
+
+    public func session(_ id: String) -> AgentSessionInfo? { items.first { $0.id == id } ?? (draft?.id == id ? draft : nil) }
 
     /// A newer view of a session replaces it in place; a new one goes where its creation time puts it. An older reply (a POST
     /// that waited on the runner while an event already brought the session's end) never overwrites a newer view.

@@ -8,8 +8,8 @@ import SwiftUI
 struct SessionView: View {
     @Bindable var model: AgentsModel
     let sessionID: String
-    @Environment(\.corePalette)  var palette
-    @Environment(\.accessibilityReduceMotion)  var reduce
+    @Environment(\.corePalette) var palette
+    @Environment(\.accessibilityReduceMotion) var reduce
     @FocusState var paneFocus: Bool
     @FocusState var composing: Bool
     @State var jump = 0
@@ -45,7 +45,6 @@ struct SessionView: View {
     /// The other sessions show at the left only when the pane has room for them beside a readable conversation.
     static let sidebarRoom: CGFloat = 900
     static let sidebarWidth: CGFloat = ThreadMetrics.sidebar
-    @State private var keyMonitor: Any?
     @State private var clickMonitor: Any?
     /// The conversation fades in and rises 8 pt when a session opens or the sidebar switches to it.
     @State private var shown = false
@@ -89,7 +88,9 @@ struct SessionView: View {
                 .padding(ThreadMetrics.paneGap)
                 .onChange(of: PanelRules.fits(rest), initial: true) { _, now in panelRoom = now }
                 // Another pane (or a scene) changed the saved choice: follow it.
-                .onChange(of: showPanel) { _, on in if on != panelOn { withAnimation(Self.toggleMotion) { panelOn = on } } }
+                .onChange(of: showPanel) { _, on in
+                    if on != panelOn { withAnimation(Self.toggleMotion) { panelOn = on } }
+                }
             }
             // The pane holds focus when you are not writing. A live session opens with the cursor in the composer.
             .focusable()
@@ -104,14 +105,9 @@ struct SessionView: View {
                         focusSeq = seq
                     }
                 }
-                // ⌘ held shows every button's key; only the pane in front shows them.
                 let ui = ui
                 let shell = model.shell
                 let pane = AgentsModel.paneID(sessionID)
-                keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { e in
-                    MainActor.assumeIsolated { ui.track(e, active: shell.activePane == pane) }
-                    return e
-                }
                 // Wherever you click in the conversation, the cursor goes back to the message field (Ahmed, 2026-11-16):
                 // after the click lands, unless it put the cursor in another text field or selected words to copy.
                 let model = model
@@ -138,10 +134,8 @@ struct SessionView: View {
                 }
             }
             .onDisappear {
-                for m in [keyMonitor, clickMonitor].compactMap({ $0 }) { NSEvent.removeMonitor(m) }
-                keyMonitor = nil
+                if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
                 clickMonitor = nil
-                ui.showKeys = false
             }
             .retakeFocus(after: model.shell, pane: AgentsModel.paneID(sessionID)) { focusStart(s) }
             // The pane's keys step aside while a text field has the keyboard: SwiftUI hands them to the pane before the
@@ -245,7 +239,10 @@ struct SessionView: View {
             SessionNotices(model: model, session: s)
                 .readingColumn()
                 .padding(.horizontal, Space.s4).padding(.bottom, Space.s2)
-            if isFresh(s) {
+            if let words = s.id == AgentsModel.draftID ? model.draftSending : waitingFirst(s) {
+                // Sent from New Session: the message shows at once while the Core starts the session.
+                DraftSending(words: words, place: model.runnerName(s.runner), tool: AgentWords.toolName(s.harness))
+            } else if isFresh(s) {
                 // Nothing said yet: the hero holds the one field.
                 NewSessionHero(model: model, session: s, focused: $composing) { run($0, s) }
             } else {

@@ -25,7 +25,6 @@ struct FollowUpBar: View {
                 }
                 .buttonStyle(CoreQuietPressStyle(radius: 8, scale: 0.97, hoverFill: true))
                 .help("Put “\(chip.prompt)” in the message field (\(chip.id.label))")
-                .keyHint(chip.id)
             }
             Spacer(minLength: 0)
         }

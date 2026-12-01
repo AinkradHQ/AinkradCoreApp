@@ -2,9 +2,10 @@ import CoreUI
 import SwiftUI
 
 enum ProjectHeader {
-    /// A steady colour per project name, from the shared hues (amber stays for Needs You).
-    static func tint(_ name: String) -> Color {
-        let hues = [GlassInk.blue, GlassInk.green, GlassInk.slate, Color(red: 0.55, green: 0.42, blue: 0.85)]
+    /// A steady colour per project name, from the shared hues (amber stays for Needs You). `accent` is the pane's own
+    /// (the caller reads `\.coreAccent`), so an app with its own Look keeps its accent here too.
+    static func tint(_ name: String, accent: Color) -> Color {
+        let hues = [accent, GlassInk.green, GlassInk.slate, Color(red: 0.55, green: 0.42, blue: 0.85)]
         return hues[Int(name.unicodeScalars.reduce(0) { ($0 &* 31 &+ UInt32($1.value)) & 0xFFFF } % UInt32(hues.count))]
     }
 }

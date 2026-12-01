@@ -18,27 +18,6 @@ extension View {
     }
 }
 
-/// "feat/login-rate-limit +61 −3": the branch and what this session changed on it; only with a branch and changes.
-struct DockBranchLine: View {
-    let branch: String
-    let added: Int
-    let removed: Int
-
-    var body: some View {
-        HStack(spacing: Space.s3) {
-            Image(systemName: "arrow.triangle.branch").coreFont(size: MacTextSize.meta + 1).accessibilityHidden(true)
-            Text(branch).foregroundStyle(ThreadInk.ink2).lineLimit(1).truncationMode(.middle)
-            Text("+\(added)").foregroundStyle(ThreadInk.add).monospacedDigit()
-            Text("\u{2212}\(removed)").foregroundStyle(ThreadInk.del).monospacedDigit()
-            Spacer(minLength: 0)
-        }
-        .coreFont(size: MacTextSize.meta + 1).foregroundStyle(ThreadInk.ink3)
-        .padding(.horizontal, Space.s2)
-        .help("The branch this AI session works on, and the lines it has added and removed")
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// The AI session's own steps as one line: "<current step> · 4 of 5" and a thin bar.
 struct DockTodo: View {
     let items: [TodoItem]
@@ -54,7 +33,8 @@ struct DockTodo: View {
             coreShape(2).fill(ThreadInk.well2).frame(width: 120, height: 3)
                 .overlay(alignment: .leading) {
                     GeometryReader { g in
-                        coreShape(2).fill(ThreadInk.ink2).frame(width: g.size.width * CGFloat(done) / CGFloat(max(items.count, 1)))
+                        coreShape(2).fill(ThreadInk.ink2).frame(
+                            width: g.size.width * CGFloat(done) / CGFloat(max(items.count, 1)))
                     }
                 }
         }
@@ -83,7 +63,10 @@ struct DockContextWarning: View {
                 }
             }
             .buttonStyle(CoreButtonStyle(.plain, size: .small)).disabled(!enabled)
-            .help(enabled ? "Summarise the conversation to free context (⇧⌘K)" : "Compact: this AI session can't take messages now")
+            .help(
+                enabled
+                    ? "Summarise the conversation to free context (⇧⌘K)"
+                    : "Compact: this AI session can't take messages now")
             Spacer(minLength: Space.s3)
             coreShape(2).fill(ThreadInk.well2).frame(width: 140, height: 4)
                 .overlay(alignment: .leading) {

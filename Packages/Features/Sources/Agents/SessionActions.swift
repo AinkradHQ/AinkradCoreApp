@@ -53,7 +53,7 @@ struct SessionActions: View {
     @ViewBuilder private var findButton: some View {
         if let find {
             CoreIconButton(symbol: "magnifyingglass", label: "Find in this conversation", action: find)
-                .help("Find in this conversation (⌘F)").keyHint(.find)
+                .help("Find in this conversation (⌘F)")
         }
     }
 
@@ -61,7 +61,7 @@ struct SessionActions: View {
     @ViewBuilder private var keysButton: some View {
         if let ui {
             CoreIconButton(symbol: "keyboard", label: "Keyboard shortcuts") { ui.shortcuts.toggle() }
-                .help("Show every keyboard shortcut of this screen (⌘/)").keyHint(.shortcuts)
+                .help("Show every keyboard shortcut of this screen (⌘/)")
         }
     }
 
@@ -87,7 +87,6 @@ struct SessionActions: View {
             .help(
                 "End Session… (⇧⌘E): asks first, then the tool exits and the transcript stays. Esc stops only the current turn."
             )
-            .keyHint(.endSession)
         } else if session.state != .lost {
             if session.stoppedByBudget {
                 Button("Raise Budget…") { model.raiseBudget(session) }
@@ -99,14 +98,13 @@ struct SessionActions: View {
             if case .succeeded? = session.outcome {
                 Button(action: { model.wake(session.id) }) { Label("Wake", systemImage: "alarm") }
                     .buttonStyle(CoreButtonStyle(.secondary, size: .small)).environment(\.coreKeycap, "W")
-                    .help("Bring the process back on its runner, with the same conversation (W)").keyHint("W")
+                    .help("Bring the process back on its runner, with the same conversation (W)")
             }
             Button(action: { model.startAgain(session.id) }) {
                 Label("Start Again", systemImage: "arrow.clockwise")
             }
             .buttonStyle(CoreButtonStyle(.prominent, size: .small)).environment(\.coreKeycap, "R")
             .help("Start a new AI session with the same first message and runner. This one stays as it is (R)")
-            .keyHint("R")
         }
     }
 
@@ -122,7 +120,7 @@ struct SessionActions: View {
             CoreIconButton(symbol: "terminal", label: "Terminal") {
                 model.host?.openTerminal(on: session.runner, session: session.id)
             }
-            .help(help).keyHint(.terminal).accessibilityIdentifier("session-terminal-here")
+            .help(help).accessibilityIdentifier("session-terminal-here")
         } else {
             Button {
                 model.host?.openTerminal(on: session.runner, session: session.id)
@@ -130,7 +128,7 @@ struct SessionActions: View {
                 Label("Terminal", systemImage: "terminal").lineLimit(1).frame(maxWidth: stacked ? .infinity : nil)
             }
             .buttonStyle(CoreButtonStyle(.secondary, size: .medium))
-            .help(help).keyHint(.terminal).accessibilityIdentifier("session-terminal-here")
+            .help(help).accessibilityIdentifier("session-terminal-here")
         }
     }
 
@@ -166,7 +164,6 @@ struct SessionActions: View {
             .contentShape(coreShape(small ? Radius.chip : Radius.control))
         }
         .help("Open In… (⇧⌘O): reveal the folder in Finder, open it in an editor, or copy it")
-        .keyHint(.openIn)
         .accessibilityIdentifier("session-open-in")
     }
 

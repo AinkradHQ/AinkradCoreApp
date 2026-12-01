@@ -34,7 +34,7 @@ struct TerminalTab: View {
                 } label: {
                     Label("Open a Terminal Here", systemImage: "terminal")
                 }
-                .buttonStyle(CoreButtonStyle(.secondary, size: .small)).keyHint(.terminal)
+                .buttonStyle(CoreButtonStyle(.secondary, size: .small))
                 .environment(\.coreKeycap, SessionShortcut.terminal.label)
                 Spacer(minLength: 0)
             }

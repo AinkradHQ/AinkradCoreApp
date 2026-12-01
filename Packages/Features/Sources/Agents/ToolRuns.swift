@@ -226,7 +226,6 @@ struct ToolRunHeader: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(open ? "Fold these steps (⌥⌘← folds them all)" : "Show each step (⌥⌘→ opens them all)")
         .accessibilityLabel(ToolStep.summary(steps))
-        .keyHint(open ? .collapseSteps : .expandSteps)
     }
 
     private func line(lead: String, rest: String, bad: String = "") -> some View {

@@ -46,6 +46,8 @@ struct ComposerView: View {
     @Environment(\.coreAccent) private var paneAccent
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
+    /// The start screen's field: two lines tall before anything is typed, so the task has room.
+    var roomy = false
     var focused: FocusState<Bool>.Binding
     /// A session shortcut pressed while typing (`SessionShortcut`): true when the session took it.
     var command: (SessionShortcut) -> Bool = { _ in false }
@@ -91,10 +93,14 @@ struct ComposerView: View {
     var questions: [AgentQuestion]? { asking.flatMap(AgentQuestion.parse) }
     var placeholder: String {
         guard enabled else { return ConversationWords.placeholder(session) }
-        if asking != nil { return questions == nil ? "Answer above, or type to queue a message" : "Or type your own answer" }
+        if asking != nil {
+            return questions == nil ? "Answer above, or type to queue a message" : "Or type your own answer"
+        }
         if running { return "Add to the queue, or steer…" }
         // Nothing said yet: the start screen's field asks for the task itself.
-        let said = model.transcripts[session.id]?.entries.contains { if case .user = $0.kind { true } else { false } } ?? true
+        let said =
+            model.transcripts[session.id]?.entries.contains { if case .user = $0.kind { true } else { false } }
+            ?? (session.id != AgentsModel.draftID)
         return said ? "Reply… @ for files, / for commands" : "Describe the task…   @ for files, / for commands"
     }
     var typing: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -110,7 +116,7 @@ struct ComposerView: View {
                 Label(placeholder, systemImage: "lock")
                     .coreFont(size: MacTextSize.body).foregroundStyle(palette.text2)
                     .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(ThreadInk.raise, in: coreShape(16))
+                    .background(GlassInk.well, in: coreShape(16))
             }
             .frame(maxWidth: ComposerDock.width).frame(maxWidth: .infinity)
             .padding(.horizontal, 24).padding(.bottom, ComposerDock.bottom)
@@ -129,9 +135,6 @@ struct ComposerView: View {
             ConversationWords.context(used: $0, window: ContextWindow.tokens(model: session.model)).fill
         }
         return VStack(alignment: .leading, spacing: ComposerDock.gap) {
-            if let b = session.branch, changes.added + changes.removed > 0 {
-                DockBranchLine(branch: b, added: changes.added, removed: changes.removed)
-            }
             // The AI session's own steps, one line above the box.
             if let todos = TodoStrip.items(model.transcripts[session.id]?.entries ?? []) { DockTodo(items: todos) }
             if let ctx, ctx >= ComposerDock.warnFrom {
@@ -141,10 +144,17 @@ struct ComposerView: View {
             if let n = model.notices[session.id] {
                 CoreNotice(symbol: n.symbol, title: n.title, text: n.detail, tone: n.tone)
             }
-            box(on)
+            // Where the session works, on a narrower strip joined to the top of the box (Ahmed, 2026-12-01); the start
+            // screen has its own tray under the field instead.
+            VStack(spacing: 0) {
+                if !roomy && session.id != AgentsModel.draftID {
+                    SessionPlaceStrip(model: model, session: session, changes: changes) { _ = command(.review) }
+                }
+                box(on)
+            }
         }
         .frame(maxWidth: ComposerDock.width).frame(maxWidth: .infinity)
-        .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, ComposerDock.bottom)
+        .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, roomy ? 0 : ComposerDock.bottom)
         .task(id: mention?.dir) {
             if let m = mention { await model.listFolder(session.id, dir: m.dir) }
         }
@@ -161,7 +171,8 @@ struct ComposerView: View {
     func box(_ on: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if asking != nil {
-                PinnedApprovals(model: model, session: session, question: $question, typed: text, answer: answerQuestion)
+                PinnedApprovals(
+                    model: model, session: session, question: $question, typed: text, answer: answerQuestion)
             }
             QueuedStack(model: model, session: session)
             if !files.isEmpty { attachmentsRow.padding(.horizontal, 10).padding(.top, 8) }
@@ -173,10 +184,11 @@ struct ComposerView: View {
                     text: draft, focused: focused, enabled: enabled,
                     font: AgentPrefs.shared.nsFont(
                         size: MacTextSize.scaled(15, by: TextSizePrefs.shared.scale * AgentPrefs.shared.textScale)),
-                    minHeight: 28, maxHeight: Space.s8 * 5, keys: keys, onFiles: add)
+                    minHeight: roomy ? 52 : 28, maxHeight: Space.s8 * 5, keys: keys, onFiles: add)
             }
             .coreFont(size: 15)
-            .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 6).frame(minHeight: 46, alignment: .topLeading)
+            .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 6).frame(
+                minHeight: roomy ? 70 : 46, alignment: .topLeading)
             if over {
                 CoreFieldError(
                     "Too long to send (\(coreDecimal(Double(bytes) / 1024, 1)) of 16 KB). Shorten it or attach it as a file."
@@ -200,7 +212,7 @@ struct ComposerView: View {
         }
         .padding(4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ThreadInk.raise, in: coreShape(16))
+        .coreFieldSurface(focused: on, radius: 16)
         .animation(Motion.out(Motion.hover), value: on)
         .contentShape(coreShape(16))
         .onTapGesture { if enabled { focused.wrappedValue = true } }
@@ -278,8 +290,11 @@ struct ComposerView: View {
             } else if !mentionEntries.isEmpty, let m = mention {
                 MentionPicker(
                     entries: mentionEntries, pick: min(pick, mentionEntries.count - 1),
-                    place: [session.project.map { $0.split(separator: "/").last.map(String.init) ?? $0 }, m.dir.isEmpty ? nil : m.dir]
-                        .compactMap { $0 }.joined(separator: "/"),
+                    place: [
+                        session.project.map { $0.split(separator: "/").last.map(String.init) ?? $0 },
+                        m.dir.isEmpty ? nil : m.dir,
+                    ]
+                    .compactMap { $0 }.joined(separator: "/"),
                     changed: model.filesTouched(session.id).map(\.path), dir: m.dir, choose: take)
             }
         }
@@ -302,7 +317,6 @@ struct ComposerView: View {
         CoreIconButton(symbol: "paperclip", label: "Attach Files") { attach() }
             .disabled(!enabled)
             .help(enabled ? "Attach Files (⇧⌘A)" : "Attach Files: this AI session can't take messages now")
-            .keyHint(.attach)
     }
 
     /// The right of the row follows what is happening (mockup `running.png`, `queue.png`): the accent send square; Stop with the
@@ -332,12 +346,13 @@ struct ComposerView: View {
     func goButton(_ act: ComposerAction) -> some View {
         let ready = enabled && (act == .send || act == .queue)
         // The app's own prominent button (the accent tile); dimmed by CoreUI while there is nothing to send.
-        return Button { submit() } label: {
+        return Button {
+            submit()
+        } label: {
             Image(systemName: "arrow.up").font(.system(size: 13, weight: .semibold)).frame(width: 14)
         }
         .buttonStyle(CoreButtonStyle(.prominent, size: .small))
         .disabled(!ready)
-        .keyHint(ready ? "⏎" : "")
         .help(enabled ? act.help : placeholder)
         .accessibilityLabel(act.name)
         .id(ready)
@@ -360,10 +375,12 @@ struct ComposerView: View {
             CoreDropdown(
                 items: modelItems(), isPresented: Binding(get: { ui?.modelMenu ?? false }, set: { ui?.modelMenu = $0 })
             ) { label }
-                .help("Model and Effort (⇧⌘M): \(name)\(effort ? ", " + Effort.title(session.effort) + " effort" : "")")
-                .keyHint(.model)
+            .help("Model and Effort (⇧⌘M): \(name)\(effort ? ", " + Effort.title(session.effort) + " effort" : "")")
         } else {
-            label.help("\(name)" + (enabled ? ": this tool has no switch the app can send" : ": this AI session can't take messages now"))
+            label.help(
+                "\(name)"
+                    + (enabled
+                        ? ": this tool has no switch the app can send" : ": this AI session can't take messages now"))
         }
     }
 

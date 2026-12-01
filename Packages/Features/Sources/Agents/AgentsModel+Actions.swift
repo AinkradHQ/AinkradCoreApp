@@ -61,6 +61,7 @@ extension AgentsModel {
     public static let messageLimit = 16 * 1024
 
     public func send(_ id: String) async {
+        if id == Self.draftID, canSend(id) { return await sendDraft() }
         guard let api, canSend(id) else { return }
         let text = drafts[id] ?? ""
         let files = attachments[id] ?? []

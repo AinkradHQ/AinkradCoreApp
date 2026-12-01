@@ -80,42 +80,6 @@ struct TaskSquare: View {
     }
 }
 
-/// The Plan tab's Helpers card: one line per helper with its state at the right.
-struct HelpersCard: View {
-    let tasks: [SessionTask]
-    let over: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s2) {
-            HStack(spacing: Space.s2) {
-                Text("Helpers").coreFont(size: MacTextSize.body, weight: .semibold)
-                Text("\(tasks.count)").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
-            }
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                VStack(alignment: .leading, spacing: Space.s2) {
-                    ForEach(tasks) { t in
-                        HStack(spacing: Space.s2) {
-                            TaskSquare(ok: t.ok, over: over)
-                            Text(t.title).coreFont(size: MacTextSize.body).lineLimit(1).truncationMode(.tail)
-                            Spacer(minLength: Space.s2)
-                            Text(state(t, ctx.date)).coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
-                                .monospacedDigit().lineLimit(1).fixedSize()
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-            }
-        }
-        .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-        .background(SessionInk.card, in: coreShape(Radius.cardMac))
-    }
-
-    private func state(_ t: SessionTask, _ now: Date) -> String {
-        if t.ok == nil { return over ? "Stopped" : "Working · " + AgentWords.clock(max(0, now.timeIntervalSince(t.at))) }
-        return t.ok == true ? "Done" + (t.ms.map { " in " + ConversationWords.took($0 / 1000) } ?? "") : "Failed"
-    }
-}
-
 /// The Tasks tab: "Running in this session · N", one card per helper, background shell and monitor. Opening a helper shows its
 /// brief and what it reported.
 struct TasksTab: View {

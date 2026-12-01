@@ -85,6 +85,12 @@ public final class AgentsModel {
     var queueHeld: Set<String> = []
     /// A new session is being started (⌘N, Ask AI): a second press while it is in flight is ignored (F-35).
     @ObservationIgnored var starting = false
+    /// The words of the draft's first Send while the Core starts its session: the screen shows them at once (2026-12-01:
+    /// the New Session screen stayed put for seconds after Send).
+    var draftSending: String?
+    /// Sessions started from New Session with their first message: never shown as an empty start screen, even before
+    /// the Core's transcript has the message (it flashed back to "What should we work on?", 2026-12-01).
+    var startedWithWords: [String: String] = [:]
     /// Sessions whose title was looked for already, so a row scrolling in again does not ask again (F-20).
     @ObservationIgnored var titleTried: Set<String> = []
     /// Sessions whose first-prompt lookup has come back (found or not): observed, but written once per batch, so a sidebar

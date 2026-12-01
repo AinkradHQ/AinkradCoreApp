@@ -14,9 +14,6 @@ enum SessionInk {
     private static func ink(_ a: Double) -> Color { hex(0x1F1E1B, a) }
     private static func light(_ a: Double) -> Color { .white.opacity(a) }
 
-    static let page = GlassInk.adaptive(hex(0x262624), day: hex(0xFAF9F5))
-    /// The sidebar and the side panel, floating over the page.
-    static let chrome = GlassInk.adaptive(hex(0x1F1F1D, 0.86), day: hex(0xF1EFE8, 0.82))
     static let text = GlassInk.primary
     static let text2 = GlassInk.secondary
     static let hover = GlassInk.well
@@ -30,17 +27,11 @@ enum SessionInk {
     static let card = GlassInk.well
     static let code = GlassInk.adaptive(.black.opacity(0.22), day: ink(0.045))
     /// The floating stack at the bottom (approval and composer).
-    static let float = GlassInk.adaptive(hex(0x32322F, 0.92), day: light(0.9))
-    static let floatShadow = GlassInk.adaptive(.black.opacity(0.35), day: hex(0x3C321E, 0.10))
-    /// Graphite: the one filled button colour (send, stop, approve).
-    static let ink = GlassInk.adaptive(hex(0xECEAE3), day: hex(0x2A2925))
-    static let onInk = GlassInk.adaptive(hex(0x1F1E1B), day: hex(0xFAF9F5))
+    static let float = GlassInk.adaptive(hex(0x26272C, 0.94), day: light(0.92))  // neutral, not warm (2026-12-01)
+    static let floatShadow = GlassInk.adaptive(.black.opacity(0.35), day: hex(0x0F172A, 0.10))
+    /// Strong ink for bars and marks (the Look's primary text colour).
+    static let ink = GlassInk.primary
     static let bad = GlassInk.redInk
-    /// Behind the conversation by day: a little paper over the Look, so words never sit on bare wallpaper (review
-    /// 2026-11-16: secondary text read at about 2:1); none by night, where the dark Look already carries it.
-    static let backing = GlassInk.adaptive(.clear, day: hex(0xFAF9F5, 0.55))
-    /// Kept for the old call sites: no lift.
-    static let lift = Color.clear
 }
 
 extension View {

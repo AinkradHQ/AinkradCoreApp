@@ -58,12 +58,12 @@ struct PanelV5Tests {
     }
 
     @Test @MainActor func tabsKeepTheMockupsOrderAndKeys() {
-        #expect(PanelTab.allCases.map(\.title) == ["Review", "Files", "Terminal", "Plan", "Tasks"])
-        #expect(PanelTab.allCases.map(\.key) == ["⌥⌘1", "⌥⌘2", "⌥⌘3", "⌥⌘4", "⌥⌘5"])
-        #expect(PanelRules.tab(forDigit: 3) == .terminal)
-        #expect(PanelRules.tab(forDigit: 5) == .tasks)
-        #expect(SessionShortcut.tabFiles.label == "⌥⌘2")
-        #expect(SessionShortcut.match("2", [.command, .option]) == .tabFiles)
+        #expect(PanelTab.allCases.map(\.title) == ["Overview", "Changes", "Files", "Terminal"])
+        #expect(PanelTab.allCases.map(\.key) == ["⌥⌘1", "⌥⌘2", "⌥⌘3", "⌥⌘4"])
+        #expect(PanelRules.tab(forDigit: 4) == .terminal)
+        #expect(PanelRules.tab(forDigit: 5) == nil)
+        #expect(SessionShortcut.tabFiles.label == "⌥⌘3")
+        #expect(SessionShortcut.match("3", [.command, .option]) == .tabFiles)
         #expect(SessionShortcut.match("2", .option) == .followUp2)
     }
 

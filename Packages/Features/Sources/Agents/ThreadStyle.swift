@@ -11,19 +11,24 @@ enum ThreadInk {
     }
     private static func pair(_ night: UInt32, _ day: UInt32) -> Color { GlassInk.adaptive(hex(night), day: hex(day)) }
 
-    static let ground = pair(0x0C0D0F, 0xDFE2E7)
     static let pane = pair(0x15161A, 0xF7F8FA)
-    static let raise = pair(0x1D1E23, 0xFFFFFF)
-    static let well = pair(0x25262C, 0xEEF0F3)
-    static let well2 = pair(0x2E2F36, 0xE4E6EB)
-    static let code = pair(0x111215, 0xF1F2F5)
-    static let ink = pair(0xECECEF, 0x15171C)
-    static let ink2 = pair(0xA4A6AE, 0x5A5E68)
-    static let ink3 = pair(0x6E7079, 0x9296A0)
-    static let amber = pair(0xE8B04A, 0xB97A0C)
-    static let add = pair(0x62C98F, 0x1B8A4E)
-    static let del = pair(0xEE7B7B, 0xC63A3A)
-    static let bad = pair(0xEF6B6B, 0xCC3A3A)
+    // Cards and wells are the design system's translucent wells, not solid greys (Ahmed, 2026-12-01: "very dark, not our
+    // design system"): raise = a card, well = a step up (selected, inner), well2 = a step more, code = a quiet inset.
+    static let raise = GlassInk.well
+    static let well = GlassInk.wellHover
+    static let well2 = GlassInk.adaptive(.white.opacity(0.18), day: Color.black.opacity(0.09))
+    static let code = GlassInk.adaptive(.black.opacity(0.18), day: Color.black.opacity(0.035))
+    // Text and status follow the design system (Ahmed, 2026-12-01: "enhance the colours in every theme and wallpaper").
+    // Fixed greys fell to about 2.5:1 on light glass and tinted wallpapers; these are the Look's own ink at three
+    // strengths, so they move with Day/Night and whatever shows through the pane. The third level is the least that
+    // still reads 4.5:1 over the panes (white 55 % at night, day ink 58 % by day).
+    static let ink = GlassInk.primary
+    static let ink2 = GlassInk.secondary
+    static let ink3 = GlassInk.adaptive(.white.opacity(0.55), day: hex(0x0F172A, 0.58))
+    static let amber = GlassInk.amberInk
+    static let add = GlassInk.green
+    static let del = GlassInk.redInk
+    static let bad = GlassInk.redInk
     static let hover = GlassInk.adaptive(.white.opacity(0.05), day: .black.opacity(0.04))
     static let scrim = GlassInk.adaptive(.black.opacity(0.45), day: hex(0x141820, 0.18))
     /// The user's chosen Look accent (never hard-coded blue).
@@ -113,7 +118,9 @@ struct ThreadAction: View {
 
     var body: some View {
         Button(title, action: action)
-            .buttonStyle(CoreButtonStyle(kind == .primary ? .prominent : kind == .quiet ? .plain : .secondary, size: .small))
+            .buttonStyle(
+                CoreButtonStyle(kind == .primary ? .prominent : kind == .quiet ? .plain : .secondary, size: .small)
+            )
             .environment(\.coreKeycap, key)
             .disabled(!enabled)
     }

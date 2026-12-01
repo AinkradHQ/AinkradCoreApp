@@ -39,11 +39,11 @@ struct PlanCard: View {
                 HStack(spacing: Space.s2) {
                     Button("Change Plan…", action: actions.change)
                         .buttonStyle(CoreButtonStyle(.plain, size: .medium)).environment(\.coreKeycap, "⇧⌘⏎")
-                        .help("Write what to change in the plan (⇧⌘⏎)").keyHint(.changePlan)
+                        .help("Write what to change in the plan (⇧⌘⏎)")
                     Spacer(minLength: 0)
                     Button("Go Ahead", action: actions.goAhead)
                         .buttonStyle(CoreButtonStyle(.prominent, size: .medium)).environment(\.coreKeycap, "⌘⏎")
-                        .help("Approve the plan: the AI starts building it (⌘⏎)").keyHint(.goAhead)
+                        .help("Approve the plan: the AI starts building it (⌘⏎)")
                 }
             }
         }
