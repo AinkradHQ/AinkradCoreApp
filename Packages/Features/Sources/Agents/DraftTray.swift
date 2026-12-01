@@ -315,13 +315,18 @@ struct SessionPlaceStrip: View {
                 model.projectName(session).map(PathWords.short) ?? "Fresh Folder",
                 help: session.repo ?? session.folder ?? "A new, empty folder on the runner")
             if let b = session.branch {
+                // Lazy worktrees (2026-12-01): a project's repos start on their base branch and each moves onto the
+                // session's branch when it first changes; the chip counts the ones that have.
+                let git = model.repoStates[session.id] ?? [:]
+                let worktrees = git.values.filter { $0.branch == b }.count
+                let none = session.projectID != nil && !git.isEmpty && worktrees == 0
                 CoreDropdown(items: worktreeItems(b)) {
                     HStack(spacing: Space.s1 + 2) {
                         Image(systemName: "arrow.triangle.branch").coreFont(size: 11.5).accessibilityHidden(true)
-                        Text(BranchWords.friendly(b)).coreFont(size: 12, weight: .medium).lineLimit(1)
-                            .truncationMode(.middle)
-                        if session.repos.count > 1 {
-                            Text("· \(session.repos.count) repos").foregroundStyle(ThreadInk.ink3)
+                        Text(none ? "No worktree yet" : BranchWords.friendly(b)).coreFont(size: 12, weight: .medium)
+                            .lineLimit(1).truncationMode(.middle)
+                        if worktrees > 1 {
+                            Text("· \(worktrees) worktrees").foregroundStyle(ThreadInk.ink3)
                         }
                         if changes.added + changes.removed > 0 {
                             Text("+\(changes.added)").foregroundStyle(ThreadInk.add)
@@ -335,7 +340,10 @@ struct SessionPlaceStrip: View {
                     .background(over ? GlassInk.well : .clear, in: coreShape(Radius.chip))
                     .contentShape(Rectangle()).onHover { over = $0 }
                 }
-                .help("The session's worktree, branch \(b)")
+                .help(
+                    none
+                        ? "Each repo starts on its base branch; the session's work moves to \(b) when it changes one"
+                        : "The session's worktree, branch \(b)")
             }
             Spacer(minLength: Space.s2)
             fact("server.rack", model.runnerName(session.runner), help: "Runs on \(model.runnerName(session.runner))")
@@ -358,7 +366,10 @@ struct SessionPlaceStrip: View {
     private func worktreeItems(_ branch: String) -> [CoreDropdownItem] {
         let git = model.repoStates[session.id] ?? [:]
         var items = session.repos.map { r in
-            CoreDropdownItem(r, symbol: "shippingbox", note: git[r]?.words) { command(.tabFiles) }
+            let g = git[r]
+            let note = g.map { ($0.branch == branch ? "worktree · " : "") + $0.words }
+            let symbol = g?.branch == branch ? "arrow.triangle.branch" : "shippingbox"
+            return CoreDropdownItem(r, symbol: symbol, note: note) { command(.tabFiles) }
         }
         let changed = changes.added + changes.removed > 0 || git.values.contains(where: \.hasWork)
         items += [
