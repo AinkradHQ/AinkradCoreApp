@@ -36,7 +36,8 @@ struct ScopeBar: View {
         // One row, as the mockup: the scope, then the count and the bulk actions only when there is something to review.
         HStack(spacing: Space.s2) {
             CoreSegmented(
-                "Changes", segments: ChangeScope.shown.filter { $0.unavailable == nil }.map { CoreSegment($0, $0.title) },
+                "Changes",
+                segments: ChangeScope.shown.filter { $0.unavailable == nil }.map { CoreSegment($0, $0.title) },
                 selection: $scope, compact: true
             )
             .fixedSize()
@@ -68,7 +69,8 @@ struct CommitBox: View {
             CoreTextField("", placeholder: model.title(session), text: $message)
             HStack(spacing: Space.s2) {
                 Button("Commit") { ask("Commit the changes with the message \"\(title)\".") }
-                    .buttonStyle(CoreButtonStyle(.secondary, size: .small)).help("Ask the AI to commit with this message")
+                    .buttonStyle(CoreButtonStyle(.secondary, size: .small)).help(
+                        "Ask the AI to commit with this message")
                 Button("Push") { ask("Push the branch.") }.buttonStyle(CoreButtonStyle(.plain, size: .small))
                     .help("Ask the AI to push the branch")
                 Spacer(minLength: 0)
@@ -129,5 +131,30 @@ struct ChangeSummary: View {
             .accessibilityLabel("\(files.count) files, \(added) lines added, \(removed) removed")
         }
         .padding(.horizontal, Space.s1)
+    }
+}
+
+/// A project's session works in several repos side by side, one folder each (`AgentSessionInfo.repos`): its changes,
+/// filed under the repo whose folder holds them, in the repos' order. A path under no repo folder goes last, with no repo.
+enum RepoGroups {
+    struct Group: Identifiable {
+        let repo: String?
+        var files: [FileTouch]
+        var id: String { repo ?? "" }
+        var added: Int { files.map(\.added).reduce(0, +) }
+        var removed: Int { files.map(\.removed).reduce(0, +) }
+    }
+
+    static func split(_ files: [FileTouch], repos: [String]) -> [Group] {
+        guard !repos.isEmpty else { return [Group(repo: nil, files: files)] }
+        var by: [String?: [FileTouch]] = [:]
+        for f in files { by[repo(of: f.path, in: repos), default: []].append(f) }
+        return (repos.map(Optional.some) + [nil]).compactMap { r in by[r].map { Group(repo: r, files: $0) } }
+    }
+
+    /// The repo whose folder is a component of `path` ("api/src/a.rs", "/…/0/api/src/a.rs").
+    static func repo(of path: String, in repos: [String]) -> String? {
+        let parts = path.split(separator: "/").map(String.init)
+        return parts.dropLast().first { repos.contains($0) }
     }
 }
