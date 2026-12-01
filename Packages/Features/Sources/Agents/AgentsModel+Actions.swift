@@ -285,8 +285,14 @@ extension AgentsModel {
     }
 
     /// Starts a session. The error comes back as words for the sheet; nothing is half done.
-    public func create(_ new: NewAgentSession) async -> InlineNotice? {
+    /// Every way of starting a session comes here (New Session's sheet, the launcher's Ask AI, a project's Start, Start
+    /// Again). The words go as the session's first message, not as the Core's start prompt: a prompt is kept out of the
+    /// transcript, so the conversation never showed it (2026-12-01). See `sendFirst`.
+    public func create(_ request: NewAgentSession) async -> InlineNotice? {
         guard let api else { return InlineNotice(title: "Connect to a Core first.") }
+        let words = request.prompt
+        var new = request
+        new.prompt = ""
         do {
             let s = try await elevated(
                 "Start \(AgentWords.toolName(new.harness)) on \(new.runner.map(runnerName) ?? "the Core")."
@@ -294,9 +300,10 @@ extension AgentsModel {
                 try await api.create(new)
             }
             sessions.upsert(s)
-            if let t = AgentWords.title(prompt: new.prompt) { titles[s.id] = t }
+            if let t = AgentWords.title(prompt: words) { titles[s.id] = t }
             openSession(s.id)
             shell.showToast("AI session started")
+            if !words.isEmpty { Task { [weak self] in await self?.sendFirst(s.id, words: words, files: []) } }
             return nil
         } catch {
             if let e = CoreError.unwrapping(error) {

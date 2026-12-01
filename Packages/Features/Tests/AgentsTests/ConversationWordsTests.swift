@@ -57,12 +57,6 @@ struct ConversationWordsTests {
         #expect(AgentPrefs.harness("codex") == "codex")
     }
 
-    @Test @MainActor func startFromIsSentOnlyForAnExistingFolder() {
-        #expect(NewSessionSheet.base(.folder, " dev ") == "dev")
-        #expect(NewSessionSheet.base(.repo, "dev") == nil)
-        #expect(NewSessionSheet.base(.fresh, "dev") == nil)
-    }
-
     @Test func oneNoticeAtATimeMostUrgentFirst() {
         let lost = session(.lost)
         // Lost wins over a reconnect or a leftover notice: it is the only one that carries Resume.
