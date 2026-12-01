@@ -142,26 +142,31 @@ extension AgentsModel {
         }()
         guard let id else { return }
         if let t = AgentWords.title(prompt: words) { titles[id] = t }
-        startedWithWords[id] = words
         drafts[Self.draftID] = nil
         attachments[Self.draftID] = nil
         DraftStore.save(Self.draftID, "")
         sessions.draft = nil
+        startedWithWords[id] = words
+        openSession(id)
+        await sendFirst(id, words: words, files: files)
+    }
+
+    /// The first message of a session just started: shown at once as sent (`startedWithWords`), and sent once the
+    /// session is on its runner. "starting" is not enough: the Core refuses a message then ("the session is not on its
+    /// runner yet", 2026-12-01). Up to three minutes, as a project's repos are cloned first, asking the Core every 5 s in
+    /// case the live feed missed the change; a session that ends meanwhile stops the wait. Not sent: the words go back to
+    /// the field and the reason says why.
+    func sendFirst(_ id: String, words: String, files: [URL]) async {
+        startedWithWords[id] = words
         drafts[id] = words
         attachments[id] = files
-        openSession(id)
-        // The first message goes once the session is on its runner: "starting" is not enough, the Core refuses a message
-        // then ("the session is not on its runner yet", 2026-12-01). Up to three minutes, as a project's repos are cloned
-        // first; a session that ends or fails meanwhile stops the wait.
         for tick in 0..<360 {
-            // Every 5 s ask the Core too, in case the live feed missed the change.
             if tick % 10 == 9, let api, let fresh = try? await api.session(id) { sessions.upsert(fresh) }
             guard let st = sessions.session(id)?.state else { break }
             if st == .waiting || st == .running || !(sessions.session(id)?.live ?? false) { break }
             try? await Task.sleep(for: .milliseconds(500))
         }
         if let st = sessions.session(id)?.state, st == .waiting || st == .running, canSend(id) { await send(id) }
-        // Sent: the transcript shows it from here. Not sent: the words are back in the field and the reason says why.
         if drafts[id]?.isEmpty == false || attachments[id]?.isEmpty == false {
             startedWithWords[id] = nil
             if notices[id] == nil {

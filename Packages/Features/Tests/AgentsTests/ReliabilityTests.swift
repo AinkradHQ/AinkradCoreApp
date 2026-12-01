@@ -231,9 +231,17 @@ struct ReliabilityTests {
         #expect(await until { api.calls.contains("create") })
         #expect(await until { m.sessions.items.contains { $0.id.hasPrefix("as_new") } })
         let made = m.sessions.items.first { $0.id.hasPrefix("as_new") }!
-        let page = try? await api.transcript(made.id, after: 0, limit: 10)
-        let first = page?.entries.compactMap { e -> String? in if case .user(let t) = e.kind { t } else { nil } }.first
-        #expect(first == "the first prompt")
+        // The words go as the new session's first message once it is up (2026-12-01), not as its start prompt.
+        func first() async -> String? {
+            let page = try? await api.transcript(made.id, after: 0, limit: 10)
+            return page?.entries.compactMap { e -> String? in if case .user(let t) = e.kind { t } else { nil } }.first
+        }
+        var said: String?
+        for _ in 0..<50 where said == nil {
+            said = await first()
+            if said == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        #expect(said == "the first prompt")
     }
 
     @Test func openingAnUnknownSessionReadsItFirstAndSaysWhenItCannot() async {

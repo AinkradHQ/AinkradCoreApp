@@ -1,8 +1,8 @@
 import CoreUI
 import SwiftUI
 
-/// New AI session (advanced, ai-sessions-2026-11-12 new-advanced): tool, runner, model, where it works (fresh folder, an
-/// existing folder, or a repo and branch) and the order of accounts. No first message is needed: the session opens live and waits, like the CLI. The Core refuses a runner that
+/// New AI session (advanced, ai-sessions-2026-11-12 new-advanced): tool, runner, model, where it works (a fresh folder
+/// or a repo by URL and a branch) and the order of accounts. No first message is needed: the session opens live and waits, like the CLI. The Core refuses a runner that
 /// cannot run it, and the refusal shows here in place.
 struct NewSessionSheet: View {
     @Bindable var model: AgentsModel
@@ -11,26 +11,24 @@ struct NewSessionSheet: View {
     @State private var runnerID: String?
     @State private var llm = ""
     @State private var place = Place.fresh
-    @State private var folder = ""
     @State private var repo = ""
     @State private var branch = ""
-    @State private var base = ""
     @State private var chainID: Int64?
     @State private var notice: InlineNotice?
     @State private var busy = false
-    @State private var folderTouched = false
     @State private var repoTouched = false
     @Environment(\.corePalette) private var palette
 
-    enum Place: String, CaseIterable, Sendable { case fresh, folder, repo }
+    enum Place: String, CaseIterable, Sendable { case fresh, repo }
 
     private var runner: RunnerInfo? { model.runners.first { $0.id == (runnerID ?? "") } }
     private var chain: ChainOption? { model.chains.first { $0.id == chainID } ?? model.defaultChain }
     private var placeOK: Bool {
         switch place {
         case .fresh: true
-        case .folder: !folder.trimmingCharacters(in: .whitespaces).isEmpty
-        case .repo: !repo.trimmingCharacters(in: .whitespaces).isEmpty
+        case .repo:
+            RepoRules.urlProblem(repo.trimmingCharacters(in: .whitespaces)) == nil
+                && (branch.isEmpty || RepoRules.branchProblem(branch) == nil)
         }
     }
     /// With hardware (E15) the Core picks where a session runs: there is no runner to choose.
@@ -116,34 +114,27 @@ struct NewSessionSheet: View {
                     field("Where it works") {
                         CoreSegmented(
                             "Where it works",
+                            // No "Existing Folder": the Core clones a repo on the runner and refuses a local path
+                            // (2026-12-01), so a repo is named by its URL.
                             segments: [
-                                CoreSegment(Place.fresh, "Fresh Folder"), CoreSegment(Place.folder, "Existing Folder"),
-                                CoreSegment(Place.repo, "Repo and Branch"),
+                                CoreSegment(Place.fresh, "Fresh Folder"), CoreSegment(Place.repo, "Repo and Branch"),
                             ], selection: $place
                         )
                         .fixedSize()
                         switch place {
                         case .fresh: EmptyView()
-                        case .folder:
-                            HStack(alignment: .top, spacing: Space.s3) {
-                                CoreTextField(
-                                    "Folder", placeholder: "/path/on/the/runner", text: $folder,
-                                    error: folderTouched && folder.trimmingCharacters(in: .whitespaces).isEmpty
-                                        ? "Choose the folder to work in" : nil, mono: true
-                                )
-                                .onChange(of: folder) { _, _ in folderTouched = true }
-                                CoreTextField("Start from", placeholder: "main", text: $base, mono: true)
-                            }
-                            hint("The folder must be a git repo. The session works in its own copy of it.")
                         case .repo:
                             HStack(alignment: .top, spacing: Space.s3) {
                                 CoreTextField(
-                                    "Repository", placeholder: "AinkradCore", text: $repo,
-                                    error: repoTouched && repo.trimmingCharacters(in: .whitespaces).isEmpty
-                                        ? "Name the repository to work in" : nil, mono: true
+                                    "Repository", placeholder: "https://github.com/org/repo", text: $repo,
+                                    error: repoTouched
+                                        ? RepoRules.urlProblem(repo.trimmingCharacters(in: .whitespaces)) : nil,
+                                    mono: true
                                 )
                                 .onChange(of: repo) { _, _ in repoTouched = true }
-                                CoreTextField("Branch", placeholder: "feat/my-branch", text: $branch, mono: true)
+                                CoreTextField(
+                                    "Branch", placeholder: "feat/my-branch", text: $branch,
+                                    error: branch.isEmpty ? nil : RepoRules.branchProblem(branch), mono: true)
                             }
                             hint("Works in its own copy of the repo on the runner, so your branch stays as it is.")
                         }
@@ -263,11 +254,6 @@ struct NewSessionSheet: View {
         }
     }
 
-    /// "Start from" is only on screen for an existing folder; a repo works from its branch and a fresh folder has none.
-    static func base(_ place: Place, _ text: String) -> String? {
-        place == .folder ? text.trimmingCharacters(in: .whitespaces) : nil
-    }
-
     private func start() {
         guard runner != nil || coreChooses else { return }
         busy = true
@@ -275,14 +261,12 @@ struct NewSessionSheet: View {
         let project: String? =
             switch place {
             case .fresh: nil
-            case .folder: folder.trimmingCharacters(in: .whitespaces)
             case .repo: repo.trimmingCharacters(in: .whitespaces)
             }
         let new = NewAgentSession(
             runner: coreChooses ? model.newSessionRunner : runner?.id, harness: harness, model: llm.isEmpty ? nil : llm,
             prompt: "", mode: mode,
-            chain: chain?.id, project: project, branch: place == .repo && !branch.isEmpty ? branch : nil,
-            base: Self.base(place, base))
+            chain: chain?.id, project: project, branch: place == .repo && !branch.isEmpty ? branch : nil)
         Task {
             let n = await model.create(new)
             busy = false
