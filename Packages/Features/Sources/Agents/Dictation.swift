@@ -21,10 +21,10 @@ final class Dictation {
     private var request: SFSpeechAudioBufferRecognitionRequest?
 
     /// Whether this Mac can recognise speech on its own: if not, the composer shows no mic.
-    static var available: Bool {
+    static let available: Bool = {
         guard let r = SFSpeechRecognizer(locale: .current) else { return false }
         return r.isAvailable && r.supportsOnDeviceRecognition
-    }
+    }()
 
     /// Starts listening, or stops when it already does. `update` gets the whole phrase so far each time it changes.
     func toggle(update: @escaping @MainActor (String) -> Void) async {

@@ -1339,6 +1339,11 @@ extension Components {
             ///
             /// - Remark: Generated from `#/components/schemas/AgentSession/outcome`.
             public var outcome: OpenAPIRuntime.OpenAPIObjectContainer?
+            /// The module that drives it (`brain` for a distillation), absent for a session a person or an
+            /// agent started. A client keeps these out of its own lists: the person never started them.
+            ///
+            /// - Remark: Generated from `#/components/schemas/AgentSession/owner_module`.
+            public var ownerModule: Swift.String?
             /// Why the Core placed it where it runs (E15): `core`, `overflow` (the Core was full) or
             /// `pinned` (a runner-bound login); absent for a session placed before E15.
             ///
@@ -1457,6 +1462,7 @@ extension Components {
             ///   - live: A live conversation (`createAgentSession`'s `live`): the state is `waiting` between answers.
             ///   - model:
             ///   - outcome: Once over: `{"kind": "succeeded" | "failed" | "cancelled" | "token_cap" | "stalled" |
+            ///   - ownerModule: The module that drives it (`brain` for a distillation), absent for a session a person or an
             ///   - placeReason: Why the Core placed it where it runs (E15): `core`, `overflow` (the Core was full) or
             ///   - placedOn: The name of the machine it runs on (`runner` is its id), for "Ran on X".
             ///   - plan: Plan mode: the harness reads and plans, edits nothing (Claude Code's `plan`).
@@ -1503,6 +1509,7 @@ extension Components {
                 live: Swift.Bool? = nil,
                 model: Swift.String? = nil,
                 outcome: OpenAPIRuntime.OpenAPIObjectContainer? = nil,
+                ownerModule: Swift.String? = nil,
                 placeReason: Swift.String? = nil,
                 placedOn: Swift.String? = nil,
                 plan: Swift.Bool? = nil,
@@ -1549,6 +1556,7 @@ extension Components {
                 self.live = live
                 self.model = model
                 self.outcome = outcome
+                self.ownerModule = ownerModule
                 self.placeReason = placeReason
                 self.placedOn = placedOn
                 self.plan = plan
@@ -1596,6 +1604,7 @@ extension Components {
                 case live
                 case model
                 case outcome
+                case ownerModule = "owner_module"
                 case placeReason = "place_reason"
                 case placedOn = "placed_on"
                 case plan
@@ -4491,10 +4500,23 @@ extension Components {
             /// code: `rate_limited`, `quota`, `upstream_errors`, `auth_suspected`, `auth_failed`, `recovered`,
             /// `auth_cleared`). It is visible to `admin` devices only (`x-event-scopes`), never to a `read` device;
             /// the push for it goes to the owning user's admin devices only. No payload holds a key, a token or an
-            /// upstream's own words.
+            /// upstream's own words. `agent.partial` (WebSocket only, `live: true`) is
+            /// `{session, seq, rev, text, thinking, cut}`: the whole text so far of the answer block a
+            /// session's harness is writing (`thinking`: its reasoning), redacted and cut after its last
+            /// whitespace, at most ten a second a session; each replaces the one before. The block's entry
+            /// in the transcript (`assistant_text`, or `thinking`, at `seq` or later) replaces it: a client
+            /// drops the partial once it holds such an entry, a newer partial (another `seq`) replaces it,
+            /// and it goes when the session stops running. `cut`: the block passed 32 KiB and the partial
+            /// stopped growing.
             ///
             /// - Remark: Generated from `#/components/schemas/Event/kind`.
             public var kind: Swift.String
+            /// A live event (`agent.partial`): sent on the WebSocket as it happens, never stored, never
+            /// replayed. Its `seq` repeats the last stored event's sent, so a client's resume point does not
+            /// move. Absent on every stored event.
+            ///
+            /// - Remark: Generated from `#/components/schemas/Event/live`.
+            public var live: Swift.Bool?
             /// - Remark: Generated from `#/components/schemas/Event/payload`.
             public var payload: OpenAPIRuntime.OpenAPIObjectContainer
             /// - Remark: Generated from `#/components/schemas/Event/seq`.
@@ -4504,22 +4526,26 @@ extension Components {
             /// - Parameters:
             ///   - at:
             ///   - kind: What happened: `audit` (an audited change; the payload is the audit row: `audit_seq`,
+            ///   - live: A live event (`agent.partial`): sent on the WebSocket as it happens, never stored, never
             ///   - payload:
             ///   - seq:
             public init(
                 at: Components.Schemas.Timestamp,
                 kind: Swift.String,
+                live: Swift.Bool? = nil,
                 payload: OpenAPIRuntime.OpenAPIObjectContainer,
                 seq: Swift.Int64
             ) {
                 self.at = at
                 self.kind = kind
+                self.live = live
                 self.payload = payload
                 self.seq = seq
             }
             public enum CodingKeys: String, CodingKey {
                 case at
                 case kind
+                case live
                 case payload
                 case seq
             }

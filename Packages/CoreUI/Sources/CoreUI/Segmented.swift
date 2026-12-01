@@ -18,30 +18,41 @@ public struct CoreSegmented<ID: Hashable & Sendable>: View {
     let label: String
     /// Stretch to the container's width, the segments sharing it equally.
     let fill: Bool
+    /// Small and neutral, in one quiet track: a view switch inside a pane (This Turn / All Changes), not a setting.
+    let compact: Bool
     @Environment(\.isEnabled) private var enabled
     @Environment(\.coreForcedInteraction) private var forced
     @FocusState private var focused: Bool
     @Namespace private var lens
 
-    public init(_ label: String, segments: [CoreSegment<ID>], selection: Binding<ID>, fill: Bool = false) {
+    public init(
+        _ label: String, segments: [CoreSegment<ID>], selection: Binding<ID>, fill: Bool = false, compact: Bool = false
+    ) {
         self.label = label
         self.fill = fill
+        self.compact = compact
         self.segments = segments
         self._selection = selection
     }
 
     public var body: some View {
         // Each option is its own glass tile (the section-action look); the picked one lights blue and the light glides.
-        HStack(spacing: Space.s2) {
+        HStack(spacing: compact ? Space.s1 / 2 : Space.s2) {
             ForEach(segments) { seg in
-                Segment(
-                    segment: seg, selected: seg.id == selection,
-                    focused: focused && seg.id == selection
-                        || forced == .focused && seg.id == selection,
-                    fill: fill, lens: lens
-                ) { selection = seg.id }
+                if compact {
+                    CompactSegment(title: seg.title, selected: seg.id == selection, lens: lens) { selection = seg.id }
+                } else {
+                    Segment(
+                        segment: seg, selected: seg.id == selection,
+                        focused: focused && seg.id == selection
+                            || forced == .focused && seg.id == selection,
+                        fill: fill, lens: lens
+                    ) { selection = seg.id }
+                }
             }
         }
+        .padding(compact ? Space.s1 / 2 : 0)
+        .background(compact ? GlassInk.well : .clear, in: coreShape(Radius.control))
         .coreDimWhenDisabled(enabled)
         .focusable(enabled)
         .focused($focused)
@@ -66,6 +77,38 @@ public struct CoreSegmented<ID: Hashable & Sendable>: View {
         guard segments.indices.contains(index) else { return .ignored }
         selection = segments[index].id
         return .handled
+    }
+}
+
+/// One option of the compact switch: meta-size text, the picked one on the nav fill (no accent: it changes a view).
+private struct CompactSegment: View {
+    let title: String
+    let selected: Bool
+    let lens: Namespace.ID
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.corePalette) private var palette
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).coreFont(size: MacTextSize.meta, weight: .medium).lineLimit(1)
+                .foregroundStyle(GlassInk.primary.opacity(selected || hovering ? 1 : 0.7))
+                .padding(.horizontal, Space.s2 + 2).frame(minHeight: MacSize.controlSm + 2)
+                .background {
+                    if reduce {
+                        coreShape(Radius.chip).fill(palette.navActive.opacity(selected ? 1 : 0))
+                    } else if selected {
+                        coreShape(Radius.chip).fill(palette.navActive).matchedGeometryEffect(id: "lens", in: lens)
+                    }
+                }
+                .contentShape(coreShape(Radius.chip))
+        }
+        .buttonStyle(CoreTilePress())
+        .focusable(false)
+        .onHover { hovering = $0 }
+        .animation(Motion.out(Motion.hover), value: hovering)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

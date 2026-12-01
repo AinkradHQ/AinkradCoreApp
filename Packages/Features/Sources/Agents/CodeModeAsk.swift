@@ -102,7 +102,7 @@ struct CodeModeAskView: View {
                 .background(GlassInk.sunk(0.25), in: coreShape(Radius.control))
             }
             if !ask.reason.isEmpty {
-                Label(ask.reason, systemImage: "info.circle").coreFont(size: MacTextSize.meta)
+                Label(ask.reason, systemImage: "info.square").coreFont(size: MacTextSize.meta)
                     .foregroundStyle(palette.text2).fixedSize(horizontal: false, vertical: true)
             }
         }

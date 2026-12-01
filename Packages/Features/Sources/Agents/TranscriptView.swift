@@ -18,7 +18,12 @@ struct TranscriptView: View {
     /// Runs of tool steps the person opened or folded (by first seq); ⌥⌘→ / ⌥⌘← set them all.
     @State private var runOpen: [Int64: Bool] = [:]
     @State private var runsAll: Bool?
+    /// What each finished turn changed, worked out once (a finished turn never changes).
+    @State private var turnChanges = TurnChangeCache()
+    /// Reduce Motion: a brief dip in opacity around a jump to the end, so it never snaps with no transition.
+    @State private var jumpDim = false
     @Environment(\.sessionUI) private var ui
+    @Environment(\.screen) private var screen
     @Environment(\.corePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduce
 
@@ -33,68 +38,92 @@ struct TranscriptView: View {
         ScrollViewReader { proxy in
             ZStack(alignment: .bottom) {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: Space.s4) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         header(store)
                         // Everything the rows need, worked out once per pass (the scroll stuttered when each row
                         // rescanned the transcript: n × n work on every redraw, Ahmed 2026-11-16).
-                        let turns = ConversationWords.turns(store.entries)
+                        let turns = ConversationWords.turns(store.entries, counted: !store.hasEarlier)
                         let latest = Self.latest(store.entries)
-                        ForEach(columnRows(store)) { c in
+                        let thoughts = ConversationWords.thinkingSeconds(store.entries)
+                        let changes = TurnChanges.byTurnEnd(store.entries, cache: turnChanges)
+                        let rows = columnRows(store)
+                        let liveRun = liveRunSeq(store, rows)
+                        let turnStart = ConversationWords.turnStart(store.entries)
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { i, c in
                             Group {
                                 switch c.kind {
                                 case .entry(let e, let inRun):
-                                    marked(e) { row(e, store, turn: turns[e.seq], latest: latest.contains(e.seq)) }
-                                        .padding(.leading, inRun ? Space.s4 : 0)
+                                    marked(e) {
+                                        row(
+                                            e, store, turn: turns[e.seq], latest: latest.contains(e.seq),
+                                            changes: changes[e.seq], thought: thoughts[e.seq])
+                                    }
+                                    .padding(.leading, inRun ? 20 : 0)
                                 case .run(let es, let open):
-                                    ToolRunHeader(entries: es, open: open) {
+                                    ToolRunHeader(
+                                        entries: es, open: open, live: liveRun == es[0].seq, since: turnStart
+                                    ) {
                                         withAnimation(Motion.calm(Motion.out(Motion.ui), reduce)) {
                                             runOpen[es[0].seq] = !open
                                         }
                                     }
+                                case .subs(let es):
+                                    SubSessionsCard(model: model, session: session, entries: es)
                                 }
                             }
+                            .padding(.top, Self.gap(rows, i, changes: changes))
                             .id(c.id)
                             // A new entry rises 6 pt as it fades in; with Reduce Motion it only fades.
                             .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
                         }
                         // The Core's own holds are not transcript entries: they stand after the last one, newest last.
-                        ForEach(store.heldList.filter { $0.status(now: Date(), sessionOver: session.over) != .pending })
-                        {
-                            r in
-                            ApprovalEntryCard(model: model, request: r)
+                        ForEach(store.heldList.filter { $0.status(now: Date(), sessionOver: session.over) != .pending }) { r in
+                            ApprovalHistoryLine(
+                                request: r, who: AgentWords.harnessName(session.harness),
+                                status: r.status(now: Date(), sessionOver: session.over)
+                            )
+                            .padding(.top, 2)
+                            .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
+                        }
+                        // The answer being written, word by word, until its own entry replaces it (Core API 114).
+                        if let p = model.partials[session.id] {
+                            MarkdownText(p.text, streaming: true).frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.top, 18).id("partial")
+                        }
+                        // The foot of an ended conversation: its end card, or the held messages that did not send.
+                        Group {
+                            if let cue = EndCue.of(
+                                session, runner: model.runnerName(session.runner),
+                                files: model.filesTouched(session.id).count,
+                                seconds: ConversationWords.lastTurnSeconds(turns), canCompact: screen.compact != nil,
+                                excerpt: Self.failedExcerpt(store.entries))
+                            {
+                                EndCueView(model: model, session: session, cue: cue, compact: screen.compact) {
+                                    screen.review()
+                                }
                                 .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
+                            }
+                            SendFailedCue(model: model, id: session.id)
+                            // Never "Thinking" while it starts or waits for an account: the cue above says what it waits for.
+                            if let live = liveKind(store, liveRun: liveRun) { LiveLine(kind: live) }
                         }
-                        if session.live && !session.idle && store.load == .ready && !model.waiting(session.id) {
-                            Thinking(since: session.updatedAt)
-                        }
-                        // While an approval waits, say so where the work would show (the turn is not running).
-                        if session.live, store.load == .ready,
-                            let asked = model.pending.first(where: { $0.session == session.id })?.requestedAt
-                        {
-                            Thinking(since: asked, words: "Waiting for your approval", working: false)
-                        }
+                        .padding(.top, 18)
                         Color.clear.frame(height: 1).id("end")
                             .onAppear { atEnd = true }
                             .onDisappear { atEnd = false }
                     }
-                    .readingColumn()
-                    .padding(.horizontal, Space.s4).padding(.bottom, Space.s3)
+                    .threadColumn()
+                    .padding(.horizontal, Space.s4).padding(.top, 8).padding(.bottom, Space.s3)
                 }
-                .shortStartsAtTop()
+                .shortStartsAtTop(follow: atEnd)
+                .opacity(jumpDim ? 0.6 : 1)
                 .scrollIndicators(.never)
                 // Soft edges by the system (drawn on the GPU while scrolling), not a mask: a mask made the whole
                 // scrolling layer render offscreen on every frame.
                 .softScrollEdges()
-                .animation(Motion.out(Motion.ui), value: store.entries.count)
-                .onChange(of: store.lastSeq) { _, _ in
-                    guard atEnd, !scrollQueued else { return }
-                    scrollQueued = true
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(16))
-                        scrollQueued = false
-                        toEnd(proxy)
-                    }
-                }
+                // New rows bring their own transition; animating the whole column on every entry made streaming jitter.
+                .onChange(of: store.lastSeq) { _, _ in follow(proxy) }
+                .onChange(of: model.partials[session.id]?.text.count) { _, _ in follow(proxy) }
                 .onChange(of: jump) { _, _ in toEnd(proxy) }
                 .onChange(of: ui?.steps.gen) { _, _ in
                     guard let ui else { return }
@@ -106,7 +135,10 @@ struct TranscriptView: View {
                 .onChange(of: focus) { _, f in
                     guard let f else { return }
                     // A match inside a folded run opens it (columnRows), so the entry itself is in the column.
-                    let target = f
+                    let target = columnRows(store).first { row in
+                        if case .subs(let es) = row.kind { return es.contains { $0.seq == f } }
+                        return false
+                    }?.id ?? f
                     withAnimation(Motion.calm(Motion.out(Motion.move), reduce)) {
                         proxy.scrollTo(target, anchor: .center)
                     }
@@ -114,10 +146,11 @@ struct TranscriptView: View {
                 .onChange(of: store.heldList.count) { _, _ in if atEnd { toEnd(proxy) } }
                 if !atEnd {
                     // A quiet glass control centred over the composer, not an action tile.
-                    Button(action: { toEnd(proxy) }) { Label("Latest", systemImage: "chevron.down") }
-                        .buttonStyle(CoreButtonStyle(.plain, size: .small)).environment(\.coreKeycap, "↓")
+                    Button(action: { toEnd(proxy) }) { Label("Jump to Latest", systemImage: "chevron.down") }
+                        .buttonStyle(CoreButtonStyle(.plain, size: .small)).environment(\.coreKeycap, "⌘↓")
+                        .keyboardShortcut(.downArrow, modifiers: .command)
                         .coreGlass(radius: Radius.chip)
-                        .help("Jump to the newest message (↓)").keyHint("↓")
+                        .help("Jump to the newest message (⌘↓)")
                         .padding(.bottom, Space.s2)
                         .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
                 }
@@ -125,8 +158,75 @@ struct TranscriptView: View {
         }
     }
 
+    /// Keeps the newest words in view while the reader is at the end: at most one scroll per frame.
+    private func follow(_ proxy: ScrollViewProxy) {
+        guard atEnd, !scrollQueued else { return }
+        scrollQueued = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(16))
+            scrollQueued = false
+            toEnd(proxy)
+        }
+    }
+
+    /// What the live line says, or nil when nothing is working: not while it waits for an account, nor once it is over, nor
+    /// while the turn's own run line ("Working · 0:42 · …") already says it.
+    private func liveKind(_ store: TranscriptStore, liveRun: Int64?) -> LiveLine.Kind? {
+        guard session.live, store.load == .ready else { return nil }
+        // While an approval waits, say so where the work would show (the turn is not running).
+        if let asked = model.pending.first(where: { $0.session == session.id })?.requestedAt { return .answer(since: asked) }
+        guard !session.idle, !model.waiting(session.id), session.route?.waiting == nil else { return nil }
+        switch session.state {
+        case .starting: return .starting(runner: model.runnerName(session.runner), resuming: false)
+        case .interrupted: return .starting(runner: model.runnerName(session.runner), resuming: true)
+        default:
+            if liveRun != nil { return nil }
+            return .working(
+                since: ConversationWords.turnStart(store.entries) ?? session.updatedAt, cost: session.turnCostMicros)
+        }
+    }
+
+    /// The run of the turn in flight (no turn end after it) while the AI session works: its line counts up and names the step.
+    private func liveRunSeq(_ store: TranscriptStore, _ rows: [ColumnRow]) -> Int64? {
+        guard session.live, !session.idle, store.load == .ready, session.state == .running else { return nil }
+        guard let run = rows.last(where: { if case .run = $0.kind { true } else { false } }),
+            case .run(let es, _) = run.kind
+        else { return nil }
+        let lastEnd = store.entries.last { if case .turnEnded = $0.kind { true } else { false } }?.seq ?? 0
+        return es[0].seq > lastEnd ? es[0].seq : nil
+    }
+
+    /// The air above row `i`: 18 pt between blocks; a turn's steps sit close under their line; the meta sits close under the card.
+    static func gap(_ rows: [ColumnRow], _ i: Int, changes: [Int64: [FileTouch]]) -> CGFloat {
+        guard i > 0 else { return 0 }
+        guard case .entry(let e, let inRun) = rows[i].kind else { return 18 }
+        if inRun {
+            if case .run = rows[i - 1].kind { return 6 }
+            return 2
+        }
+        if case .turnEnded = e.kind { return changes[e.seq] == nil ? 10 : 18 }
+        return 18
+    }
+
+    /// The tail of the last failed step's output, for the failed end card's code well.
+    static func failedExcerpt(_ entries: [TranscriptEntry]) -> String? {
+        for e in entries.reversed() {
+            let out: String
+            switch e.kind {
+            case .toolDone(_, _, _, false, _, let o, _), .toolResult(_, _, false, _, let o, _): out = o
+            default: continue
+            }
+            let lines = out.split(separator: "\n", omittingEmptySubsequences: true).suffix(3)
+            if !lines.isEmpty { return lines.joined(separator: "\n") }
+        }
+        return nil
+    }
+
     private func columnRows(_ store: TranscriptStore) -> [ColumnRow] {
-        ColumnRow.rows(TranscriptItem.items(Self.visible(store.entries))) { seq, es in
+        let pending = { (id: String) in
+            store.approvals[id]?.status(now: Date(), sessionOver: session.over) == .pending
+        }
+        return ColumnRow.rows(TranscriptItem.items(Self.visible(store.entries, pending: pending, hideEnded: session.over))) { seq, es in
             // A run holding the find bar's match opens, so the mark can show.
             if let focus, es.contains(where: { $0.seq == focus }) { return true }
             return runOpen[seq] ?? runsAll ?? ColumnRow.openByDefault(es)
@@ -148,6 +248,11 @@ struct TranscriptView: View {
         return Set([user, answer].compactMap { $0 })
     }
 
+    /// The newest finished turn: the review card stands above its footer.
+    static func lastTurnEnd(_ entries: [TranscriptEntry]) -> Int64? {
+        entries.last { if case .turnEnded = $0.kind { true } else { false } }?.seq
+    }
+
     /// The find bar's or a turn jump's mark behind an entry.
     private func marked(_ e: TranscriptEntry, @ViewBuilder _ c: () -> some View) -> some View {
         c().background {
@@ -159,10 +264,17 @@ struct TranscriptView: View {
 
     /// What the column shows: an answer folds into its request's card, and the Core's "approval escalated" notes say
     /// nothing the card does not (N33: one approval, one card).
-    static func visible(_ entries: [TranscriptEntry]) -> [TranscriptEntry] {
+    /// The entries that draw something. A pending request is pinned above the composer, so its row would only add the stack's
+    /// spacing: an empty gap in the column.
+    static func visible(
+        _ entries: [TranscriptEntry], pending: (String) -> Bool = { _ in false }, hideEnded: Bool = false
+    ) -> [TranscriptEntry] {
         entries.filter {
             switch $0.kind {
-            case .approvalDecided: false
+            case .approvalDecided, .hidden: false
+            // The end card says it all once the session is over.
+            case .ended: !hideEnded
+            case .approvalRequest(let id, _, _, _): !pending(id)
             case .note(let type, _): !type.hasPrefix("approval")
             default: true
             }
@@ -170,27 +282,45 @@ struct TranscriptView: View {
     }
 
     @ViewBuilder private func row(
-        _ e: TranscriptEntry, _ store: TranscriptStore, turn: ConversationWords.Turn?, latest: Bool
+        _ e: TranscriptEntry, _ store: TranscriptStore, turn: ConversationWords.Turn?, latest: Bool,
+        changes: [FileTouch]?, thought: Int?
     ) -> some View {
         if case .approvalRequest(let id, _, _, _) = e.kind, let r = store.approvals[id] {
             // A pending one is pinned above the composer (PinnedApprovals); answered or expired, it stays here as history.
-            if r.status(now: Date(), sessionOver: session.over) != .pending {
-                ApprovalEntryCard(model: model, request: r)
+            let status = r.status(now: Date(), sessionOver: session.over)
+            if status != .pending {
+                ApprovalHistoryLine(request: r, who: AgentWords.harnessName(session.harness), status: status)
                     .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
             }
         } else {
-            EntryRow(
-                entry: e, harness: session.harness, runner: model.runnerName(session.runner),
-                ranOn: ranOn(e), turn: turn, latest: latest,
-                streaming: e.seq == store.entries.last(where: { $0.kind != .hidden })?.seq && latest && session.live
-                    && !session.idle,
-                openConnections: { model.shell.launcher.entry("connections")?.run() },
-                actions: EntryActions.make(model, session, ui: ui)
-            )
-            .equatable()
-            // A new entry rises 6 pt as it fades in; with Reduce Motion it only fades.
-            .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
+            VStack(alignment: .leading, spacing: Space.s2 + 2) {
+                // The turn's changes card, then its meta: "3 files changed +61 −3", "31 s · $0.46 · 12K tokens".
+                if let changes {
+                    ReviewCard(files: changes, branch: session.branch, undo: undo(changes)) { screen.review() }
+                        .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
+                }
+                EntryRow(
+                    entry: e, harness: session.harness, runner: model.runnerName(session.runner), folder: session.folder,
+                    ranOn: ranOn(e), thought: thought, turn: turn, latest: latest,
+                    streaming: e.seq == store.entries.last(where: { $0.kind != .hidden })?.seq && latest && session.live
+                        && model.partials[session.id] == nil
+                        && !session.idle,
+                    openConnections: { model.shell.launcher.entry("connections")?.run() },
+                    actions: EntryActions.make(model, session, ui: ui)
+                )
+                .equatable()
+                // A new entry rises 6 pt as it fades in; with Reduce Motion it only fades.
+                .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
+            }
         }
+    }
+
+    /// Undo puts the turn's files back; it shows only when the Core has the revert route and this session takes writes.
+    private func undo(_ files: [FileTouch]) -> (() -> Void)? {
+        guard model.sessionTools, model.canWrite(session) else { return nil }
+        let id = session.id
+        let paths = files.map(\.path)
+        return { Task { await model.revert(id, paths: paths) } }
     }
 
     /// A tool step's "ran on X": the session's job that started inside the step's run window (`at` to `at` + its duration).
@@ -208,7 +338,9 @@ struct TranscriptView: View {
     /// Scrolls to the newest entry: eased, or at once under Reduce Motion.
     private func toEnd(_ proxy: ScrollViewProxy) {
         if reduce {
+            jumpDim = true
             proxy.scrollTo("end", anchor: .bottom)
+            withAnimation(.easeOut(duration: 0.18)) { jumpDim = false }
         } else {
             withAnimation(Motion.out(Motion.move)) { proxy.scrollTo("end", anchor: .bottom) }
         }
@@ -218,16 +350,29 @@ struct TranscriptView: View {
     private func header(_ store: TranscriptStore) -> some View {
         switch store.load {
         case .idle, .loading:
-            Text("Loading the transcript…").meta(palette).frame(maxWidth: .infinity)
+            VStack(spacing: Space.s2) {
+                ForEach(0..<3, id: \.self) { _ in CoreSkeleton(coreShape(Radius.control)).frame(height: 28) }
+            }
+            .accessibilityElement(children: .ignore).accessibilityLabel("Loading the transcript")
         case .failed(let why):
-            NoticeBanner(notice: InlineNotice(title: "Could not load the transcript", detail: why, tone: .fail))
+            VStack(alignment: .leading, spacing: Space.s2) {
+                NoticeBanner(notice: InlineNotice(title: "Could not load the transcript", detail: why, tone: .fail))
+                Button("Try Again") { model.retryTranscript(session.id) }
+                    .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+            }
         case .ready:
             if store.hasEarlier {
-                Text("Earlier entries load as you scroll up")
-                    .meta(palette).frame(maxWidth: .infinity)
-                    .onAppear { model.loadEarlier(session.id) }
-            } else if store.entries.isEmpty {
-                NewSessionHero(model: model, session: session).padding(.top, Space.s8 * 3)
+                // Earlier entries also load by themselves as this scrolls into view; the button loads them at once.
+                Button(action: { model.loadEarlier(session.id) }) {
+                    Label("Load Earlier", systemImage: "chevron.up")
+                }
+                .buttonStyle(CoreButtonStyle(.plain, size: .small)).environment(\.coreKeycap, "⌘↑")
+                .keyboardShortcut(.upArrow, modifiers: .command)
+                .help("Load the earlier part of this conversation (⌘↑)")
+                .frame(maxWidth: .infinity)
+                // Keyed by the earliest loaded entry: after each page it appears afresh, so the next page loads too.
+                .id(store.heldAfter)
+                .onAppear { model.loadEarlier(session.id) }
             }
         }
     }
@@ -235,317 +380,4 @@ struct TranscriptView: View {
 
 extension View {
     fileprivate func meta(_ p: Palette) -> some View { coreFont(size: MacTextSize.meta).foregroundStyle(p.text2) }
-}
-
-/// The AI session working: a blue bar that slides, "Thinking…" and how long. The bar rests under Reduce Motion.
-struct Thinking: View {
-    let since: Date
-    var words = "Thinking…"
-    /// False while it waits on you: the bar rests.
-    var working = true
-    @Environment(\.corePalette) private var palette
-    var body: some View {
-        HStack(spacing: Space.s3) {
-            if working {
-                CoreWorkingBar()
-            } else {
-                Image(systemName: "hand.raised").foregroundStyle(GlassInk.amberInk).frame(width: Space.s8)
-            }
-            Text(words).coreFont(size: MacTextSize.body).foregroundStyle(SessionInk.text2)
-            TimelineView(.periodic(from: since, by: 1)) { ctx in
-                Text(coreUnit("\(max(0, Int(ctx.date.timeIntervalSince(since))))", "s"))
-                    .coreFont(size: MacTextSize.body).foregroundStyle(SessionInk.text2).monospacedDigit()
-            }
-        }
-        .padding(.vertical, Space.s1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(working ? "The AI session is thinking" : words)
-    }
-}
-
-/// One entry (N42, one column, like the CLI): the AI's words printed on the glass, you in a flat blue message at the right,
-/// each tool call as one compact row that opens to its output, events as quiet centred lines. Equatable, so SwiftUI skips
-/// rows whose entry did not change.
-struct EntryRow: View, Equatable {
-    let entry: TranscriptEntry
-    var harness = "claude"
-    var runner = ""
-    /// Where a heavy job of this step ran, when it was not the Core (E15): matched by time in `TranscriptView.row`.
-    var ranOn: JobPlace?
-    var turn: ConversationWords.Turn?
-    /// Your latest message or the latest answer: it carries the action row.
-    var latest = false
-    /// The answer is still being written: its text ends in a soft caret.
-    var streaming = false
-    /// Opens Connections from a refused connection call (CN5).
-    var openConnections: (() -> Void)?
-    /// Copy, Edit, Resend, Retry, Quote. Only `canSend` is compared.
-    var actions: EntryActions?
-    @State private var expanded = EntryRow.openAtStart
-
-    /// Debug screenshots only: rows start open.
-    nonisolated(unsafe) static var openAtStart = false
-
-    nonisolated static func == (a: EntryRow, b: EntryRow) -> Bool {
-        a.entry == b.entry && a.harness == b.harness && a.runner == b.runner && a.ranOn == b.ranOn && a.turn == b.turn
-            && a.latest == b.latest
-            && a.streaming == b.streaming
-            && a.actions?.canSend == b.actions?.canSend
-    }
-    @Environment(\.corePalette) private var palette
-    @Environment(\.sessionUI) private var ui
-
-    var body: some View {
-        content.onChange(of: ui?.steps.gen) { _, _ in if let ui { expanded = ui.steps.open } }
-    }
-
-    @ViewBuilder private var content: some View {
-        switch entry.kind {
-        case .user(let text):
-            // The words in the bubble; attached images and files under it.
-            let parts = MessageFiles.split(text)
-            VStack(alignment: .trailing, spacing: Space.s2) {
-                if !parts.words.isEmpty {
-                    HStack {
-                        Spacer(minLength: Space.s8 * 5)  // a bubble stays within about 80% of the column
-                        // A neutral bubble, not a coloured one (direction A): your words, on the right.
-                        Text(parts.words).coreFont(size: MacTextSize.body).foregroundStyle(SessionInk.text).lineSpacing(
-                            4
-                        )
-                        .padding(.horizontal, Space.s4).padding(.vertical, 10)
-                        .background(SessionInk.bubble, in: coreShape(12))
-                        .textSelection(.enabled)
-                        .messageActions(text: parts.words, user: true, latest: latest, actions)
-                    }
-                }
-                if !parts.files.isEmpty { MessageFilesView(paths: parts.files) }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .accessibilityLabel("You: \(text)")
-        case .assistant(let text):
-            // Printed on the glass, no bubble.
-            MarkdownText(text, streaming: streaming).frame(maxWidth: .infinity, alignment: .leading)
-                .messageActions(text: text, user: false, latest: latest, actions)
-        case .thinking(let text): ThinkingBlock(text: text)
-        case .toolUse(_, let name, let summary) where CodeModeTool.of(name) != nil:
-            CodeModeCard(
-                tool: CodeModeTool.of(name)!, summary: summary, status: .running, output: "", durationMs: nil,
-                expanded: $expanded)
-        case .toolDone(_, let name, let summary, let ok, _, let output, let ms) where CodeModeTool.of(name) != nil:
-            CodeModeCard(
-                tool: CodeModeTool.of(name)!, summary: summary, status: ok ? .done : .failed, output: output,
-                durationMs: ms, expanded: $expanded)
-        case .toolUse(_, let name, let summary) where ConnCue.kind(name) != nil:
-            ConnCue(tool: name, summary: summary, ok: nil, why: "")
-        case .toolDone(_, let name, let summary, let ok, _, let output, _) where ConnCue.kind(name) != nil:
-            ConnCue(
-                tool: name, summary: summary, ok: ok, why: output.split(separator: "\n").first.map(String.init) ?? "",
-                openConnections: openConnections)
-        case .toolResult(_, let name?, let ok, _, let output, _) where ConnCue.kind(name) != nil:
-            ConnCue(
-                tool: name, summary: "", ok: ok, why: output.split(separator: "\n").first.map(String.init) ?? "",
-                openConnections: openConnections)
-        case .toolUse(_, let name, let summary):
-            ToolCard(name: name, summary: summary, status: .running, output: "", ranOn: ranOn, expanded: $expanded)
-        case .toolDone(_, let name, let summary, let ok, let code, let output, let ms):
-            ToolCard(
-                name: name, summary: summary, status: ok ? .ok(facts(nil, ms)) : .failed(facts(code, ms)),
-                output: output, ranOn: ranOn, expanded: $expanded)
-        case .toolResult(_, let name, let ok, let code, let output, let ms):
-            ToolCard(
-                name: name ?? "Result", summary: "", status: ok ? .ok(facts(nil, ms)) : .failed(facts(code, ms)),
-                output: output, ranOn: ranOn, expanded: $expanded)
-        case .toolEdit(_, let name, let path, let old, let new, let ok, let ms):
-            EditCard(name: name, path: path, old: old, new: new, ok: ok, ms: ms, expanded: $expanded)
-        case .toolTodos(_, let items): TodoCard(items: items)
-        case .subAgent(let id, let type, let task, let prompt, let result, let ok, let ms):
-            SubAgentLine(
-                info: SubAgentInfo(id: id, type: type, task: task, prompt: prompt, result: result, ok: ok, ms: ms),
-                since: entry.at)
-        case .plan(_, let text): PlanCard(text: text)
-        case .turnEnded(let cost, let tokens):
-            // The quietest line in the column (Ahmed, 2026-11-15): the time and the exact numbers wait in the tooltip.
-            line(ConversationWords.turn(turn, cost: cost), time: false)
-                .help(
-                    [
-                        entry.at.formatted(date: .omitted, time: .shortened),
-                        tokens.map { "\(AgentWords.tokens($0)) tokens" }, AgentWords.exactCost(cost),
-                    ].compactMap { $0 }.joined(separator: " · "))
-        case .approvalRequest, .approvalDecided: EmptyView()  // drawn as one card by the transcript
-        case .ended(let kind, let reason):
-            line([ConversationWords.event(entry.kind, runner: runner) ?? ""])
-                .help("Code: \(kind)" + (reason.map { $0.isEmpty ? "" : " · \($0)" } ?? ""))
-        case .started, .interrupted, .gap, .note:
-            line([ConversationWords.event(entry.kind, runner: runner) ?? ""])
-        case .hidden: EmptyView()
-        }
-    }
-
-    private func facts(_ code: Int?, _ ms: Int?) -> String {
-        [code.map { "exit \($0)" }, ms.map { "\(coreDecimal(Double($0) / 1000, 1)) s" }].compactMap { $0 }
-            .joined(separator: " · ")
-    }
-
-    /// An event as one quiet centred line (N42): "Turn 1 done · 1.9K tokens · $0.04 · 10:38". No rules, no dashes.
-    private func line(_ parts: [String], time: Bool = true) -> some View {
-        Text((parts + (time ? [entry.at.formatted(date: .omitted, time: .shortened)] : [])).joined(separator: " · "))
-            .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2).monospacedDigit()
-            .lineLimit(1).truncationMode(.tail)
-            .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, Space.s1)
-            .accessibilityElement(children: .combine)
-    }
-}
-
-/// A tool call as one compact row in the agent's column (N33): chevron, tool icon, a short summary, the time it took and a
-/// state mark. It opens to the full command and output, which animate in; a long command never shows in full by default.
-struct ToolCard: View {
-    enum Status {
-        case running
-        case ok(String)
-        case failed(String)
-    }
-    let name: String
-    let summary: String
-    let status: Status
-    let output: String
-    var ranOn: JobPlace?
-    @Binding var expanded: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduce
-    @Environment(\.corePalette) private var palette
-
-    /// What the tool did, as a verb: "Read", "Edited", "Ran".
-    static func verb(_ name: String) -> String {
-        switch name.lowercased() {
-        case "read", "notebookread": "Read"
-        case "glob", "grep", "ls": "Searched"
-        case "edit", "multiedit", "notebookedit": "Edited"
-        case "write": "Wrote"
-        case "bash", "shell": "Ran"
-        case "webfetch": "Fetched"
-        case "websearch": "Searched the web for"
-        default: name
-        }
-    }
-
-    private var symbol: String {
-        switch name.lowercased() {
-        case "bash", "shell": "terminal"
-        case "read": "doc.text"
-        case "glob", "grep", "ls": "magnifyingglass"
-        case "edit", "write", "multiedit": "pencil"
-        case "webfetch", "websearch": "globe"
-        default: "wrench.and.screwdriver"
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(Motion.calm(Motion.out(Motion.ui), reduce)) { expanded.toggle() }
-            } label: {
-                // One quiet line, no box (direction A): icon, the verb, what it acted on, then the time and its mark.
-                HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
-                    Image(systemName: symbol).coreFont(size: MacTextSize.body).foregroundStyle(SessionInk.text2)
-                        .frame(width: Space.s4)
-                    Text(Self.verb(name)).coreFont(size: MacTextSize.body).foregroundStyle(SessionInk.text2)
-                    // The file, pattern or command sits in a small chip (the mockup's), so the verb reads apart from it.
-                    Text(PathWords.short(summary.isEmpty ? name : summary))
-                        .coreFont(size: 12, weight: .medium, design: .monospaced).foregroundStyle(SessionInk.text)
-                        .lineLimit(1).truncationMode(.middle)
-                        .padding(.horizontal, Space.s2).padding(.vertical, 2)
-                        .background(GlassInk.wellHover, in: coreShape(Radius.chip))
-                    RanOnChip(ranOn)
-                    // The working bar gives way to ✓ or ✗ with a short crossfade when the step finishes.
-                    trailing.animation(Motion.out(0.2), value: statusKey)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, Space.s2).frame(minHeight: 28)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
-            .help(summary.isEmpty ? name : summary)
-            if expanded {
-                VStack(alignment: .leading, spacing: Space.s2) {
-                    if !summary.isEmpty {
-                        Text("$ " + summary).coreFont(size: MacTextSize.meta, design: .monospaced)
-                            .foregroundStyle(palette.text)
-                    }
-                    if !output.isEmpty { FoldedOutput(text: output) }
-                }
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Space.s3)
-                .background(GlassInk.sunk(0.25), in: coreShape(Radius.control))
-                .padding([.horizontal, .bottom], Space.s2)
-                .agentCopyMenu(output.isEmpty ? summary : output)
-                .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: -Space.s1)))
-            }
-        }
-        .foregroundStyle(palette.text)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Tool \(name): \(summary)")
-    }
-
-    private var statusKey: Int {
-        switch status {
-        case .running: 0
-        case .ok: 1
-        case .failed: 2
-        }
-    }
-
-    @ViewBuilder private var trailing: some View {
-        switch status {
-        case .running:
-            HStack(spacing: Space.s2) {
-                Text("running").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
-                CoreWorkingBar(width: Space.s8)
-            }
-        case .ok(let facts):
-            HStack(spacing: Space.s2) {
-                if !facts.isEmpty {
-                    Text(facts).coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2).monospacedDigit()
-                }
-                Image(systemName: "checkmark").coreFont(size: MacTextSize.meta, weight: .semibold)
-                    .foregroundStyle(palette.primary).accessibilityLabel("Done")
-            }
-        case .failed(let facts):
-            HStack(spacing: Space.s2) {
-                if !facts.isEmpty {
-                    Text(facts).coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2).monospacedDigit()
-                }
-                Label("Failed", systemImage: "xmark").coreFont(size: MacTextSize.meta, weight: .semibold)
-                    .foregroundStyle(SessionInk.bad)
-            }
-        }
-    }
-}
-
-extension View {
-    /// A short conversation starts at the top (no empty band above it); a long one still opens at its latest message.
-    @ViewBuilder fileprivate func shortStartsAtTop() -> some View {
-        if ScrollBench.off.contains("anchor") {
-            self
-        } else if #available(macOS 15, *) {
-            defaultScrollAnchor(.top, for: .alignment).defaultScrollAnchor(.bottom, for: .initialOffset)
-                .defaultScrollAnchor(.bottom, for: .sizeChanges)
-        } else {
-            defaultScrollAnchor(.bottom)
-        }
-    }
-}
-
-extension View {
-    /// The system's soft scroll edge where it exists (macOS 26), drawn on the GPU; earlier systems keep a hard edge rather
-    /// than a mask that renders the scroll view offscreen every frame.
-    @ViewBuilder func softScrollEdges() -> some View {
-        if ScrollBench.off.contains("softedge") {
-            self
-        } else if #available(macOS 26, *) {
-            scrollEdgeEffectStyle(.soft, for: .vertical)
-        } else {
-            self
-        }
-    }
 }

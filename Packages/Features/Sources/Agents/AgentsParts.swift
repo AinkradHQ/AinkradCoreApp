@@ -22,68 +22,9 @@ struct NoticeBanner: View {
     }
 }
 
-/// A progress bar (the system uses bars, never spinners). `value` is 0 to 1.
-struct MeterBar: View {
-    let value: Double
-    var tone: Tone = .run
-    @Environment(\.corePalette) private var palette
-    var body: some View {
-        GeometryReader { g in
-            ZStack(alignment: .leading) {
-                coreShape(Radius.chip / 2).fill(palette.track)
-                coreShape(Radius.chip / 2).fill(palette.tone(tone).ink)
-                    .frame(width: max(0, min(1, value)) * g.size.width)
-            }
-        }
-        .frame(height: Space.s1)
-        .accessibilityHidden(true)
-    }
-}
-
-/// A row that is a button: the card tint at rest, lighter on hover, the nav colour when selected or focused. Waiting is shown by the
-/// row's own amber tile or badge, never an outline.
-struct AgentRowButton<Label: View>: View {
-    let id: String
-    var focus: FocusState<String?>.Binding
-    var selected = false
-    var waiting = false
-    let action: () -> Void
-    @ViewBuilder let label: Label
-    @Environment(\.corePalette) private var palette
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) { label }
-            .buttonStyle(.plain)
-            // Focusable even with the system's keyboard navigation off, so the arrows always reach the tiles.
-            .focusable()
-            .focused(focus, equals: id)
-            .focusEffectDisabled()
-            .background(
-                selected || focus.wrappedValue == id
-                    ? palette.navActive : hovering ? GlassInk.wellHover : GlassInk.well,
-                in: coreShape(Radius.cardMac)
-            )
-            .coreScaleEffect(hovering ? 1.015 : 1)
-            .animation(Motion.out(Motion.hover), value: hovering)
-            .onHover { hovering = $0 }
-    }
-}
-
 extension View {
     /// The head of a pane section: a label that screen readers announce as a heading.
     func agentHeading() -> some View { accessibilityAddTraits(.isHeader) }
-}
-
-/// A shortcut beside a button's words, on one line (the shared keycap wraps a two-key shortcut in a narrow button).
-struct AgentKeyHint: View {
-    let keys: String
-    @Environment(\.corePalette) private var palette
-    var body: some View {
-        Text(keys).coreFont(size: MacTextSize.meta, design: .monospaced).foregroundStyle(palette.text2)
-            .fixedSize().padding(.horizontal, Space.s1).background(palette.uDim, in: coreShape(Radius.chip / 2))
-            .accessibilityHidden(true)
-    }
 }
 
 extension View {
@@ -99,10 +40,10 @@ extension View {
     }
 }
 
-/// Which single letters are shortcuts in the Agents panes (A approvals, C cancel, K kill, R resume, W wake). While a text field
+/// Which single letters are shortcuts in the Agents panes (A archive, C cancel, E end, K kill, P pin, R resume, W wake). While a text field
 /// has focus, typing never is one. Pure, so a test can hold the rule.
 enum PaneKeys {
-    static let letters: Set<String> = ["a", "c", "k", "r", "w"]
+    static let letters: Set<String> = ["a", "c", "e", "k", "p", "r", "w"]
     static func shortcut(_ typed: String, typing: Bool) -> String? {
         let k = typed.lowercased()
         return !typing && letters.contains(k) ? k : nil

@@ -87,6 +87,12 @@ extension AgentsModel {
         }
     }
 
+    /// An answer being written (`agent.partial`), for the walk; nil takes it away.
+    public func debugPartial(_ id: String, _ text: String?) async {
+        guard let text else { return partials[id] = nil }
+        await apply(AgentEvent(kind: "agent.partial", session: id, text: text, seq: 100_000))
+    }
+
     public func debugLink(_ l: String) {
         link = l == "reconnecting" ? .reconnecting : l == "ended" ? .ended("This Mac was revoked.") : .live
     }
@@ -97,6 +103,7 @@ extension AgentsModel {
     }
 
     public func debugNotice(_ request: String, title: String, detail: String, symbol: String, tone: String = "warn") {
+        let request = transcripts.values.compactMap { $0.approvals[request]?.key }.first ?? request
         if title.isEmpty {
             approvalNotices[request] = nil
             return

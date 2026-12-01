@@ -1,151 +1,240 @@
 import CoreUI
 import SwiftUI
 
-/// The conversation's left sidebar (Ahmed, 2026-11-16): your other AI sessions, to switch in place. Shown or hidden with the
-/// header's sidebar button or ⌃⌘S, remembered on this Mac. Pinned, Needs you and Running first, then the recent ones;
-/// the full list (search, filters, archive) stays one click away in All sessions.
+/// The sidebar pane (AI Sessions v6): New Session, a filter, Needs You, then the sessions by date (Today, Yesterday, This
+/// week, Earlier). Empty sessions (nothing ever said) and old ones stay out of the list and are counted in the foot. Shown or
+/// hidden with ⌃⌘S, remembered on this Mac.
 struct SessionSwitcher: View {
     @Bindable var model: AgentsModel
     let current: String
-    @Environment(\.corePalette) private var palette
+    /// The All AI Sessions page is the one shown: no conversation is highlighted.
+    var listOpen = false
+    var inboxOpen = false
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.sessionUI) private var ui
 
-    /// Recent sessions shown under the live ones.
-    static let recent = 20
-
-    @State private var filter = ""
-
-    /// One line of the sidebar, flat (a lazy column does not redraw a list nested in its rows).
-    private struct Item: Identifiable {
-        let id: String
-        let header: String?
-        let session: AgentSessionInfo?
-    }
+    @State private var query = ""
+    @State private var showOlder = false
+    @State private var showEmpty = false
+    @State private var cursor: String?
+    @FocusState private var filterFocus: Bool
+    @FocusState private var listFocus: Bool
 
     var body: some View {
-        let index = model.makeIndex()
-        let items = Self.items(Self.groups(index), filter: filter) { model.title($0) }
-        let waiting = index.needsYou
-        VStack(alignment: .leading, spacing: Space.s2) {
-            HStack(spacing: Space.s2) {
-                Text("AI Sessions").coreFont(size: MacTextSize.body, weight: .semibold)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                CoreIconButton(symbol: "plus", label: "New AI session") { model.openNewSession() }
-                    .help("Start a new AI session")
-            }
-            // Room at the left for the fixed sidebar toggle (SessionView), as in the mockup.
-            .padding(.leading, Space.s8).padding(.trailing, Space.s2)
-            filterField
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Space.s1) {
-                    ForEach(items) { item in
-                        if let h = item.header {
-                            Text(h).coreFont(size: MacTextSize.meta, weight: .semibold).foregroundStyle(palette.text2)
-                                .padding(.horizontal, Space.s2).padding(.top, Space.s2)
-                                .accessibilityAddTraits(.isHeader)
-                        } else if let s = item.session {
-                            row(s, waiting: waiting.contains(s.id))
-                        }
+        let now = Date()
+        let waiting = Set(model.pending.map(\.session))
+        let all = model.sessions.items.filter { !model.archived.contains($0.id) }
+        let empties = all.filter { emptySession($0) }
+        let emptyIDs = Set(empties.map(\.id))
+        let rows = all.filter { !emptyIDs.contains($0.id) }
+        let q = query.trimmingCharacters(in: .whitespaces)
+        let hits = q.isEmpty ? [] : rows.filter { matches($0, q) }
+        let days = SidebarGroups.byDay(rows, now: now, showOlder: showOlder)
+        let order = q.isEmpty ? days.groups.flatMap(\.rows).map(\.id) : hits.map(\.id)
+        VStack(alignment: .leading, spacing: 0) {
+            newRow
+            filterField(order: order).padding(.top, 2).padding(.bottom, 4)
+            SidebarPlace(
+                symbol: "tray", name: "Needs You",
+                help: "Open Needs You: approvals and plans waiting on you (\(SessionShortcut.inbox.label))",
+                on: inboxOpen, action: { model.openInbox() },
+                trailing: {
+                    if model.waitingOnYou > 0 {
+                        Text("\(model.waitingOnYou)").coreFont(size: 11.5, weight: .semibold)
+                            .foregroundStyle(ThreadInk.amber).accessibilityLabel("\(model.waitingOnYou) waiting on you")
                     }
-                    if items.isEmpty {
-                        Text(filter.isEmpty ? "No other sessions yet." : "No session matches “\(filter)”.")
-                            .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
-                            .padding(Space.s2)
-                    }
-                }
-                .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: items.map(\.id))
-            }
-            .scrollIndicators(.never)
-            Button {
-                model.openList()
-            } label: {
-                Label("All sessions", systemImage: "list.bullet").frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(CoreButtonStyle(.plain, size: .medium))
-            .help("Open the full list: search, filters and the archive")
+                })
+            content(
+                rows: rows, groups: days.groups, empties: empties, hits: hits, q: q, waiting: waiting, now: now,
+                order: order)
+            foot(older: days.older, empties: empties.count)
         }
-        .padding(Space.s2)
+        .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 8)
         .frame(maxHeight: .infinity, alignment: .top)
-        .coreWell(radius: 12)  // follows the Appearance setting (Look)
+        .foregroundStyle(ThreadInk.ink)
+        .threadPane()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Other AI sessions")
+        .accessibilityLabel("AI Sessions")
     }
 
-    /// Narrows the sidebar by title as you type; Esc clears it.
-    private var filterField: some View {
-        HStack(spacing: Space.s2) {
-            Image(systemName: "magnifyingglass").foregroundStyle(palette.text2).accessibilityHidden(true)
-            TextField("Filter", text: $filter).textFieldStyle(.plain)
-                .onExitCommand { filter = "" }
-                .accessibilityLabel("Filter sessions")
-            if !filter.isEmpty {
-                CoreIconButton(symbol: "xmark", label: "Clear the filter") { filter = "" }
-            }
+    // MARK: top
+
+    private var newRow: some View {
+        SidebarPlace(
+            symbol: "plus", name: "New Session", help: "Start a new AI session (⌘N)", on: false,
+            action: { model.openNewSession() }, trailing: { SidebarKey("⌘N") }
+        )
+    }
+
+    /// "Filter ⌥⌘F": narrows the list below as you type; Return opens the first match, Esc clears it.
+    private func filterField(order: [String]) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(ThreadInk.ink3).accessibilityHidden(true)
+            TextField("Filter", text: $query).textFieldStyle(.plain)
+                .focused($filterFocus)
+                .onSubmit { if let id = order.first { open(id) } }
+                .onKeyPress(.escape) {
+                    guard !query.isEmpty || filterFocus else { return .ignored }
+                    query = ""
+                    filterFocus = false
+                    return .handled
+                }
+                .onKeyPress(.downArrow) {
+                    guard !order.isEmpty else { return .ignored }
+                    cursor = order.first
+                    listFocus = true
+                    return .handled
+                }
+            SidebarKey(query.isEmpty ? "⌥⌘F" : "esc")
         }
         .coreFont(size: MacTextSize.body)
-        .padding(.horizontal, Space.s2).frame(minHeight: MacSize.controlMd)
-        .background(SessionInk.field, in: coreShape(Radius.control))
-    }
-
-    /// The groups as flat lines, headers included; a filter keeps the sessions whose title holds it, and their headers.
-    private static func items(
-        _ groups: [SessionGroup], filter: String, title: (AgentSessionInfo) -> String
-    ) -> [Item] {
-        let q = filter.trimmingCharacters(in: .whitespaces).lowercased()
-        var out: [Item] = []
-        for g in groups {
-            let rows = q.isEmpty ? g.rows : g.rows.filter { title($0).lowercased().contains(q) }
-            guard !rows.isEmpty else { continue }
-            out.append(
-                Item(id: "h:\(g.section)", header: g.section == .earlier ? "Recent" : g.section.title, session: nil))
-            out += rows.map { Item(id: $0.id, header: nil, session: $0) }
+        .padding(.horizontal, 10).frame(height: 32)
+        .coreFieldSurface(focused: filterFocus)
+        .background {
+            Button("Filter") { filterFocus = true }
+                .keyboardShortcut("f", modifiers: [.command, .option]).opacity(0).frame(width: 0, height: 0)
+                .accessibilityHidden(true)
         }
-        return out
+        .help("Filter AI sessions by title or project (⌥⌘F)")
     }
 
-    private func row(_ s: AgentSessionInfo, waiting: Bool) -> some View {
-        let on = s.id == current
-        let st = AgentWords.status(s, waiting: waiting)
-        return Button {
-            model.switchSession(from: current, to: s.id)
-        } label: {
-            HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
-                // A small square in the state's colour; the state's name is in the tooltip and for VoiceOver.
-                coreShape(2).fill(palette.tone(st.tone).ink).frame(width: 6, height: 6)
-                    .alignmentGuide(.firstTextBaseline) { d in d[.bottom] }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.title(s)).coreFont(size: MacTextSize.body, weight: on ? .semibold : .regular)
-                        .lineLimit(1).truncationMode(.tail)
-                    // The state in words first, so it never rests on the square's colour alone.
-                    Text([st.label, model.runnerName(s.runner), AgentWords.ago(s.updatedAt)].joined(separator: " · "))
-                        .coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2).lineLimit(1)
+    // MARK: list
+
+    @ViewBuilder
+    private func content(
+        rows: [AgentSessionInfo], groups: [DayGroup], empties: [AgentSessionInfo], hits: [AgentSessionInfo], q: String,
+        waiting: Set<String>, now: Date, order: [String]
+    ) -> some View {
+        switch model.sessions.load {
+        case .idle where rows.isEmpty, .loading where rows.isEmpty:
+            SidebarSkeleton().frame(maxHeight: .infinity, alignment: .top)
+        case .failed where rows.isEmpty:
+            SidebarNotice(
+                title: "Unable to load AI sessions", line: "The Core didn't answer. Your sessions are safe on the Core.",
+                action: "Try Again", key: "⌘R"
+            ) { Task { await model.reloadAll() } }
+            .keyboardShortcut("r", modifiers: .command).frame(maxHeight: .infinity, alignment: .top)
+        default:
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if q.isEmpty {
+                        ForEach(groups) { g in
+                            groupTitle(g.day.title)
+                            ForEach(g.rows) { s in row(s, waiting: waiting, now: now, key: order.firstIndex(of: s.id)) }
+                        }
+                        if showEmpty && !empties.isEmpty {
+                            HStack {
+                                groupTitle("Empty sessions · \(empties.count)", pad: false)
+                                Spacer(minLength: 0)
+                                Button("Hide") { showEmpty = false }.buttonStyle(CoreButtonStyle(.plain, size: .small))
+                                    .coreFont(size: 11.5).foregroundStyle(ThreadInk.ink3)
+                            }
+                            .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 6)
+                            ForEach(empties) { s in row(s, waiting: waiting, now: now, nothingSaid: true) }
+                        }
+                    } else {
+                        groupTitle(hits.isEmpty ? "No sessions match" : "\(hits.count) session\(hits.count == 1 ? "" : "s") match")
+                        ForEach(hits) { s in row(s, waiting: waiting, now: now, key: order.firstIndex(of: s.id)) }
+                        SidebarPlace(
+                            symbol: "magnifyingglass", name: "Search “\(q)” in conversations",
+                            help: "Search inside the conversations (\(SessionShortcut.palette.label))",
+                            action: { ui?.palette = true },
+                            trailing: { SidebarKey(SessionShortcut.palette.label) }
+                        )
+                        .padding(.top, 8)
+                    }
                 }
-                Spacer(minLength: 0)
+                // No list-wide animation: re-laying out every row on each change stuttered the scroll (2026-11-30).
             }
-            .padding(.horizontal, Space.s2).padding(.vertical, Space.s1 + 2)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(on ? SessionInk.selected : .clear, in: coreShape(Radius.control))
-            .contentShape(Rectangle())
+            .scrollIndicators(.never)
+            .frame(maxHeight: .infinity)
+            .focusable().focused($listFocus).focusEffectDisabled()
+            .onKeyPress(.downArrow) { move(order, 1) }
+            .onKeyPress(.upArrow) { move(order, -1) }
+            .onKeyPress(.return) {
+                guard let id = cursor else { return .ignored }
+                open(id)
+                return .handled
+            }
         }
-        .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
-        // The first message becomes the title, as in the list (not "Claude · K9R011").
-        .onAppear { model.loadTitle(s.id) }
-        .help("\(model.title(s))\n\(st.label)")
-        .accessibilityLabel("\(model.title(s)), \(st.label)")
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    /// Pinned, Needs you and Running as the list groups them, then up to `recent` others, newest first.
-    static func groups(_ index: SessionIndex) -> [SessionGroup] {
-        var out = index.groups(scope: .active, filters: SessionFilters())
-        let shown = Set(out.flatMap(\.rows).map(\.id))
-        let others = [SessionScope.today, .yesterday, .thisWeek, .earlier]
-            .flatMap { index.groups(scope: $0, filters: SessionFilters()).flatMap(\.rows) }
-        var seen = shown
-        let recent = others.filter { seen.insert($0.id).inserted }.sorted { $0.updatedAt > $1.updatedAt }
-            .prefix(Self.recent)
-        if !recent.isEmpty { out.append(SessionGroup(section: .earlier, rows: Array(recent))) }
-        return out
+    private func groupTitle(_ text: String, pad: Bool = true) -> some View {
+        Text(text).coreFont(size: 11.5, weight: .semibold).foregroundStyle(ThreadInk.ink3)
+            .padding(.horizontal, pad ? 10 : 0).padding(.top, pad ? 16 : 0).padding(.bottom, pad ? 6 : 0)
+            .accessibilityAddTraits(.isHeader)
     }
+
+    /// `key` is the row's place in what is listed: the first nine switch with ⌘1–⌘9, as in Terminals and Projects.
+    private func row(_ s: AgentSessionInfo, waiting: Set<String>, now: Date, key: Int? = nil, nothingSaid: Bool = false)
+        -> some View
+    {
+        let n = key.flatMap { $0 < 9 ? $0 + 1 : nil }
+        return SidebarRow(
+            model: model, session: s, selected: s.id == current, cursor: s.id == cursor && listFocus,
+            waiting: waiting.contains(s.id), now: now, open: { open(s.id) }, nothingSaid: nothingSaid,
+            key: n.map { "⌘\($0)" }
+        )
+        .keyboardShortcut(n.map { KeyboardShortcut(KeyEquivalent(Character("\($0)")), modifiers: .command) })
+    }
+
+    /// The foot: older and empty sessions counted, then how many runners answer.
+    private func foot(older: Int, empties: Int) -> some View {
+        let failed = model.sessions.load.isFailed && model.sessions.items.isEmpty
+        let online = model.runners.filter(\.online).count
+        return VStack(alignment: .leading, spacing: 6) {
+            if older > 0 || showOlder {
+                footButton(showOlder ? "Hide older sessions" : "\(older) older session\(older == 1 ? "" : "s")") {
+                    showOlder.toggle()
+                }
+            }
+            if empties > 0 && !showEmpty {
+                HStack(spacing: 4) {
+                    Text("\(empties) empty session\(empties == 1 ? "" : "s") hidden ·")
+                    footButton("Show") { showEmpty = true }
+                }
+            }
+            HStack(spacing: 8) {
+                coreShape(2).fill(failed ? ThreadInk.bad : online > 0 ? ThreadInk.add : ThreadInk.ink3)
+                    .frame(width: 8, height: 8).accessibilityHidden(true)
+                Text(failed ? "The Core is not answering" : online == 0 ? "No runners online" : "\(online) runner\(online == 1 ? "" : "s") online")
+            }
+        }
+        .coreFont(size: 12).foregroundStyle(ThreadInk.ink3)
+        .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 2)
+    }
+
+    private func footButton(_ text: String, _ run: @escaping () -> Void) -> some View {
+        Button(text, action: run).buttonStyle(CoreButtonStyle(.plain, size: .small)).help(text)
+    }
+
+    // MARK: actions
+
+    /// Nothing was ever said in it, and it is not the one open (a new session starts empty).
+    private func emptySession(_ s: AgentSessionInfo) -> Bool {
+        s.id != current
+            && SidebarGroups.nothingSaid(
+                s, titled: model.title(s) != AgentWords.fallbackTitle(s), looked: model.titleChecked.contains(s.id))
+    }
+
+    private func open(_ id: String) {
+        // The AI Sessions pane shows it in place of the list, Needs You or the session open now.
+        model.switchSession(from: current, to: id)
+    }
+
+    /// ↑↓ move the highlighted row through what is listed.
+    private func move(_ order: [String], _ step: Int) -> KeyPress.Result {
+        guard !order.isEmpty else { return .ignored }
+        let i = cursor.flatMap { order.firstIndex(of: $0) }
+        cursor = order[max(0, min(order.count - 1, (i ?? (step > 0 ? -1 : order.count)) + step))]
+        return .handled
+    }
+
+    private func matches(_ s: AgentSessionInfo, _ q: String) -> Bool {
+        model.title(s).localizedCaseInsensitiveContains(q) || (model.projectName(s) ?? "").localizedCaseInsensitiveContains(q)
+    }
+}
+
+extension AgentsLoad {
+    var isFailed: Bool { if case .failed = self { true } else { false } }
 }

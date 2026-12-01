@@ -98,6 +98,9 @@ public final class FakeAgentsAPI: AgentsAPI, @unchecked Sendable {
     /// A run's attempts as the demo wants them listed (the walk's stand-in for `?run=`).
     public var runAttempts: [String: [AgentSessionInfo]] = [:]
     public var accountNames: [Int64: String] = [:]
+    /// The Core's project names by id, for the sidebar's By Project groups.
+    public var projectNameList: [Int64: String] = [:]
+    public func projectNames() async throws -> [Int64: String] { projectNameList }
     public func accountName(_ id: Int64) async throws -> String? { accountNames[id] }
 
     public func sessions(before: Int64?, limit: Int) async throws -> [AgentSessionInfo] {
@@ -422,6 +425,24 @@ public final class FakeAgentsAPI: AgentsAPI, @unchecked Sendable {
                 .toolUse(id: "tl", name: "Bash", summary: "ainkrad migrate --dry-run")
             ]
         )
+        // Core projects, with made-up names; two sessions belong to none.
+        api.projectNameList = [1: "Orbit Web", 2: "Ledger API", 3: "Infra"]
+        for (n, p) in [(1, 1), (2, 1), (4, 1), (9, 1), (3, 2), (5, 2), (6, 2), (7, 3), (8, 3)] {
+            api.update(String(format: "as_01JC4X7Q3MZ8N5V2K9R%03d", n)) { $0.projectID = Int64(p) }
+        }
+        // A finished turn on a branch with edits, idle: the follow-up chips show on it.
+        let a13 = AgentSessionInfo(
+            id: "as_01JC4X7Q3MZ8N5V2K9R013", runner: "d_mac", harness: "claude", model: "claude-sonnet-4-5",
+            state: .waiting, createdAt: ago(20 * 60), updatedAt: ago(20),
+            usage: AgentUsageInfo(input: 70_000, output: 12_000, costMicros: 460_000), index: 13,
+            branch: "feat/login-rate-limit", policy: "ask", projectID: 1)
+        api.add(
+            a13,
+            entries: head("claude", "Add a rate limit to the login endpoint, 5 tries a minute per IP.") + work(2) + [
+                .assistant(
+                    "The limiter is in: POST /login allows 5 tries a minute per IP and answers 429 with Retry-After."),
+                .turnEnded(costMicros: 460_000, tokens: 12_400),
+            ], endsAt: ago(20))
         return api
     }
 }

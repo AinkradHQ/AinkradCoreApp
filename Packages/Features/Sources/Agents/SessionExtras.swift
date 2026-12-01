@@ -1,31 +1,33 @@
 import CoreUI
 import SwiftUI
 
-/// The tool's reasoning, folded to one quiet italic line that opens to the text (Core API 95 stores Claude's thinking blocks).
+/// The tool's reasoning, folded to one quiet line ("› Thought for 12 s") that opens to the text in italics with a tone bar at its
+/// left (Core API 95 stores Claude's thinking blocks). Codex's summary reads "› Reasoning · Codex".
 struct ThinkingBlock: View {
     let text: String
+    /// How long it thought, when the next entry's time says.
+    var seconds: Int?
+    var harness = "claude"
     @State private var open = false
     @Environment(\.accessibilityReduceMotion) private var reduce
 
+    private var codex: Bool { harness.lowercased().contains("codex") }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.s1) {
-            Button {
+        VStack(alignment: .leading, spacing: 6) {
+            FoldLine(
+                open: open, lead: codex ? "Reasoning" : seconds.map { "Thought for \(ConversationWords.took($0))" } ?? "Thought",
+                rest: codex ? "Codex" : ""
+            ) {
                 withAnimation(Motion.calm(Motion.out(Motion.ui), reduce)) { open.toggle() }
-            } label: {
-                HStack(spacing: Space.s1) {
-                    Image(systemName: "chevron.right").coreFont(size: MacTextSize.meta, weight: .semibold)
-                        .rotationEffect(.degrees(open ? 90 : 0)).frame(width: Space.s3)
-                    Text("Thought").coreFont(size: MacTextSize.body).italic()
-                }
-                .foregroundStyle(SessionInk.text2).frame(minHeight: 26).contentShape(Rectangle())
             }
-            .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
             .help(open ? "Hide what it thought" : "Show what it thought")
             if open {
-                Text(text).coreFont(size: MacTextSize.body).italic().foregroundStyle(SessionInk.text2)
-                    .lineSpacing(4).textSelection(.enabled)
-                    .padding(Space.s3).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(SessionInk.row, in: coreShape(Radius.row))
+                Text(text).coreFont(size: ThreadText.ui + 1).italic().foregroundStyle(ThreadInk.ink2)
+                    .lineSpacing(5).textSelection(.enabled)
+                    .padding(.leading, 14).frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .leading) { Rectangle().fill(ThreadInk.well2).frame(width: 2) }
+                    .padding(.leading, 20)
                     .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: -Space.s1)))
             }
         }
@@ -80,33 +82,40 @@ struct MentionToken: Equatable {
     }
 }
 
-/// The @ picker above the composer: the session's files, one folder at a time, folders first. Click or ⇥ takes one.
+/// The @ picker above the composer (mockup `mention.png`): "Files in <place>", the session's files one folder at a time, folders
+/// first, "Changed" on what this session edited. Click or ⇥ takes one; ⏎ inserts it.
 struct MentionPicker: View {
     let entries: [FolderEntry]
     let pick: Int
+    var place = ""
+    /// Paths this session changed.
+    var changed: [String] = []
+    var dir = ""
     let choose: (FolderEntry) -> Void
+
+    private func isChanged(_ e: FolderEntry) -> Bool {
+        let rel = dir.isEmpty ? e.name : dir + "/" + e.name
+        return !e.dir && changed.contains { $0 == rel || $0.hasSuffix("/" + rel) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            DockMenuHeader(text: place.isEmpty ? "Files" : "Files in \(place)")
             ForEach(Array(entries.prefix(8).enumerated()), id: \.element.id) { i, e in
-                Button {
-                    choose(e)
-                } label: {
-                    HStack(spacing: Space.s2) {
-                        Image(systemName: e.dir ? "folder" : "doc").foregroundStyle(SessionInk.text2)
-                            .frame(width: Space.s4)
-                        Text(e.name + (e.dir ? "/" : "")).coreFont(size: MacTextSize.body, design: .monospaced)
-                            .lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 0)
+                ZStack(alignment: .trailing) {
+                    PopRow(symbol: e.dir ? "folder" : "doc", title: e.name + (e.dir ? "/" : ""), mono: true, on: i == pick) {
+                        choose(e)
                     }
-                    .padding(.horizontal, Space.s3).frame(minHeight: MacSize.controlLg)
-                    .background(i == pick ? SessionInk.hover : .clear, in: coreShape(Radius.control))
-                    .contentShape(Rectangle())
+                    if isChanged(e) {
+                        Text("Changed").coreFont(size: MacTextSize.meta).foregroundStyle(ThreadInk.amber)
+                            .padding(.trailing, 10).allowsHitTesting(false)
+                    }
                 }
-                .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
             }
+            PopKeys(keys: [(["\u{2191}", "\u{2193}"], "Move"), (["\u{23CE}"], "Insert"), (["\u{21E5}"], "Open folder")])
         }
-        .padding(Space.s1).coreGlass(radius: Radius.row, interactive: false)
+        .dockPopup()
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("Files")
     }
 }

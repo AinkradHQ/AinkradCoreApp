@@ -42,6 +42,10 @@ public struct AgentSessionInfo: Identifiable, Equatable, Sendable {
     public var title: String?
     /// The folder or repo it works in (the Core's `folder` / `repo`), for grouping by project. Nil until the Core says.
     public var project: String?
+    /// The repo it works in as the Core has it (an https or ssh URL); `project` is only its short name, for lists.
+    public var repo: String?
+    /// The Core project it was started for (`project_id`); nil for a session that was not. The sidebar groups by it.
+    public var projectID: Int64?
     /// The branch it works on, when it is a repo.
     public var branch: String?
     /// False when the runner is old and runs one answer, then ends (the Core's `live`); nil when it did not say.
@@ -63,6 +67,8 @@ public struct AgentSessionInfo: Identifiable, Equatable, Sendable {
     /// How hard the tool thinks (`low`, `medium`, `high`, `max`), and whether this tool takes the setting at all (Core API 95).
     public var effort: String?
     public var canSetEffort = false
+    /// The Core module that drives it (`brain` for a distillation), nil for one a person started (API 113).
+    public var ownerModule: String?
     /// Its row, for paging the list with `before`.
     public var index: Int64?
     /// Its chain, account, run and attempts (admins only; nil for any other device).
@@ -75,8 +81,9 @@ public struct AgentSessionInfo: Identifiable, Equatable, Sendable {
         index: Int64? = nil,
         route: SessionRoute? = nil, title: String? = nil, project: String? = nil, branch: String? = nil,
         keepsOpen: Bool? = nil, idleSince: Date? = nil, policy: String? = nil, plan: Bool = false,
-        folder: String? = nil
+        folder: String? = nil, projectID: Int64? = nil
     ) {
+        self.projectID = projectID
         self.folder = folder
         self.policy = policy
         self.plan = plan
@@ -152,6 +159,8 @@ public struct RunnerInfo: Identifiable, Equatable, Sendable {
     }
     /// Whether it said it runs agents. Unknown (never connected) counts as no: the Core refuses it with the reason.
     public var runsAgents: Bool { drivers.contains("agent") }
+    /// Every AI session slot is taken: the Core refuses a new session here ("at their capacity").
+    public var full: Bool { capacity.map { load >= $0 } ?? false }
 }
 
 /// A chain a session can start from: its name and, in order, the pools and models it tries. Only admins are given any.
@@ -315,6 +324,8 @@ public struct ApprovalRequest: Identifiable, Equatable, Sendable {
     public var decision: Bool?
     /// When the answer was recorded.
     public var decidedAt: Date?
+    /// The Core said it is closed and nobody answered it here: it reads as expired, with no buttons.
+    public var closed = false
 
     /// One approval, everywhere it is keyed (bell, macOS notification, "already announced"). The request id is only unique within
     /// its session (a stand-in agent always says `req1`), so the session is part of it.
@@ -325,7 +336,7 @@ public struct ApprovalRequest: Identifiable, Equatable, Sendable {
     /// `sessionOver`: an agent that ended is no longer waiting. Expiry follows the runner's clock, as reported.
     public func status(now: Date, sessionOver: Bool) -> Status {
         if let decision { return decision ? .approved : .denied }
-        if sessionOver { return .expired }
+        if sessionOver || closed { return .expired }
         if let expiresAt, now >= expiresAt { return .expired }
         return .pending
     }
@@ -363,7 +374,7 @@ public enum AgentWords {
 
     /// The word for a session in a list or head: a pending approval wins over the state.
     public static func status(_ s: AgentSessionInfo, waiting: Bool) -> (label: String, tone: Tone, symbol: String) {
-        if waiting { return (String(localized: "Needs you", bundle: .module), .warn, "hand.raised") }
+        if waiting { return (String(localized: "Needs You", bundle: .module), .warn, "hand.raised") }
         if s.idleEnded { return (String(localized: "Ended (idle)", bundle: .module), .queue, "moon.zzz") }
         if case .ended = s.state, s.stoppedByBudget {
             return (endedWords("budget"), .warn, "gauge.with.dots.needle.100percent")
@@ -432,7 +443,6 @@ public enum AgentWords {
         return line.count > 90 ? String(line.prefix(89)) + "…" : line
     }
 
-    /// The prompt-less name: the harness and the id's tail, `Claude · K9R003`.
     /// A short word for the harness's tool in the AI session list ("Claude Code").
     public static func toolName(_ h: String) -> String {
         switch h.lowercased() {
@@ -441,8 +451,20 @@ public enum AgentWords {
         }
     }
 
-    public static func fallbackTitle(_ s: AgentSessionInfo) -> String {
-        "\(harnessName(s.harness)) · \(s.id.count > 10 ? String(s.id.suffix(6)) : s.id)"
+    /// The prompt-less name: never an id, `Untitled AI Session · Claude Code`.
+    /// A session started without a first message: the tool and when it started ("Claude Code · Today 10:21"), so twenty of
+    /// them in the sidebar still read apart. Never the id.
+    public static func fallbackTitle(_ s: AgentSessionInfo, now: Date = Date(), calendar: Calendar = .current) -> String
+    {
+        let at = s.createdAt
+        let time = at.formatted(date: .omitted, time: .shortened)
+        let day =
+            calendar.isDate(at, inSameDayAs: now)
+            ? String(localized: "Today", bundle: .module)
+            : calendar.isDateInYesterday(at)
+                ? String(localized: "Yesterday", bundle: .module)
+                : at.formatted(.dateTime.month(.abbreviated).day())
+        return "\(toolName(s.harness)) · \(day) \(time)"
     }
 
     /// Prompt-size words: nothing until the prompt nears the Core's limit.

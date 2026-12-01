@@ -24,6 +24,7 @@ enum AgentsSnapshots {
         for _ in 0..<100 where a.sessions.items.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
         a.debugSeedBurn()
         func id(_ n: Int) -> String { String(format: "as_01JC4X7Q3MZ8N5V2K9R%03d", n) }
+        let showcase = id(20)
         var n = 0
         func shot(_ name: String, wait: Double = 1.2) async {
             try? await Task.sleep(for: .seconds(wait))
@@ -50,6 +51,24 @@ enum AgentsSnapshots {
             await a.debugCodeMode(session: id(3))
             only { a.openSession(id(3)) }
             await shot("codemode-transcript-open", wait: 2)
+            NSApp.terminate(nil)
+            return
+        }
+        // `CORE_AGENTS_ONLY=panel`: the session panel's tabs (v7) on the showcase, a session with changes and a fresh one.
+        if env["CORE_AGENTS_ONLY"] == "panel" {
+            UserDefaults.standard.set(true, forKey: "agents.sessionPanel")
+            for (tab, session) in [
+                ("overview", showcase), ("overview", id(13)), ("review", id(13)), ("files", id(13)),
+                ("terminal", id(13)),
+                ("tasks", showcase), ("overview", id(21)),
+            ] {
+                UserDefaults.standard.set(tab, forKey: "agents.panel.tab")
+                only { a.openSession(session) }
+                await shot("panel-\(tab)-\(session.suffix(2))", wait: 1.8)
+            }
+            UserDefaults.standard.set("overview", forKey: "agents.panel.tab")
+            only { a.openNewSession() }
+            await shot("panel-overview-fresh", wait: 2.5)
             NSApp.terminate(nil)
             return
         }
@@ -156,6 +175,72 @@ enum AgentsSnapshots {
         only { a.openSession(id(3)) }
         await shot("route-none-not-admin")
 
+        // The CodeDen-style layout: the sidebar grouped by project and by status, the ⌘J palette, the turn footer with the
+        // follow-up chips, and the Inbox tabs.
+        let groupKey = "agents.sidebar.grouping"
+        UserDefaults.standard.set("project", forKey: groupKey)
+        only { a.openSession(id(1)) }
+        await shot("sidebar-by-project")
+        UserDefaults.standard.set("status", forKey: groupKey)
+        await shot("sidebar-by-status")
+        UserDefaults.standard.set("project", forKey: groupKey)
+        a.debugPaletteQuery = "rate"
+        await shot("palette-query")
+        a.debugPaletteQuery = nil
+        only { a.openSession(id(13)) }
+        await shot("turn-footer-follow-ups", wait: 2)
+
+        // v5: the session panel on each tab, the showcase (plan, images, tables), the composer's menus and queue, and the
+        // sidebar while it loads or fails.
+        UserDefaults.standard.set(true, forKey: "agents.sessionPanel")
+        for tab in ["overview", "review", "files", "terminal", "tasks"] {
+            UserDefaults.standard.set(tab, forKey: "agents.panel.tab")
+            only { a.openSession(["overview", "tasks"].contains(tab) ? showcase : id(13)) }
+            await shot("panel-\(tab)", wait: 1.5)
+        }
+        UserDefaults.standard.set(false, forKey: "agents.sessionPanel")
+        UserDefaults.standard.set("overview", forKey: "agents.panel.tab")
+        only { a.openSession(showcase) }
+        await shot("showcase", wait: 2)
+        // v6: the answer shows while it is written (Core API 114).
+        await a.debugPartial(
+            showcase,
+            "The limiter is in. Next I'll add a test for the **429** path:\n\n1. Five failed logins from one address\n2. The sixth"
+        )
+        await shot("typing", wait: 2)
+        await a.debugPartial(showcase, nil)
+        // v6: a question from the AI session, in the composer.
+        only { a.openSession(id(21)) }
+        await shot("question", wait: 2)
+        // The showcase session has a real folder on this Mac, so "@" has files to list.
+        for (draft, name) in [("/co", "slash"), ("@", "mention")] {
+            a.drafts[showcase] = draft
+            only { a.openSession(showcase) }
+            await shot("composer-\(name)", wait: 2)
+        }
+        a.drafts[showcase] = ""
+        a.queued[showcase] = [
+            QueuedMessage(text: "Then add a test for the 429 path."), QueuedMessage(text: "And update the changelog."),
+        ]
+        a.drafts[showcase] = "Also check the OTP route"
+        only { a.openSession(showcase) }
+        await shot("composer-queue", wait: 1.5)
+        a.queued[showcase] = []
+        a.drafts[showcase] = ""
+        for mode in ["loading", "failed"] {
+            a.debugList(mode)
+            only { a.openList() }
+            await shot("sidebar-\(mode)")
+        }
+        a.debugList("normal")
+        for tab in ["all", "answers", "problems"] {
+            a.debugInboxTab = tab
+            only { a.openInbox() }
+            await shot("inbox-tab-\(tab)")
+        }
+        a.debugInboxTab = nil
+        a.closeInbox()
+
         // Both panes side by side, as the workspace shows them.
         only {
             a.openList()
@@ -179,7 +264,7 @@ enum AgentsSnapshots {
                 detail: "The Secure Enclave could not sign the request. Try again.", symbol: "exclamationmark.triangle")
             await shot("approval-touchid-failed")
             a.debugNotice(
-                r.id, title: "Approving did not go through.", detail: "no such request waits",
+                r.id, title: "Approving did not go through.", detail: "This request was already answered or expired.",
                 symbol: "exclamationmark.triangle")
             await shot("approval-refused")
             a.debugNotice(r.id, title: "", detail: "", symbol: "")
@@ -200,7 +285,7 @@ enum AgentsSnapshots {
         // The inbox, the bell, a new approval arriving.
         a.openInbox()
         await shot("inbox")
-        shell.closeDialog()
+        a.closeInbox()
         a.debugList("normal")
         await a.debugArrive(session: id(4))
         shell.bellOpen = true

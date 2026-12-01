@@ -8,6 +8,8 @@ struct EntryActions: Sendable {
     var canSend = false
     var edit: @MainActor @Sendable (String) -> Void = { _ in }
     var send: @MainActor @Sendable (String) -> Void = { _ in }
+    /// Copies the turn that ends at this entry's seq, as Markdown.
+    var copyTurn: @MainActor @Sendable (Int64) -> Void = { _ in }
 
     @MainActor static func make(_ model: AgentsModel, _ session: AgentSessionInfo, ui: SessionUI? = nil) -> EntryActions
     {
@@ -19,7 +21,8 @@ struct EntryActions: Sendable {
                 model.drafts[id] = text
                 ui?.focusComposer += 1
             },
-            send: { text in Task { await model.say(id, text) } })
+            send: { text in Task { await model.say(id, text) } },
+            copyTurn: { seq in model.copyTurn(id, endingAt: seq) })
     }
 }
 
@@ -42,8 +45,7 @@ private struct Act: Identifiable {
 }
 
 /// The message actions (Ahmed, 2026-11-15: not on every message, not floating over the next row). Only your latest
-/// message and the latest answer carry a quiet row of icons under them: the answer's always shows, yours on hover with its
-/// room kept so nothing jumps. Every message keeps the same actions in its right-click menu.
+/// message and the latest answer carry a quiet row of icons under them, shown on hover with its room kept so nothing jumps. Every message keeps the same actions in its right-click menu.
 private struct MessageActions: ViewModifier {
     let text: String  // copied
     let words: String  // edit / resend
@@ -87,12 +89,12 @@ private struct MessageActions: ViewModifier {
                     ForEach(shown) { act in
                         CoreIconButton(symbol: act.symbol, label: act.id, action: act.run)
                             .help(help(act.id))
-                            .keyHint(act.id == "Copy" && !user ? "⇧⌘C" : "")
                     }
                 }
-                .opacity(user && !hovering ? 0 : 1)
-                .allowsHitTesting(!user || hovering)
-                .accessibilityHidden(user && !hovering)
+                // v6: message actions show on hover only, their room kept so nothing jumps.
+                .opacity(hovering ? 1 : 0)
+                .allowsHitTesting(hovering)
+                .accessibilityHidden(!hovering)
             }
         }
         .contentShape(Rectangle())

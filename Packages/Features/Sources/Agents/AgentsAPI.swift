@@ -9,10 +9,18 @@ public struct AgentEvent: Equatable, Sendable {
     public var tool: String?
     public var from: Int64?
     public var to: Int64?
+    /// `agent.partial` (Core API 114): the answer block written so far, the seq its final entry will have or pass, and whether
+    /// it is a reasoning block. Live only: never stored, never replayed.
+    public var text: String?
+    public var seq: Int64?
+    public var thinking: Bool?
     public init(
         kind: String, session: String? = nil, request: String? = nil, tool: String? = nil, from: Int64? = nil,
-        to: Int64? = nil
+        to: Int64? = nil, text: String? = nil, seq: Int64? = nil, thinking: Bool? = nil
     ) {
+        self.text = text
+        self.seq = seq
+        self.thinking = thinking
         self.kind = kind
         self.session = session
         self.request = request
@@ -79,6 +87,8 @@ public protocol AgentsAPI: Sendable {
     func setMode(_ id: String, policy: String?, plan: Bool?) async throws -> AgentSessionInfo
     /// Stops one working sub-agent by its tool call id (`stopAgentSubagent`, Core API minor 82).
     func stopSubagent(_ id: String, _ subagent: String) async throws
+    /// The names of the Core's projects by id, for the sidebar's By Project groups. None for a device that may not read them.
+    func projectNames() async throws -> [Int64: String]
 }
 
 extension AgentsAPI {
@@ -90,6 +100,7 @@ extension AgentsAPI {
         throw CoreError.http(status: 409, code: "unsupported_command", message: "This Core can't stop a sub-agent.")
     }
 
+    public func projectNames() async throws -> [Int64: String] { [:] }
     public func chains() async throws -> [ChainOption] { [] }
     public func agents() async throws -> [String] { [] }
     public func bindings() async throws -> [AgentBinding] { [] }

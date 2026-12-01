@@ -18,9 +18,7 @@ extension AgentsModel {
     /// The words for something that went wrong, in place.
     static func notice(_ error: any Error, doing: String) -> InlineNotice {
         if let d = error as? ElevationDeclined { return d.notice }
-        let e = CoreError.unwrapping(error)
-        let words = e?.localizedDescription ?? error.localizedDescription
-        return InlineNotice(title: "\(doing) did not go through.", detail: sentence(words))
+        return InlineNotice(title: "\(doing) did not go through.", detail: sentence(plain(error)))
     }
 
     /// The Core's refusals are short lower-case phrases: say the known ones plainly, and make the rest a sentence.
@@ -63,6 +61,7 @@ extension AgentsModel {
     public static let messageLimit = 16 * 1024
 
     public func send(_ id: String) async {
+        if id == Self.draftID, canSend(id) { return await sendDraft() }
         guard let api, canSend(id) else { return }
         let text = drafts[id] ?? ""
         let files = attachments[id] ?? []
@@ -75,8 +74,9 @@ extension AgentsModel {
             ) {
                 try await api.send(id, text: text, files: files)
             }
-            drafts[id] = ""
-            attachments[id] = nil
+            // What was typed while this was in flight stays; only what was sent goes.
+            if drafts[id] == text { drafts[id] = "" }
+            if attachments[id] == files { attachments[id] = nil }
             nameFromFirstMessage(id, text)
             sessions.upsert(s)
             if let t = transcripts[id] { await t.refresh(api, knownLast: s.lastSeq) }
@@ -130,8 +130,8 @@ extension AgentsModel {
             message:
                 "The \(AgentWords.toolName(s.harness)) process exits and the composer closes. The transcript stays.",
             actions: [
-                ShellSheetAction("Keep running"),
-                ShellSheetAction("End session", primary: true, destructive: true) { [weak self] in
+                ShellSheetAction("Keep Running"),
+                ShellSheetAction("End Session", primary: true, destructive: true) { [weak self] in
                     self?.end(id)
                 },
             ])
@@ -142,10 +142,10 @@ extension AgentsModel {
         shell.presentSheet(
             title: "Kill this session?",
             message:
-                "Cancel asks \(s.harness) to stop. Kill stops it at once on \(runnerName(s.runner)) and can leave files half-written. Use it only if Cancel did not work.",
+                "Cancel asks \(AgentWords.toolName(s.harness)) to stop. Kill stops it at once on \(runnerName(s.runner)) and can leave files half-written. Use it only if Cancel did not work.",
             actions: [
-                ShellSheetAction("Keep running"),
-                ShellSheetAction("Kill session", primary: true, destructive: true) { [weak self] in
+                ShellSheetAction("Keep Running"),
+                ShellSheetAction("Kill Session", primary: true, destructive: true) { [weak self] in
                     self?.run(id, "Killing", stop: .killing) { try await $0.kill(id) }
                 },
             ])
@@ -162,7 +162,9 @@ extension AgentsModel {
         guard let api else { return }
         note(id, nil)
         do {
-            try await elevated("Wake \(sessions.session(id)?.harness ?? "the AI session").") {
+            try await elevated(
+                "Wake \(sessions.session(id).map { AgentWords.toolName($0.harness) } ?? "the AI session")."
+            ) {
                 try await api.wake(id, key: UUID().uuidString, text: text)
             }
             if text != nil { drafts[id] = "" }
@@ -172,27 +174,37 @@ extension AgentsModel {
         } catch { note(id, Self.notice(error, doing: "Waking")) }
     }
 
-    /// An ended session cannot be resumed: start a new one with the same prompt, runner and agent.
+    /// An ended session cannot be resumed: start a new one with the same prompt, runner and agent. The prompt is the session's
+    /// first message, read from the Core when the transcript held here starts later than that.
     public func startAgain(_ id: String) {
         guard let s = sessions.session(id) else { return }
-        let prompt = transcripts[id]?.entries.lazy.compactMap { e -> String? in
+        let held = transcripts[id].flatMap { $0.hasEarlier ? nil : Self.firstPrompt($0.entries) }
+        Task { [weak self] in
+            guard let self else { return }
+            var prompt = held
+            if prompt == nil, let api = self.api, let page = try? await api.transcript(id, after: 0, limit: 20) {
+                prompt = Self.firstPrompt(page.entries)
+            }
+            guard let prompt, !prompt.isEmpty else {
+                self.note(
+                    id,
+                    InlineNotice(
+                        title: "Starting again did not go through.",
+                        detail: "The first message could not be read. Try again in a moment."))
+                return
+            }
+            let agent = s.route?.agent
+            let new = NewAgentSession(
+                runner: s.runner, harness: s.harness, model: s.model, prompt: prompt,
+                chain: agent == nil ? s.route?.chainID : nil, agent: agent)
+            if let n = await self.create(new) { self.note(id, n) }
+        }
+    }
+
+    static func firstPrompt(_ entries: [TranscriptEntry]) -> String? {
+        entries.lazy.compactMap { e -> String? in
             if case .user(let t) = e.kind { return t } else { return nil }
         }.first
-        guard let prompt, !prompt.isEmpty else {
-            note(
-                id,
-                InlineNotice(
-                    title: "Starting again did not go through.",
-                    detail: "The first message is not loaded. Scroll the transcript to its start and try again."))
-            return
-        }
-        let agent = s.route?.agent
-        let new = NewAgentSession(
-            runner: s.runner, harness: s.harness, model: s.model, prompt: prompt,
-            chain: agent == nil ? s.route?.chainID : nil, agent: agent)
-        Task { [weak self] in
-            if let n = await self?.create(new) { self?.note(id, n) }
-        }
     }
 
     private func run(
@@ -201,7 +213,7 @@ extension AgentsModel {
     ) {
         guard let api else { return }
         note(id, nil)
-        let h = sessions.session(id)?.harness ?? "the AI session"
+        let h = sessions.session(id).map { AgentWords.toolName($0.harness) } ?? "the AI session"
         if let stop { stopping[id] = stop }
         Task { [weak self] in
             guard let self else { return }
@@ -221,14 +233,15 @@ extension AgentsModel {
 
     /// ⌘Return and ⌘⌫ land here, as do the buttons. The choice shows at once; the Core confirms it with an event.
     public func decide(_ r: ApprovalRequest, approved: Bool) async {
-        guard let api, !deciding.contains(r.id) else { return }
-        deciding.insert(r.id)
-        approvalNotices[r.id] = nil
+        guard let api, !deciding.contains(r.key) else { return }
+        deciding.insert(r.key)
+        approvalNotices[r.key] = nil
         let t = store(r.session)
-        defer { deciding.remove(r.id) }
+        defer { deciding.remove(r.key) }
         do {
-            _ = try await elevated("\(sessions.session(r.session)?.harness ?? "An AI session") asks to use \(r.tool).")
-            {
+            _ = try await elevated(
+                "\(sessions.session(r.session).map { AgentWords.toolName($0.harness) } ?? "An AI session") asks to use \(r.tool)."
+            ) {
                 t.mark(r.id, approved: approved)
                 return try await api.decide(r.session, request: r.id, approved: approved)
             }
@@ -238,11 +251,13 @@ extension AgentsModel {
             t.unmark(r.id)
             if let gone = Self.closedApproval(error) {
                 // Not a failure: the question is already closed. Re-read what the Core still holds so the card goes away.
-                approvalNotices[r.id] = gone
+                approvalNotices[r.key] = gone
                 await loadHeld(r.session)
+                await t.refresh(api, knownLast: lastSeq(r.session))
+                t.close(r.id)  // still unanswered after a re-read: nobody can answer it any more
                 syncDerived()
             } else {
-                approvalNotices[r.id] = Self.notice(error, doing: approved ? "Approving" : "Denying")
+                approvalNotices[r.key] = Self.notice(error, doing: approved ? "Approving" : "Denying")
             }
         }
     }
@@ -273,7 +288,9 @@ extension AgentsModel {
     public func create(_ new: NewAgentSession) async -> InlineNotice? {
         guard let api else { return InlineNotice(title: "Connect to a Core first.") }
         do {
-            let s = try await elevated("Start \(new.harness) on \(new.runner.map(runnerName) ?? "the Core").") {
+            let s = try await elevated(
+                "Start \(AgentWords.toolName(new.harness)) on \(new.runner.map(runnerName) ?? "the Core")."
+            ) {
                 try await api.create(new)
             }
             sessions.upsert(s)

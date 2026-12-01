@@ -46,7 +46,7 @@ extension AgentsModel {
     }
 
     static func words(_ error: any Error) -> String {
-        CoreError.unwrapping(error)?.localizedDescription ?? "The Core did not answer."
+        CoreError.unwrapping(error) == nil ? "The Core did not answer." : plain(error)
     }
 
     /// Binds (or moves) an agent. Touch ID first. True when it went through.

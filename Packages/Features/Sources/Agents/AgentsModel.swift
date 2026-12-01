@@ -57,15 +57,55 @@ public final class AgentsModel {
     public let shell: ShellModel
     public let sessions = SessionsStore()
     public internal(set) var transcripts: [String: TranscriptStore] = [:]
+    /// The answer each session is writing right now (`agent.partial`), until its own entry arrives (AgentsModel+Partial).
+    public internal(set) var partials: [String: AnswerPartial] = [:]
     public internal(set) var runners: [RunnerInfo] = []
+    /// The Core's project names by id, for the sidebar's By Project groups. Empty until read, or for a device that may not.
+    public internal(set) var projectNames: [Int64: String] = [:]
     /// Chains a session can start from. Empty for a device that is not an admin: the sheet then offers a harness only.
     public internal(set) var chains: [ChainOption] = []
     public internal(set) var link: AgentsLink = .live
     public var filter: AgentFilter = .all
     /// What is typed in each session's composer.
-    public var drafts: [String: String] = [:]
-    /// Messages typed during a turn, held here and sent when the turn ends (`AgentsModel+Queue`).
-    public var queued: [String: [QueuedMessage]] = [:]
+    /// Kept on this Mac as it changes, so a half-written message survives a relaunch and a send that finishes after the pane
+    /// switched cannot bring a sent draft back (F-32).
+    public var drafts: [String: String] = [:] {
+        didSet {
+            for (id, text) in drafts where oldValue[id] != text { DraftStore.save(id, text) }
+            for id in oldValue.keys where drafts[id] == nil { DraftStore.save(id, "") }
+        }
+    }
+    /// Messages typed during a turn, held here and sent when the turn ends (`AgentsModel+Queue`). Kept on this Mac (F-13).
+    public var queued: [String: [QueuedMessage]] = [:] {
+        didSet { QueueStore.save(queued, in: defaults) }
+    }
+    /// Sessions whose queue failed to send: it waits for the person (send, edit or a new message) instead of retrying on every
+    /// event (F-2).
+    /// Sessions whose held queue did not reach the Core: the conversation says "Not Sent" with a Retry.
+    var queueHeld: Set<String> = []
+    /// A new session is being started (⌘N, Ask AI): a second press while it is in flight is ignored (F-35).
+    @ObservationIgnored var starting = false
+    /// The words of the draft's first Send while the Core starts its session: the screen shows them at once (2026-12-01:
+    /// the New Session screen stayed put for seconds after Send).
+    var draftSending: String?
+    /// Sessions started from New Session with their first message: never shown as an empty start screen, even before
+    /// the Core's transcript has the message (it flashed back to "What should we work on?", 2026-12-01).
+    var startedWithWords: [String: String] = [:]
+    /// Sessions whose title was looked for already, so a row scrolling in again does not ask again (F-20).
+    @ObservationIgnored var titleTried: Set<String> = []
+    /// Sessions whose first-prompt lookup has come back (found or not): observed, but written once per batch, so a sidebar
+    /// scrolling through a hundred rows redraws a few times, not once per row (the 2026-11-30 scroll stutter).
+    var titleChecked: Set<String> = []
+    @ObservationIgnored var titleBatch: [(id: String, line: String?)] = []
+    @ObservationIgnored var titleFlush: Task<Void, Never>?
+    /// Files touched per session, by transcript revision (F-16), and the diff counts of each edit entry by seq.
+    @ObservationIgnored var touchCache: [String: TouchCache] = [:]
+    /// What each launcher entry showed when last registered (F-24).
+    @ObservationIgnored var launcherSig: [String: String] = [:]
+    /// The approvals of one `syncDerived` pass, worked out once (F-24).
+    @ObservationIgnored var pendingPass: [ApprovalRequest]?
+    /// Transcripts by last use, newest last, to let go of the ones nobody looks at (F-15).
+    @ObservationIgnored var transcriptUse: [String] = []
     /// The folders listed so far per session, by directory ("" is the root): the Files tab and the @ picker read them.
     var folders: [String: [String: FolderListing]] = [:]
     /// The Core has the API 95 session routes: the tree, revert, write, effort and always-allow show only then.
@@ -105,7 +145,7 @@ public final class AgentsModel {
     /// A write came back `forbidden_scope`: this device can read but not change.
     public internal(set) var bindingsReadOnly = false
     /// The AI Sessions sidebar entry, the filters, and what the person pinned or archived by hand (kept on this Mac).
-    var scope: SessionScope = .active
+    var scope: SessionScope = .recent
     var filters = SessionFilters()
     public internal(set) var pinned: Set<String> = []
     public internal(set) var archived: Set<String> = []
@@ -115,6 +155,8 @@ public final class AgentsModel {
     @ObservationIgnored public var openNoteInLore: (@MainActor (String) -> Void)?
     @ObservationIgnored var raiseBudgetHook: ((AgentSessionInfo) -> Void)?
     @ObservationIgnored var titleLoading: Set<String> = []
+    /// A palette hit in another session: the entry to bring into view when its screen opens, by session.
+    @ObservationIgnored var pendingJump: [String: Int64] = [:]
 
     var api: (any AgentsAPI)?
     /// Each open session's spend from Core's ledger (`SessionSpend.swift`).
@@ -134,6 +176,10 @@ public final class AgentsModel {
     @ObservationIgnored var registered: Set<String> = []
     @ObservationIgnored var launcherIDs: Set<String> = []
     #if DEBUG
+    /// Opens the ⌘J palette on this query in the snapshot walk; nil closes it.
+    public var debugPaletteQuery: String?
+    /// Which Inbox tab the snapshot walk shows (`all`, `answers`, `reviews`, `problems`).
+    public var debugInboxTab: String?
     @ObservationIgnored var held: [AgentSessionInfo] = []
     /// Which source the New session sheet opens on in the snapshot walk (`chain`, `agent` or `busy`).
     @ObservationIgnored public var debugSource: String?
@@ -152,6 +198,7 @@ public final class AgentsModel {
         self.host = host
         pinned = Set(defaults.stringArray(forKey: "aisessions.pinned") ?? [])
         archived = Set(defaults.stringArray(forKey: "aisessions.archived") ?? [])
+        queued = QueueStore.load(from: defaults)
         registerBase()
         notifier.onOpen = { [weak self] id in
             if id == "connections" {
@@ -267,15 +314,24 @@ public final class AgentsModel {
     /// The list, the runners' names and every live session's tail (a pending approval is only in a transcript).
     public func reloadAll() async {
         guard let api else { return }
-        await sessions.reload(api)
+        await sessions.reload(api, keeping: Set(transcripts.keys))
         if let r = try? await api.runners() { runners = r }
+        if let names = try? await api.projectNames() { projectNames = names }
         setChains((try? await api.chains()) ?? [])
         agentNames = (try? await api.agents()) ?? []
         await loadBindings()
         for s in sessions.items where s.live && transcripts[s.id] == nil { _ = store(s.id) }
-        for (id, t) in transcripts {
+        // Only what is open or live is read again; the rest reads when it is opened (F-15).
+        let open = openSessionIDs
+        for (id, t) in transcripts where open.contains(id) || sessions.session(id)?.live == true {
             await t.refresh(api, knownLast: sessions.session(id)?.lastSeq ?? 0)
             await loadHeld(id)
+        }
+        // A queue for a session that cannot take a message any more goes back into its field, not into the void.
+        for id in Array(queued.keys) {
+            if let s = sessions.session(id), !canReply(s) {
+                editAllQueued(id)
+            }
         }
         syncDerived()
         primed = true
@@ -288,10 +344,34 @@ public final class AgentsModel {
         return t
     }
 
+    /// The sessions with a pane open (or selected): their transcripts stay.
+    var openSessionIDs: Set<String> {
+        var ids = Set(shell.allPanes.compactMap { $0.id.hasPrefix("agents.s-") ? String($0.id.dropFirst(9)) : nil })
+        if let selected { ids.insert(selected) }
+        return ids
+    }
+
+    /// Lets go of the transcripts nobody looks at: keeps the ten used last, plus every live or open one (F-15).
+    func evictTranscripts(keeping id: String) {
+        transcriptUse.removeAll { $0 == id }
+        transcriptUse.append(id)
+        let open = openSessionIDs
+        let keep = Set(transcriptUse.suffix(10))
+        for gone in transcriptUse
+        where !keep.contains(gone) && !open.contains(gone) && sessions.session(gone)?.live != true {
+            transcripts[gone] = nil
+            folders[gone] = nil
+            ledgers[gone] = nil
+            touchCache[gone] = nil
+        }
+        transcriptUse = transcriptUse.filter { transcripts[$0] != nil }
+    }
+
     /// A session's transcript, loaded on first ask.
     public func transcript(_ id: String) -> TranscriptStore {
         let first = transcripts[id] == nil
         let t = store(id)
+        if first { evictTranscripts(keeping: id) }
         if first, let api {
             Task { [weak self] in
                 await t.refresh(api, knownLast: self?.sessions.session(id)?.lastSeq ?? 0)
@@ -303,6 +383,17 @@ public final class AgentsModel {
     }
 
     public func retryList() { Task { await reloadAll() } }
+    /// Reads a transcript that failed to load again (the banner's Try Again); does nothing for one that loaded.
+    public func retryTranscript(_ id: String) {
+        guard let api, let t = transcripts[id], case .failed = t.load else { return }
+        Task { [weak self] in
+            await t.refresh(api, knownLast: self?.lastSeq(id) ?? 0)
+            await self?.loadHeld(id)
+            self?.syncDerived()
+        }
+    }
+    /// Live updates stopped for good (`link` is `.ended`): follow the Core again.
+    public func reconnect() { if let api { attach(api) } }
     public func loadMore() { if let api { Task { await sessions.loadMore(api) } } }
     public func loadEarlier(_ id: String) {
         guard let api, let t = transcripts[id] else { return }
@@ -328,12 +419,15 @@ public final class AgentsModel {
             return
         }
         guard let id = e.session else { return }
+        if e.kind == "agent.partial" { return livePartial(e, id) }
+        defer { settlePartial(id) }
         switch e.kind {
-        case "agent.created", "agent.state", "agent.ended", "agent.message", "agent.turn_ended", "agent.title":
+        case "agent.created", "agent.state", "agent.ended", "agent.message", "agent.turn_ended", "agent.title",
+            "agent.renamed":
             await refreshSession(id)
             if e.kind != "agent.created", let t = transcripts[id] { await t.refresh(api, knownLast: lastSeq(id)) }
         case "agent.transcript":
-            if let t = transcripts[id] {
+            if let t = transcripts[id], e.to.map({ t.lastSeq < $0 }) ?? true {
                 // The running answer's cost moves with its transcript (Core API minor 82).
                 // ponytail: one session read per entry of an open session; debounce if bursts get heavy.
                 if sessions.session(id)?.turnCostMicros != nil { await refreshSession(id) }
@@ -366,7 +460,9 @@ public final class AgentsModel {
     public func runnerName(_ id: String) -> String { runners.first { $0.id == id }?.name ?? id }
 
     /// Approvals nobody has answered yet, oldest first.
-    public var pending: [ApprovalRequest] {
+    public var pending: [ApprovalRequest] { pendingPass ?? computePending() }
+
+    func computePending() -> [ApprovalRequest] {
         let now = Date()
         return transcripts.values.flatMap { t in
             let over = sessions.session(t.sessionID)?.over ?? false
@@ -433,5 +529,39 @@ public final class AgentsModel {
             case .ended: s.over
             }
         }.count
+    }
+}
+
+extension AgentsModel {
+    /// What a failure says to a person, in plain words, one line per kind of failure. The Core's own message is kept for the
+    /// failures it words well (a refusal); the rest never show a URL error, a status line or a JSON body. The raw text belongs
+    /// in a tooltip only.
+    nonisolated static func plain(_ error: any Error) -> String {
+        guard let e = CoreError.unwrapping(error) else { return fallback(error.localizedDescription) }
+        switch e {
+        case .offline: return "The Core cannot be reached. Check the connection and try again."
+        case .authFailed, .revoked, .sessionExpired, .notPaired:
+            return "This Mac is not signed in to the Core any more. Pair it again."
+        case .clockSkew: return "This Mac's clock is too far from the Core's. Fix the time and try again."
+        case .stepUpRequired, .unlockRequired, .stepUpCancelled: return "This needs Touch ID."
+        case .forbiddenScope: return "This Mac is not allowed to do that."
+        case .rateLimited: return "Too many requests. Wait a moment and try again."
+        case .bodyTooLarge: return "That is too large to send."
+        case .coreUnproven, .coreIdentityMismatch, .noSharedMinor, .protocolViolation:
+            return "The Core did not answer as expected. Try again in a moment."
+        case .pastRetention: return "Some updates were missed. The list was read again."
+        case .http(let status, _, let message):
+            if message.hasPrefix("HTTP ") || message.first == "{" {
+                return fallback(status >= 500 ? "The Core had a problem" : "The Core refused that")
+            }
+            return message
+        case .badRequest(let message), .invalidInput(let message): return message
+        default: return fallback(e.localizedDescription)
+        }
+    }
+
+    private nonisolated static func fallback(_ text: String) -> String {
+        text.contains("URLError") || text.contains("NSURLError") || text.first == "{"
+            ? "Something went wrong. Try again." : text
     }
 }

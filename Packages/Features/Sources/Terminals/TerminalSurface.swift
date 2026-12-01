@@ -52,11 +52,21 @@ final class TerminalSurface: NSObject, TerminalViewDelegate {
         container.layer?.masksToBounds = true
     }
 
+    /// A terminal inside a narrow panel (the AI session's Terminal tab) caps the font, so a 20 pt choice made for the
+    /// Terminals app doesn't wrap every prompt line there (Ahmed's screenshot, 2026-11-29).
+    var maxFontSize: CGFloat? { didSet { applyPrefs() } }
+
+    private var font: NSFont {
+        let f = TerminalPrefs.shared.font
+        guard let cap = maxFontSize, f.pointSize > cap else { return f }
+        return NSFont(descriptor: f.fontDescriptor, size: cap) ?? f
+    }
+
     /// Font, theme, cursor and background from Settings, Terminal. Reduce Motion: the cursor does not blink.
     func applyPrefs() {
         let p = TerminalPrefs.shared
         let t = p.theme
-        term.font = p.font
+        term.font = font
         term.nativeBackgroundColor = p.screenColor
         // SwiftTerm paints its own layer opaque when it is made (and again on every resize); keep it clear so only the
         // themed background, at the chosen transparency, is drawn (SurfaceContainer.layout re-applies after a resize).
@@ -77,7 +87,7 @@ final class TerminalSurface: NSObject, TerminalViewDelegate {
             instant.reset()
             showPredictions()
         }
-        overlay.font = p.font
+        overlay.font = font
         overlay.ink = t.foreground
         overlay.paper = t.background
         overlay.caretColor = t.caret

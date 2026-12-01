@@ -15,13 +15,15 @@ extension AgentsModel {
     /// Lists one directory of the session's folder, once (a second ask answers from what is held unless `force`).
     func listFolder(_ id: String, dir: String = "", force: Bool = false) async {
         guard let api else { return }
-        if !force, folders[id]?[dir] != nil { return }
+        if !force, let held = folders[id]?[dir], held.failure == nil { return }
         do {
             let l = try await api.folder(id, dir: dir)
             folders[id, default: [:]][dir] = l
         } catch {
-            // A Core without the route, or a folder that is gone: the tree shows nothing for it.
-            if folders[id]?[dir] == nil { folders[id, default: [:]][dir] = FolderListing(dir: dir, entries: []) }
+            // An offline runner or a folder that is gone is a failure, not an empty folder: it is kept as one (U-15).
+            if folders[id]?[dir] == nil || folders[id]?[dir]?.failure != nil {
+                folders[id, default: [:]][dir] = FolderListing(dir: dir, entries: [], failure: Self.plain(error))
+            }
         }
     }
 
@@ -99,8 +101,8 @@ extension AgentsModel {
     /// Approve this request and every like it in this project from now on.
     func approveAlways(_ r: ApprovalRequest) async {
         guard let api else { return }
-        deciding.insert(r.id)
-        defer { deciding.remove(r.id) }
+        deciding.insert(r.key)
+        defer { deciding.remove(r.key) }
         do {
             let s = try await elevated("Always allow this for the project.") {
                 try await api.decideAlways(r.session, request: r.id)
@@ -108,9 +110,9 @@ extension AgentsModel {
             sessions.upsert(s)
             await refreshSession(r.session)
         } catch let e as ElevationDeclined {
-            approvalNotices[r.id] = e.notice
+            approvalNotices[r.key] = e.notice
         } catch {
-            approvalNotices[r.id] = Self.notice(error, doing: "Saving the rule")
+            approvalNotices[r.key] = Self.notice(error, doing: "Saving the rule")
         }
     }
 }

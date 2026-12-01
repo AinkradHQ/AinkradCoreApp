@@ -32,7 +32,7 @@ struct LiveSessionsTests {
                 title: { $0.id }, runnerName: { $0 }, project: { $0.project }))
     }
 
-    /// "Needs you" holds both a pending approval and a session waiting for your next message (2026-11-15: one entry).
+    /// "Needs You" holds both a pending approval and a session waiting for your next message (2026-11-15: one entry).
     /// Pinned is a marker, not a group (review 2026-11-16): a pinned session stays in its state's group, sorted first, so
     /// the group and every count agree.
     @Test func activeIsNeedsYouThenRunningWithPinnedFirstInItsGroup() {

@@ -44,6 +44,7 @@ public struct EmbeddedTerminal: View {
         defer { opening = false }
         failure = nil
         terminal = await model.embed(on: runner, session: session)
+        terminal?.surface.maxFontSize = 13
         if terminal == nil { failure = model.embedError ?? "The terminal did not open." }
     }
 }

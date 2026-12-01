@@ -10,6 +10,8 @@ struct ConnCue: View {
     /// nil while it runs.
     let ok: Bool?
     let why: String
+    /// What the call answered with: a pull request it opened shows as a card.
+    var output = ""
     var openConnections: (() -> Void)?
 
     nonisolated static let kinds = ["github": "GitHub", "jira": "Jira", "linear": "Linear", "slack": "Slack"]
@@ -45,24 +47,36 @@ struct ConnCue: View {
     }
 
     var body: some View {
-        let refused = ok == false
-        HStack(spacing: Space.s2) {
-            Image(systemName: refused ? "exclamationmark.triangle" : ok == nil ? "link" : "checkmark.circle")
-                .foregroundStyle(refused ? GlassInk.amberInk : SessionInk.text2)
-            Text(
-                refused
-                    ? "Couldn't \(Self.lowerFirst(Self.line(tool, summary)))\(why.isEmpty ? "" : ": \(why)")"
-                    : Self.line(tool, summary, done: ok == true)
-            )
-            .coreFont(size: MacTextSize.meta).foregroundStyle(refused ? GlassInk.primary : SessionInk.text2)
-            .lineLimit(2)
-            if refused, let openConnections {
-                Button("Allow in Connections", action: openConnections).buttonStyle(.plain)
-                    .coreFont(size: MacTextSize.meta, weight: .semibold).foregroundStyle(GlassInk.accentInk(paneAccent))
+        if ok == false {
+            // A refused call: a warning line with the way to allow it (amber means it needs you).
+            ThreadNotice(
+                symbol: "exclamationmark.triangle", tone: .warn,
+                title: "Couldn't \(Self.lowerFirst(Self.line(tool, summary)))", text: why
+            ) {
+                if let openConnections {
+                    Button("Allow in Connections", action: openConnections)
+                        .buttonStyle(CoreButtonStyle(.plain, size: .small)).help("Open Connections to allow this tool")
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                StepLine(
+                    symbol: "link", verb: Self.kind(tool) ?? "Connection", target: Self.phrase(tool, summary, done: ok == true),
+                    mono: false, help: Self.line(tool, summary, done: ok == true)
+                ) {
+                    if ok == nil { CoreWorkingBar(width: 44) } else { Text("via Connections") }
+                }
+                if let pr = PullRequestLink(output: output) { PullRequestCard(link: pr).padding(.leading, 24) }
             }
         }
-        .padding(.horizontal, Space.s2).padding(.vertical, Space.s1)
-        .background(refused ? GlassInk.amber.opacity(0.12) : GlassInk.well, in: coreShape(Radius.control))
-        .accessibilityElement(children: .combine)
+    }
+
+    /// `github.create_pull_request` + `#52` → `Created pull request #52` (no "with GitHub": the verb column says it).
+    nonisolated static func phrase(_ tool: String, _ summary: String, done: Bool) -> String {
+        let op = tool.split(separator: ".", maxSplits: 1).last.map { $0.replacingOccurrences(of: "_", with: " ") } ?? tool
+        var words = op.split(separator: " ").map(String.init)
+        if done, let v = words.first { words[0] = past(v) }
+        let phrase = words.joined(separator: " ")
+        return phrase.prefix(1).uppercased() + phrase.dropFirst() + (summary.isEmpty ? "" : " \(summary)")
     }
 }

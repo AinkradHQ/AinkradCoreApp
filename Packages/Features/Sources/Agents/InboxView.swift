@@ -1,96 +1,100 @@
 import CoreUI
 import SwiftUI
 
-/// Approvals: one verdict (all clear, or how many agents wait), then each waiting request under its session (the session's
-/// glyph, runner and Open session), then what was decided since this Mac opened. The first waiting card answers the keys.
-struct InboxView: View {
+/// The Inbox (AI Sessions v5): a page in the AI Sessions pane with the session sidebar beside it. A header with the title and
+/// the tabs, then sections of cards, one per request. ↑ ↓ move the selected card, which answers the keys; Esc closes the page.
+/// There is no "Mark All Seen": the Core keeps no seen state for approvals. Reviews hold the plans waiting for a go;
+/// uncommitted changes and failed AI sessions have no source here yet.
+struct InboxPage: View {
     @Bindable var model: AgentsModel
+    @State private var tab = InboxTab.all
+    @State private var selectedKey: String?
+    @FocusState private var focused: Bool
+    @Environment(\.corePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    private func status(_ r: ApprovalRequest) -> ApprovalRequest.Status {
+        r.status(now: Date(), sessionOver: model.sessions.session(r.session)?.over ?? false)
+    }
 
     var body: some View {
-        let pending = model.pending
-        let decided = model.decided
-        CoreDialogPanel("Approvals", width: Space.s8 * 22) {
-            VStack(alignment: .leading, spacing: Space.s3) {
-                verdict(pending.count)
+        let allPending = model.pending
+        let allDecided = model.decided
+        let sections = tab.sections(pending: allPending, decided: allDecided, status: status)
+        let keys = sections.filter { $0.kind == .answers || $0.kind == .reviews }.flatMap(\.requests).map(\.key)
+        let current = selectedKey.flatMap { keys.contains($0) ? $0 : nil } ?? keys.first
+        HStack(alignment: .top, spacing: ThreadMetrics.paneGap) {
+            SessionSwitcher(model: model, current: "", inboxOpen: true).frame(width: SessionView.sidebarWidth)
+            VStack(alignment: .leading, spacing: 0) {
+                header(allPending)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: Space.s4) {
-                        ForEach(Array(pending.enumerated()), id: \.element.id) { i, r in
-                            VStack(alignment: .leading, spacing: Space.s2) {
-                                who(r)
-                                ApprovalCardView(model: model, request: r, keys: i == 0)
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(sections) { section in
+                            if section.kind == .answered || section.kind == .problems {
+                                Text(section.kind == .answered ? "Answered today" : "Nobody answered in time")
+                                    .coreFont(size: 12, weight: .semibold).foregroundStyle(ThreadInk.ink3)
+                                    .padding(.top, 12).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
+                            }
+                            ForEach(section.requests) { r in
+                                if section.kind == .answered {
+                                    ApprovalCardView(model: model, request: r).opacity(0.6)
+                                } else {
+                                    InboxCard(model: model, request: r, selected: r.key == current)
+                                        .onTapGesture { selectedKey = r.key }
+                                }
                             }
                         }
-                        if !decided.isEmpty {
-                            VStack(alignment: .leading, spacing: Space.s2) {
-                                Text("Answered since this Mac opened").coreFont(
-                                    size: MacTextSize.headline, weight: .semibold
-                                )
-                                .agentHeading()
-                                ForEach(decided) { r in ApprovalCardView(model: model, request: r) }
-                            }
+                        if sections.isEmpty {
+                            Text("Nothing is waiting on you.").coreFont(size: MacTextSize.body)
+                                .foregroundStyle(ThreadInk.ink3).padding(.vertical, 12)
                         }
                     }
+                    .frame(maxWidth: 760).padding(.horizontal, 32).padding(.vertical, 8)
+                    .frame(maxWidth: .infinity)
+                    .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: sections.map(\.requests.count))
                 }
-                .frame(maxHeight: Space.s8 * 18)
-                HStack {
-                    Spacer(minLength: 0)
-                    AppActionTile(title: "Done", symbol: "checkmark", key: "esc", hue: GlassInk.slate) {
-                        model.shell.closeDialog()
-                    }
-                    .coreShortcut(.cancel)
+                .scrollIndicators(.never)
+                .focusable().focused($focused).focusEffectDisabled()
+                .onKeyPress(.downArrow) { move(keys, current, 1) }
+                .onKeyPress(.upArrow) { move(keys, current, -1) }
+                .onKeyPress(.escape) {
+                    model.closeInbox()
+                    return .handled
                 }
             }
-            .foregroundStyle(GlassInk.primary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity).threadPane()
         }
+        .padding(ThreadMetrics.paneGap)
+        .foregroundStyle(ThreadInk.ink)
+        // The panes draw the Look themselves; the shell draws no surface behind them.
+            .paneLook(nil, own: true)
+        .appLookTheme(AgentPrefs.shared.appLook)
+        .clipShape(coreShape(Radius.cardMac))
+        .accessibilityElement(children: .contain)
+        .onAppear { focused = true }
+        #if DEBUG
+        .onChange(of: model.debugInboxTab, initial: true) { _, t in
+            if let t = t.flatMap(InboxTab.init(rawValue:)) { tab = t }
+        }
+        #endif
     }
 
-    private var elevatedUntil: Date? { model.shell.elevatedUntil.flatMap { $0 > Date() ? $0 : nil } }
-
-    private func verdict(_ n: Int) -> some View {
-        let hue = n == 0 ? GlassInk.green : GlassInk.amber
-        return HStack(spacing: Space.s4) {
-            IconTile(n == 0 ? "checkmark.seal.fill" : "hand.raised.fill", hue: hue, size: 52, bounce: n)
-                .shadow(color: hue.opacity(0.5), radius: 14)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(
-                    n == 0
-                        ? "Nothing is waiting on you"
-                        : n == 1 ? "1 approval is waiting on you" : "\(n) approvals are waiting on you"
-                )
-                .coreFont(size: MacTextSize.large, weight: .bold).foregroundStyle(GlassInk.ink(hue))
-                .contentTransition(.numericText())
-                Label(touchNote, systemImage: elevatedUntil == nil ? "touchid" : "checkmark.shield")
-                    .foregroundStyle(GlassInk.secondary)
-            }
+    /// "Needs You  2 waiting · answer here or open the session".
+    private func header(_ pending: [ApprovalRequest]) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("Needs You").coreFont(size: 13.5, weight: .semibold).accessibilityAddTraits(.isHeader)
+            Text(pending.isEmpty ? "Nothing waiting" : "\(pending.count) waiting · answer here or open the session")
+                .coreFont(size: 12.5).foregroundStyle(ThreadInk.ink3)
             Spacer(minLength: 0)
         }
-        .padding(Space.s4)
-        .background(hue.opacity(0.1), in: coreShape(Radius.cardMac))
-        .animation(.smooth(duration: 0.4), value: n)
+        .padding(.leading, 20).frame(height: ThreadMetrics.header)
     }
 
-    /// Words follow the elevation: before Touch ID it says it is needed, after it says until when it is not.
-    private var touchNote: String {
-        guard let until = elevatedUntil else {
-            return "Approving needs Touch ID once; the next ones need none for a while."
-        }
-        return "Touch ID done: no new prompt until \(until.formatted(date: .omitted, time: .shortened))."
-    }
-
-    private func who(_ r: ApprovalRequest) -> some View {
-        let s = model.sessions.session(r.session)
-        let hue = SessionTile.hue(s?.harness ?? "")
-        return HStack(spacing: Space.s2) {
-            IconTile(AgentsModel.harnessSymbol(s?.harness ?? ""), hue: hue, size: 26)
-            Text(
-                "\(s.map { AgentWords.harnessName($0.harness) } ?? "An AI session") on \(s.map { model.runnerName($0.runner) } ?? "a runner")"
-            )
-            .coreFont(size: MacTextSize.body, weight: .semibold)
-            Spacer(minLength: 0)
-            AppActionTile(title: "Open session", symbol: "arrow.up.right", key: "", hue: hue) {
-                model.openSession(r.session)
-            }
-        }
+    private func move(_ keys: [String], _ current: String?, _ step: Int) -> KeyPress.Result {
+        guard !keys.isEmpty else { return .ignored }
+        let i = current.flatMap { keys.firstIndex(of: $0) } ?? 0
+        selectedKey = keys[max(0, min(keys.count - 1, i + step))]
+        return .handled
     }
 }
 
@@ -204,7 +208,7 @@ private struct BannerPreview: View {
         HStack(alignment: .top, spacing: Space.s3) {
             AgentMark(harness: "claude")
             VStack(alignment: .leading, spacing: Space.s1 / 2) {
-                Text("claude is waiting on you").coreFont(size: MacTextSize.headline, weight: .semibold)
+                Text("Claude Code is waiting on you").coreFont(size: MacTextSize.headline, weight: .semibold)
                 Text("It wants to use Bash on mac-studio.").foregroundStyle(palette.text2)
             }
             Spacer(minLength: 0)
@@ -213,6 +217,6 @@ private struct BannerPreview: View {
         .padding(Space.s3).frame(maxWidth: Space.s8 * 12, alignment: .leading)
         .background(GlassInk.sunk(0.25), in: coreShape(Radius.cardMac))
         .help("What an approval banner looks like")
-        .accessibilityElement(children: .combine).accessibilityLabel("Preview: claude is waiting on you")
+        .accessibilityElement(children: .combine).accessibilityLabel("Preview: Claude Code is waiting on you")
     }
 }

@@ -6,6 +6,7 @@ import SwiftUI
 /// The module's place in the shell: panes, the dialog for new sessions and approvals, launcher entries, the bell.
 extension AgentsModel {
     static let listPane = "agents.list"
+    static let inboxPane = "agents.inbox"
     static func paneID(_ session: String) -> String { "agents.s-\(session)" }
 
     static func harnessSymbol(_ h: String) -> String {
@@ -25,40 +26,49 @@ extension AgentsModel {
         ) {
             AgentsListView(model: self)
         }
-        spec.tab = "AI Sessions"
-        shell.openPane(spec)
+        show(spec)
     }
 
-    /// Shows session `id` in the pane that shows `current` (the session sidebar): the pane switches, no new tab.
+    /// AI Sessions is one pane (Ahmed, 2026-12-01: "keep the sidebar and change the rest"): the list, Needs You and every
+    /// session take the place of the AI Sessions pane already open here; only when none is open does a pane open.
+    func show(_ spec: PaneSpec) {
+        var spec = spec
+        spec.tab = "AI Sessions"
+        if let host = shell.panes.first(where: { $0.id.hasPrefix("agents.") && $0.id != spec.id }) {
+            shell.replacePane(host.id, with: spec)
+        } else {
+            shell.openPane(spec)
+        }
+    }
+
+    /// Shows session `id` in the AI Sessions pane in place of `current`: the pane switches, no new tab.
     public func switchSession(from current: String, to id: String) {
-        guard current != id, let s = sessions.session(id) else { return }
-        selected = id
-        _ = transcript(id)
-        loadTitle(id)
-        let head = head(s)
-        shell.replacePane(
-            Self.paneID(current),
-            with: PaneSpec(
-                id: Self.paneID(id), title: head.title, sub: head.sub, symbol: Self.harnessSymbol(s.harness),
-                chip: head.chip, minWidth: 460
-            ) { SessionView(model: self, sessionID: id) })
+        guard current != id else { return }
+        openSession(id)
     }
 
     public func openSession(_ id: String) {
         selected = id
-        _ = transcript(id)
         shell.closeDialog()
         guard let s = sessions.session(id) else {
-            // Not in the loaded page (an old one from a notification): fetch it, then open.
+            // Not in the loaded page (an old one from a notification): fetch it first, so its transcript starts from its end
+            // and not from seq 0, then open. A session that cannot be read says so.
             Task { [weak self] in
-                await self?.refreshSession(id)
-                if self?.sessions.session(id) != nil { self?.openSession(id) }
+                guard let self, let api = self.api else { return }
+                do {
+                    self.sessions.upsert(try await api.session(id))
+                    self.openSession(id)
+                } catch {
+                    self.shell.showToast("That AI session could not be opened. \(Self.sentence(Self.plain(error)))")
+                }
             }
             return
         }
+        _ = transcript(id)
+        retryTranscript(id)
         loadTitle(id)
         let head = head(s)
-        shell.openPane(
+        show(
             PaneSpec(
                 id: Self.paneID(id), title: head.title, sub: head.sub, symbol: Self.harnessSymbol(s.harness),
                 chip: head.chip, minWidth: 460
@@ -89,19 +99,45 @@ extension AgentsModel {
 
     /// Reads the first prompt of a session that has no name yet (once), so a tile can show it.
     func loadTitle(_ id: String) {
-        guard let api, titles[id] == nil, !titleLoading.contains(id) else { return }
+        guard let api, titles[id] == nil, sessions.session(id)?.title?.isEmpty != false, !titleTried.contains(id),
+            !titleLoading.contains(id)
+        else { return }
         titleLoading.insert(id)
+        titleTried.insert(id)
         Task { [weak self] in
             let page = try? await api.transcript(id, after: 0, limit: 12)
             guard let self else { return }
             self.titleLoading.remove(id)
+            var line: String?
             for e in page?.entries ?? [] {
-                if case .user(let t) = e.kind, let line = AgentWords.title(prompt: t) {
-                    self.titles[id] = line
-                    self.refreshHeads()
-                    return
+                if case .user(let t) = e.kind, let l = AgentWords.title(prompt: t) {
+                    line = l
+                    break
                 }
             }
+            self.titleBatch.append((id, line))
+            self.scheduleTitleFlush()
+        }
+    }
+
+    /// Applies the titles that came back in one pass, a quarter second after the first one lands.
+    private func scheduleTitleFlush() {
+        guard titleFlush == nil else { return }
+        titleFlush = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard let self else { return }
+            let batch = self.titleBatch
+            self.titleBatch = []
+            self.titleFlush = nil
+            var found = self.titles
+            var checked = self.titleChecked
+            for b in batch {
+                checked.insert(b.id)
+                if let l = b.line { found[b.id] = l }
+            }
+            self.titles = found
+            self.titleChecked = checked
+            if batch.contains(where: { $0.line != nil }) { self.refreshHeads() }
         }
     }
 
@@ -119,6 +155,7 @@ extension AgentsModel {
             }
         }
         shell.updatePane(Self.listPane, title: nil, sub: nil, chip: .some(listChip))
+        shell.updatePane(Self.inboxPane, title: nil, sub: nil, chip: .some(listChip))
     }
 
     // MARK: budget
@@ -148,24 +185,23 @@ extension AgentsModel {
         if advanced || runner != nil {
             shell.present(ShellDialog(id: "agents.new") { NewSessionSheet(model: self) })
         } else {
-            // ⌘N: the session opens at once with the defaults and an empty composer. A refusal shows as a sheet.
-            Task { [weak self] in
-                guard let self, let n = await self.startLiveSession() else { return }
-                self.shell.presentSheet(
-                    title: n.title, message: n.detail,
-                    actions: [
-                        ShellSheetAction("Close"),
-                        ShellSheetAction("Advanced…", primary: true) { [weak self] in
-                            self?.openNewSession(advanced: true)
-                        },
-                    ])
-            }
+            // ⌘N: the empty session shows at once; the Core starts it with the first message (Ahmed, 2026-12-01).
+            Task { [weak self] in await self?.openDraft() }
         }
     }
 
+    /// The Inbox is a page in the AI Sessions pane, with the session sidebar beside it; Esc closes it again.
     public func openInbox() {
-        shell.present(ShellDialog(id: "agents.inbox") { InboxView(model: self) })
+        shell.closeDialog()
+        show(
+            PaneSpec(
+                id: Self.inboxPane, title: "Inbox", sub: "Home Core", symbol: "tray", chip: listChip,
+                minHeight: ShellMetrics.listPaneMinHeight
+            ) { InboxPage(model: self) })
     }
+
+    /// Esc on Needs You goes back to the list in the same pane.
+    public func closeInbox() { openList() }
 
     // MARK: launcher
 
@@ -252,6 +288,9 @@ extension AgentsModel {
         for old in launcherIDs.subtracting(ids) { shell.launcher.unregister(old) }
         for s in items {
             let st = AgentWords.status(s, waiting: false).label
+            let sig = "\(title(s))|\(s.harness)|\(runnerName(s.runner))|\(st)"
+            if launcherSig["agents.s-\(s.id)"] == sig, launcherIDs.contains("agents.s-\(s.id)") { continue }
+            launcherSig["agents.s-\(s.id)"] = sig
             shell.launcher.register(
                 LauncherEntry(
                     id: "agents.s-\(s.id)", title: title(s),
@@ -267,11 +306,15 @@ extension AgentsModel {
 
     /// After anything changed: panes' heads, launcher entries, the bell, macOS notifications for new approvals.
     func syncDerived() {
+        let list = computePending()
+        pendingPass = list  // one pass works the approvals out once, however many readers it has
+        defer { pendingPass = nil }
+        // A session that is no longer live is not being stopped any more (F-25, U-2).
+        for id in stopping.keys where sessions.session(id)?.live != true { stopping[id] = nil }
         flushQueues()
         refreshHeads()
         syncLauncher()
         let now = Date()
-        let list = pending
         let live = Set(list.map { $0.key })
         for gone in registered.subtracting(live) {
             shell.bell.remove(gone)

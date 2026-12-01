@@ -90,6 +90,13 @@ public enum SessionMode: String, CaseIterable, Equatable, Sendable {
 extension AgentsModel {
     /// Switches the session's mode; a step-up first, as the Core asks for it (it can widen what the tool does unasked).
     public func setMode(_ id: String, policy: String?, plan: Bool?) async {
+        // The draft has no session on the Core yet: the mode is kept for its start.
+        if id == Self.draftID, var d = sessions.draft {
+            if let policy { d.policy = policy }
+            if let plan { d.plan = plan }
+            sessions.draft = d
+            return
+        }
         guard let api, sessions.session(id) != nil else { return }
         note(id, nil)
         do {
@@ -109,38 +116,29 @@ extension AgentsModel {
     }
 }
 
-/// The composer's mode control, beside the model: the mode's icon and name, a menu of the others (⇧⇥ cycles them).
+extension SessionMode {
+    /// The quiet second line of its menu row.
+    var line: String {
+        switch self {
+        case .plan: "Reads and plans, edits nothing"
+        case .ask: "Every edit and command waits for you"
+        case .acceptEdits: "Edits go ahead; commands still ask"
+        case .sandboxed: "Runs in a sandbox, asks for nothing"
+        }
+    }
+}
+
+/// The composer's mode chip (shield and the mode word); its menu is the app's own dropdown. ⇧⇥ cycles the modes.
 struct ModeChip: View {
-    @Bindable var model: AgentsModel
     let session: AgentSessionInfo
-    /// False: the icon alone (the composer shows words only while you write).
-    var labels = true
+    @Binding var open: Bool
 
     var body: some View {
         if let mode = SessionMode.of(session) {
-            CoreDropdown(
-                items: SessionMode.allCases.filter { $0 != .plan || session.harness == "claude" }.map { m in
-                    CoreDropdownItem(
-                        m.title, symbol: m.symbol, enabled: m != .sandboxed || mode == .sandboxed, checked: m == mode,
-                        note: m == .sandboxed && mode != .sandboxed ? "chosen at start" : nil
-                    ) {
-                        guard m != mode else { return }
-                        Task { await model.setMode(session.id, to: m) }
-                    }
-                }
-            ) {
-                HStack(spacing: Space.s1) {
-                    Image(systemName: mode.symbol)
-                    if labels {
-                        Text(mode.title)
-                        Image(systemName: "chevron.up.chevron.down").coreFont(size: MacTextSize.meta - 1)
-                    }
-                }
-                .coreFont(size: MacTextSize.meta, weight: .medium)
-                .foregroundStyle(mode == .plan ? SessionInk.text : SessionInk.text2)
-                .padding(.horizontal, Space.s2).frame(minHeight: MacSize.chip)
-                .background(mode == .plan ? SessionInk.selected : SessionInk.row, in: coreShape(Radius.chip))
+            Button { open.toggle() } label: {
+                ComposerChipLabel(symbol: "shield", text: mode.title.capitalized, on: open)
             }
+            .buttonStyle(.plain)
             .help(mode.help + " (⇧⇥ switches)")
             .accessibilityLabel("Mode: \(mode.title)")
         }

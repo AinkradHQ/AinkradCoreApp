@@ -34,27 +34,35 @@ struct SessionRouteCues: View {
             VStack(spacing: Space.s2) {
                 if let w = r.waiting, session.live {
                     let t = SessionCues.waiting(w, now: Date())
-                    CoreNotice(symbol: "hourglass", title: t.title, text: t.text, tone: .warn)
+                    SessionCueCard(symbol: "pause", tone: .queue, title: Self.title(t.title), text: t.text) {
+                        Button("Open Accounts") { model.openAccounts() }
+                            .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                    }
                 }
                 if let m = SessionCues.moved(r) {
-                    CoreNotice(symbol: "arrow.triangle.branch", title: m.title, text: m.text, tone: .queue)
+                    // Never the other session's id: it says it went on elsewhere.
+                    let text = r.failedOverTo != nil
+                        ? "This account \(SessionCues.reason(r.failoverClass)). The run went on in another AI session." : m.text
+                    ThreadNotice(symbol: "arrow.clockwise", title: Self.title(m.title), text: text) {
+                        Button("Account Order…") { model.openAccounts() }
+                            .buttonStyle(CoreButtonStyle(.plain, size: .small)).help("Open the account chain")
+                    }
                 }
                 if let e = r.ended, let t = SessionCues.notMoved(e, steps: r.steps) {
-                    CoreNotice(symbol: "xmark.octagon", title: t.title, text: t.text, tone: .fail) {
+                    SessionCueCard(symbol: "xmark", tone: .fail, title: Self.title(t.title), text: t.text) {
                         // The fix, not Resume alone: free an account, then resume.
-                        HStack(spacing: Space.s2) {
-                            Button("Open Accounts") { model.openAccounts() }
-                                .buttonStyle(CoreButtonStyle(.secondary, size: .small))
-                            if session.over {
-                                Button("Resume") { model.resume(session.id) }
-                                    .buttonStyle(CoreButtonStyle(.prominent, size: .small))
-                            }
+                        Button("Open Accounts") { model.openAccounts() }
+                            .buttonStyle(CoreButtonStyle(.secondary, size: .small))
+                        if session.over {
+                            Button("Resume") { model.resume(session.id) }
+                                .buttonStyle(CoreButtonStyle(.prominent, size: .small))
+                                .environment(\.coreKeycap, "R")
                         }
                     }
                 }
                 if session.live, let u = SessionCues.upstream(r.upstreamClass) {
-                    CoreNotice(symbol: "exclamationmark.triangle", title: u, tone: .warn)
-                        .help("The provider's last answer to this session: \(r.upstreamClass ?? "")")
+                    ThreadNotice(symbol: "exclamationmark.triangle", tone: .warn, title: Self.title(u))
+                        .help("The provider's last answer to this AI session was a problem on its side.")
                 }
                 if let run = r.run, let list = model.attempts[run], list.count > 1 {
                     AttemptList(model: model, attempts: list, current: session.id)
@@ -62,40 +70,39 @@ struct SessionRouteCues: View {
             }
         }
     }
+
+    /// Title Case for the route words.
+    static func title(_ s: String) -> String { SessionNotices.title(s) }
 }
 
 /// Every attempt of one run: which account it held and how it ended. Open one to see its transcript.
 private struct AttemptList: View {
-    @Environment(\.coreAccent) private var paneAccent
     @Bindable var model: AgentsModel
     let attempts: [AgentSessionInfo]
     let current: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s1) {
-            Text("Attempts of this run").coreFont(size: MacTextSize.meta, weight: .semibold)
-                .foregroundStyle(GlassInk.secondary)
+            Text("Attempts of this run").coreFont(size: ThreadText.meta, weight: .semibold).foregroundStyle(ThreadInk.ink3)
             ForEach(attempts) { a in
                 Button {
                     model.openSession(a.id)
                 } label: {
                     HStack(spacing: Space.s2) {
-                        Image(systemName: a.id == current ? "circle.inset.filled" : "square.stack")
-                            .foregroundStyle(a.id == current ? GlassInk.accentInk(paneAccent) : GlassInk.secondary)
+                        HelperSquare(tone: a.id == current ? .run : .done)
                         Text(SessionCues.attempt(a))
                         if let acc = a.route?.account, let n = model.accountNames[acc] {
-                            Text("on \(n)").foregroundStyle(GlassInk.secondary)
+                            Text("on \(n)").foregroundStyle(ThreadInk.ink3)
                         }
                         Spacer(minLength: 0)
                     }
-                    .coreFont(size: MacTextSize.body).contentShape(Rectangle())
+                    .coreFont(size: ThreadText.ui).frame(minHeight: 28).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 1, hoverFill: true))
                 .help("Open this attempt")
             }
         }
-        .padding(Space.s3)
-        .background(GlassInk.well.opacity(0.7), in: coreShape(Radius.cardMac))
+        .threadCard()
         .accessibilityElement(children: .contain)
     }
 }

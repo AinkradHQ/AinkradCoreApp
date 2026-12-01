@@ -9,6 +9,12 @@ enum SessionShortcut: CaseIterable {
     case goAhead, changePlan, stopTurn, endSession
     case terminal, openIn, review, attach, model, compact, copyAnswer
     case expandSteps, collapseSteps, details, sidebar, shortcuts
+    /// The v5 header's two buttons: Show Panel (⌘\) and More (⌥⌘M).
+    case panel, more
+    /// The panel's tabs: ⌥⌘1 Overview, ⌥⌘2 Changes, ⌥⌘3 Files, ⌥⌘4 Terminal.
+    case tabOverview, tabChanges, tabFiles, tabTerminal
+    /// ⌘K is the app's Launcher, so the palette takes ⌘J. The follow-up chips take ⌥1 to ⌥3 (⌃1 to ⌃9 switch workspaces).
+    case palette, inbox, copyTranscript, followUp1, followUp2, followUp3
 
     /// The key (as AppKit and SwiftUI both spell it: "\r" for Return, the private-use arrows) and its modifiers.
     var chord: (key: Character, mods: EventModifiers) {
@@ -32,6 +38,18 @@ enum SessionShortcut: CaseIterable {
         case .details: ("i", [.command, .option])
         case .sidebar: ("s", [.command, .control])
         case .shortcuts: ("/", .command)
+        case .panel: ("\\", .command)
+        case .more: ("m", [.command, .option])
+        case .tabOverview: ("1", [.command, .option])
+        case .tabChanges: ("2", [.command, .option])
+        case .tabFiles: ("3", [.command, .option])
+        case .tabTerminal: ("4", [.command, .option])
+        case .palette: ("j", .command)
+        case .inbox: ("i", .command)
+        case .copyTranscript: ("c", [.command, .option])
+        case .followUp1: ("1", .option)
+        case .followUp2: ("2", .option)
+        case .followUp3: ("3", .option)
         }
     }
 
@@ -67,9 +85,21 @@ enum SessionShortcut: CaseIterable {
         case .copyAnswer: "Copy the last answer"
         case .expandSteps: "Open all tool steps"
         case .collapseSteps: "Fold all tool steps"
-        case .details: "Show or hide the session panel"
+        case .details: "Show or hide the details strip"
         case .sidebar: "Show or hide your other sessions"
         case .shortcuts: "Keyboard shortcuts"
+        case .panel: "Show or hide the session panel"
+        case .more: "More actions for this AI session"
+        case .tabChanges: "Panel: Changes"
+        case .tabFiles: "Panel: Files"
+        case .tabTerminal: "Panel: Terminal"
+        case .tabOverview: "Panel: Overview"
+        case .palette: "Search or run an action"
+        case .inbox: "Open the Inbox"
+        case .copyTranscript: "Copy the transcript as Markdown"
+        case .followUp1: "First follow-up"
+        case .followUp2: "Second follow-up"
+        case .followUp3: "Third follow-up"
         }
     }
 
@@ -102,27 +132,12 @@ final class SessionUI {
     var modelMenu = false
     var reviewing = false
     var shortcuts = false
+    /// The header's More menu is open (⌥⌘M).
+    var more = false
+    /// The ⌘J palette is open.
+    var palette = false
     /// Bumped to ask the composer for its file picker.
     var attach = 0
-    /// ⌘ is held: every button shows its key (Ahmed, 2026-11-15), as Safari shows its tab numbers.
-    var showKeys = false
-    @ObservationIgnored var keysTask: Task<Void, Never>?
-
-    /// Follows the modifier keys: ⌘ held a moment shows the keys; letting go, or pressing a key, hides them.
-    func track(_ e: NSEvent, active: Bool) {
-        keysTask?.cancel()
-        let f = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard active, e.type == .flagsChanged, f.contains(.command), f.isSubset(of: [.command, .shift, .option]) else {
-            if showKeys { showKeys = false }
-            return
-        }
-        keysTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
-            self?.showKeys = true
-        }
-    }
-
     /// The message field itself, so the cursor can be handed to it directly (SwiftUI's focus state drifts).
     @ObservationIgnored weak var field: NSTextView?
 
@@ -161,7 +176,7 @@ struct ShortcutSheet: View {
                 ("↑", "Edit queued messages, or your last one (empty field)"), ("/", "Commands"),
                 ("⇧⇥", "Switch the mode: Asks first, Accepts edits, Plan"),
                 ("esc", "Stop the turn, or leave the field"),
-            ] + keys([.stopTurn, .attach, .model, .compact])
+            ] + keys([.stopTurn, .attach, .model, .compact, .followUp1, .followUp2, .followUp3])
         ),
         (
             "Approvals and plans",
@@ -169,9 +184,12 @@ struct ShortcutSheet: View {
         ),
     ]
     private static let right: [(String, [Row])] = [
-        ("Conversation", keys([.find, .findNext, .findPrevious, .copyAnswer, .expandSteps, .collapseSteps])),
+        (
+            "Conversation",
+            keys([.find, .findNext, .findPrevious, .copyAnswer, .copyTranscript, .expandSteps, .collapseSteps])
+        ),
         ("Session", keys([.terminal, .openIn, .review, .endSession])),
-        ("Panels", keys([.sidebar, .details, .shortcuts])),
+        ("Panels", keys([.palette, .inbox, .sidebar, .panel, .tabOverview, .tabChanges, .tabFiles, .tabTerminal, .more, .details, .shortcuts])),
         (
             "When not typing",
             [
@@ -225,37 +243,4 @@ struct ShortcutSheet: View {
             }
         }
     }
-}
-
-/// A control's key while ⌘ is held (SessionUI.showKeys): it covers the control's own face, inside its bounds, so it never
-/// overlaps a neighbour and nothing moves (Ahmed, 2026-11-15); letting go brings the name back. The key is always in the
-/// control's tooltip too.
-private struct KeyHint: ViewModifier {
-    let label: String
-    @Environment(\.sessionUI) private var ui
-    @Environment(\.accessibilityReduceMotion) private var reduce
-
-    func body(content: Content) -> some View {
-        let on = ui?.showKeys == true && !label.isEmpty
-        content.overlay {
-            Text(label).coreFont(size: 11, weight: .semibold, design: .rounded).monospacedDigit()
-                .fixedSize()
-                .foregroundStyle(GlassInk.primary)
-                .padding(.horizontal, 4)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(GlassInk.adaptive(Color(white: 0.16), day: Color(white: 0.96)), in: coreShape(Radius.chip))
-                .opacity(on ? 1 : 0)
-                .animation(Motion.out(Motion.hover), value: on)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-    }
-}
-
-extension View {
-    /// Shows `label` ("⇧⌘T") on this control while ⌘ is held.
-    func keyHint(_ label: String) -> some View { modifier(KeyHint(label: label)) }
-
-    /// The same, from the shortcut table.
-    func keyHint(_ key: SessionShortcut) -> some View { modifier(KeyHint(label: key.label)) }
 }

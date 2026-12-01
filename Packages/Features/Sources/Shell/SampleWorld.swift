@@ -84,7 +84,7 @@ public enum SampleWorld {
                 "mac-studio · needs Touch ID · expires in 5 min", "now"
             ),
             ("Claude wants to read GH_TOKEN", "home-server · needs Touch ID · expires in 5 min", "2 min"),
-            ("codex wants to run cargo add prometheus-client", "linux-01 · needs Touch ID · expires in 5 min", "4 min"),
+            ("Codex wants to run cargo add prometheus-client", "linux-01 · needs Touch ID · expires in 5 min", "4 min"),
         ]
         for (i, r) in rows.enumerated() { shell.bell.add(approval(shell, id: "agents.appr-\(i)", r.0, r.1, r.2)) }
     }

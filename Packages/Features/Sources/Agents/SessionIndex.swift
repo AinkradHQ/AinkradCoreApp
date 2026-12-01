@@ -7,7 +7,7 @@ enum SessionSection: Hashable, CaseIterable {
     var title: String {
         switch self {
         case .pinned: "Pinned"
-        case .needsYou: "Needs you"
+        case .needsYou: "Needs You"
         case .running: "Running"
         case .waiting: "Waiting for you"
         case .ended: "Ended"
@@ -25,7 +25,7 @@ enum SessionSection: Hashable, CaseIterable {
         case .needsYou: "hand.raised"
         case .running: "waveform"
         case .waiting: "text.cursor"
-        case .ended: "checkmark.circle"
+        case .ended: "checkmark.square"
         case .today, .yesterday, .thisWeek, .earlier: "clock"
         case .archive: "archivebox"
         }
@@ -34,7 +34,7 @@ enum SessionSection: Hashable, CaseIterable {
 
 /// One entry of the sidebar (`.needsYou` covers an approval waiting and a session idle for your next message): Active (the three live sections), a time window, the Archive, a project or a runner.
 enum SessionScope: Hashable {
-    case active, needsYou, running, waiting, ended, pinned, today, yesterday, thisWeek, earlier, archive
+    case recent, active, needsYou, running, waiting, ended, pinned, today, yesterday, thisWeek, earlier, archive
     case project(String)
     case runner(String)
 }
@@ -184,6 +184,7 @@ struct SessionIndex {
         let archived = r.when == .archive
         switch scope {
         case .archive: return archived
+        case .recent: return !archived
         case .active: return !archived && r.state != nil
         case .needsYou: return !archived && (r.state == .needsYou || r.state == .waiting)
         case .running: return !archived && r.state == .running

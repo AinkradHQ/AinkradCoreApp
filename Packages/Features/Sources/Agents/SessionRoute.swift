@@ -173,10 +173,10 @@ public enum SessionCues {
             : "\(n) accounts refused to start before this one did."
     }
 
-    /// One attempt of a run, for the list: `Attempt 2 · claude · moved on: hit a rate limit`.
+    /// One attempt of a run, for the list: `Attempt 2 · Claude Code · moved on: hit a rate limit`.
     public static func attempt(_ s: AgentSessionInfo) -> String {
         let r = s.route
-        var parts = ["Attempt \((r?.attempt ?? 0) + 1)", s.harness]
+        var parts = ["Attempt \((r?.attempt ?? 0) + 1)", AgentWords.toolName(s.harness)]
         if r?.failedOverTo != nil {
             parts.append("moved on: \(reason(r?.failoverClass))")
         } else if s.live {

@@ -6,6 +6,7 @@ import Foundation
 /// data in the session"), so each renderer can be seen and checked in one place.
 extension FakeAgentsAPI {
     public static func addShowcase(to api: FakeAgentsAPI, now: Date = Date()) {
+        addQuestion(to: api, now: now)
         let photo = demoImage("showcase-screenshot", hue: 0.55)
         let chart = demoImage("showcase-chart", hue: 0.38, bars: true)
         var s = AgentSessionInfo(
@@ -216,12 +217,42 @@ extension FakeAgentsAPI {
         ]
     }
 
+    /// A session waiting on a question from the AI session (AskUserQuestion), so the walk shows the question in the composer.
+    static func addQuestion(to api: FakeAgentsAPI, now: Date) {
+        let q = AgentSessionInfo(
+            id: "as_01JC4X7Q3MZ8N5V2K9R021", runner: "d_mac", harness: "claude", state: .running, outcome: nil,
+            createdAt: now.addingTimeInterval(-300), updatedAt: now.addingTimeInterval(-10), endedAt: nil, lastSeq: 0,
+            usage: AgentUsageInfo(input: 21_000, output: 3_100, costMicros: 210_000), index: 21, policy: "ask")
+        let input =
+            #"{"questions":[{"question":"Where should the rate-limit counters live?","header":"Store","multiSelect":false,"options":[{"label":"Redis (Recommended)","description":"Shared by every server; survives restarts. You already run it for sessions."},{"label":"In memory","description":"Simplest; each server counts on its own and resets on deploy."},{"label":"Postgres","description":"No new service, but adds a write on every login."}]},{"question":"How long should the window be?","header":"Window","multiSelect":false,"options":[{"label":"1 minute","description":"Matches your spec."},{"label":"5 minutes","description":"Gentler on people who mistype."}]}]}"#
+        api.add(
+            q,
+            entries: [
+                .started(harness: "claude", resumed: false),
+                .user("Add a rate limit to the login endpoint. Ask me if anything is unclear."),
+                .assistant("Two choices change how this is built, so I'd like your call before I write it."),
+                .approvalRequest(id: "aq1", tool: "AskUserQuestion", input: input, timeoutSecs: 600),
+            ])
+    }
+
     /// Turn 3: the runner restarted mid-session and it resumed; the last step waits on your approval.
     private static var turnThree: [EntryKind] {
         [
             .interrupted(reason: "mac-studio restarted"),
             .started(harness: "claude", resumed: true),
+            .note(type: "compact_boundary", detail: "Kept: the report, the sprint plan and the steps left for the PR."),
+            .gap(from: 40, to: 46),
             .user("Continue: open the PR against development and tell me what is left."),
+            // Ahmed, 2026-12-01: "a session that has all possible content and components" — thinking, a background
+            // shell and a monitor still running, and a usage-limit note were the kinds the showcase still missed.
+            .thinking(
+                "The branch is pushed. The PR needs the base branch and a title; the description can reuse the report's"
+                    + " summary. CI should be watched after it opens."),
+            .toolDone(
+                id: "bg1", name: "Bash", summary: "npm run dev &", ok: true, exitCode: 0,
+                output: "ready on http://localhost:3000", durationMs: 300),
+            .toolUse(id: "m1", name: "Monitor", summary: "Watch CI on feat/queue-fairness"),
+            .note(type: "rate_limit", detail: "Claude usage limit at 80% · resets at 7 PM"),
             .toolTodos(
                 id: "td2",
                 items: [

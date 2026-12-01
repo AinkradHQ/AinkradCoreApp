@@ -61,6 +61,13 @@ extension UserDefaults {
             let mine = class_getClassMethod(UserDefaults.self, #selector(getter: UserDefaults.coreThrowaway))
         else { return }
         method_exchangeImplementations(real, mine)
+        // `CORE_PREFS="look.accent=violet;look.wallpaper=dunes;applook.agents.opacity=0.3"` seeds the throwaway store, so a
+        // walk can be shot in any Look (numbers are stored as numbers).
+        for pair in (ProcessInfo.processInfo.environment["CORE_PREFS"] ?? "").split(separator: ";") {
+            let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            guard kv.count == 2 else { continue }
+            if let n = Double(kv[1]) { suite.set(n, forKey: kv[0]) } else { suite.set(kv[1], forKey: kv[0]) }
+        }
     }
 
     @objc fileprivate class var coreThrowaway: UserDefaults { throwawaySuite ?? UserDefaults(suiteName: nil)! }

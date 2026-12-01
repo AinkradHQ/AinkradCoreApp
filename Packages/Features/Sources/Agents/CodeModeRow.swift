@@ -82,7 +82,7 @@ struct CodeModeCard: View {
     let durationMs: Int?
     @Binding var expanded: Bool
     @Environment(\.accessibilityReduceMotion) private var reduce
-    @Environment(\.corePalette) private var palette
+    @Environment(\.sessionOver) private var over
 
     private var result: CodeModeResult { CodeModeResult.parse(output) }
     private var title: String {
@@ -97,34 +97,18 @@ struct CodeModeCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(reduce ? nil : Motion.out(Motion.ui)) { expanded.toggle() }
-            } label: {
-                HStack(spacing: Space.s2) {
-                    Image(systemName: "chevron.right").coreFont(size: MacTextSize.meta, weight: .semibold)
-                        .foregroundStyle(SessionInk.text2).rotationEffect(.degrees(expanded ? 90 : 0))
-                        .frame(width: Space.s3)
-                    Image(systemName: tool == .run ? "curlybraces" : "magnifyingglass").foregroundStyle(palette.primary)
-                        .frame(width: Space.s4)
-                    Text(title).coreFont(size: MacTextSize.body, weight: .semibold).lineLimit(1)
-                        .layoutPriority(1)
-                    if status != .running {
-                        Text(tool == .search ? "“\(summary)”" : result.summary)
-                            .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
-                            .lineLimit(1).truncationMode(.tail)
-                    }
-                    Spacer(minLength: Space.s2)
-                    trailing
-                }
-                .padding(.horizontal, Space.s3).frame(minHeight: MacSize.controlLg)
-                .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 6) {
+            StepLine(
+                symbol: tool == .run ? "curlybraces" : "magnifyingglass", verb: title,
+                target: status == .running ? "" : (tool == .search ? "“\(summary)”" : result.summary),
+                failed: status == .failed, mono: tool == .search,
+                toggle: { withAnimation(reduce ? nil : Motion.out(Motion.ui)) { expanded.toggle() } }, open: expanded,
+                help: tool == .run ? "An AI session ran a script" : "An AI session searched the operations"
+            ) {
+                trailing
             }
-            .buttonStyle(CoreQuietPressStyle(radius: Radius.control, scale: 0.99, hoverFill: true))
-            .help(tool == .run ? "An AI session ran a script" : "An AI session searched the operations")
-            if expanded { detail.transition(reduce ? .opacity : .opacity.combined(with: .offset(y: -Space.s1))) }
+            if expanded { StepWell { detail }.transition(reduce ? .opacity : .opacity.combined(with: .offset(y: -Space.s1))) }
         }
-        .foregroundStyle(palette.text)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title). \(status == .running ? "" : result.summary)")
@@ -135,8 +119,8 @@ struct CodeModeCard: View {
             if tool == .run, !summary.isEmpty { block("Script", summary) }
             if tool == .search, !summary.isEmpty { block("Looked for", summary) }
             if status == .failed, let code = result.code {
-                Label(CodeModeWords.refusal(code), systemImage: "exclamationmark.circle")
-                    .coreFont(size: MacTextSize.body).foregroundStyle(palette.tone(.fail).ink)
+                Label(CodeModeWords.refusal(code), systemImage: "exclamationmark.square")
+                    .coreFont(size: ThreadText.ui).foregroundStyle(ThreadInk.bad)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if status == .failed, result.code == nil, let m = result.message {
@@ -146,37 +130,24 @@ struct CodeModeCard: View {
             }
             if !result.console.isEmpty { block("Console", result.console) }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Space.s3)
-        .background(GlassInk.sunk(0.25), in: coreShape(Radius.control))
-        .padding([.horizontal, .bottom], Space.s2)
+        .codeWell()
         .textSelection(.enabled)
         .agentCopyMenu(summary)
     }
 
     private func block(_ label: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: Space.s1) {
-            Text(label).coreFont(size: MacTextSize.meta, weight: .semibold).foregroundStyle(SessionInk.text2)
+            Text(label).coreFont(size: ThreadText.meta, weight: .semibold).foregroundStyle(ThreadInk.ink3)
             FoldedOutput(text: text)
         }
     }
 
     @ViewBuilder private var trailing: some View {
-        HStack(spacing: Space.s2) {
-            switch status {
-            case .running:
-                Text("running").coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
-                CoreWorkingBar(width: Space.s8)
-            case .done, .failed:
-                if let f = result.footer ?? durationMs.map({ "\(coreDecimal(Double($0) / 1000, 1)) s" }) {
-                    Text(f).coreFont(size: MacTextSize.meta, design: .monospaced).foregroundStyle(SessionInk.text2)
-                        .monospacedDigit().lineLimit(1).fixedSize()
-                }
-                Image(systemName: status == .done ? "checkmark" : "xmark")
-                    .coreFont(size: MacTextSize.meta, weight: .semibold)
-                    .foregroundStyle(status == .done ? palette.primary : palette.tone(.fail).ink)
-                    .accessibilityLabel(status == .done ? "Done" : "Refused")
-            }
+        switch status {
+        case .running where over: Text("stopped")
+        case .running: CoreWorkingBar(width: 44)
+        case .done, .failed:
+            Text(result.footer ?? durationMs.map { "\(coreDecimal(Double($0) / 1000, 1)) s" } ?? "")
         }
     }
 }

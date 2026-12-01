@@ -15,7 +15,8 @@ extension AgentsModel {
             SessionIndex.Inputs(
                 items: sessions.items, needsYou: needs, pinned: pinned, archived: archived, now: now,
                 archiveDays: AgentPrefs.shared.keepDays,
-                title: { [self] in title($0) }, runnerName: { [self] in runnerName($0) }, project: { $0.project }))
+                title: { [self] in title($0) }, runnerName: { [self] in runnerName($0) },
+                project: { [self] in projectName($0) }))
     }
 
     func togglePin(_ id: String) {
@@ -33,22 +34,144 @@ extension AgentsModel {
 
     /// ⌘N: a live session at once with the defaults and an empty composer. The best ready runner, the default tool and order.
     /// `projectID` starts it for a Core project: the Core builds the workspace from the project's repos.
-    public func startLiveSession(runner: String? = nil, prompt: String = "", projectID: Int64? = nil) async -> InlineNotice? {
+    public func startLiveSession(runner: String? = nil, prompt: String = "", projectID: Int64? = nil) async
+        -> InlineNotice?
+    {
+        guard !starting else { return nil }  // a second press while the first is in flight starts nothing more
+        starting = true
+        defer { starting = false }
         await loadRunners()
         let prefs = AgentPrefs.shared
-        let pick =
-            runner ?? (prefs.runner.isEmpty ? nil : runners.first { $0.id == prefs.runner }?.id)
-            ?? runners.first { $0.online && $0.runsAgents && !$0.degraded }?.id ?? runners.first { $0.online }?.id
-        guard let pick else {
-            return InlineNotice(
-                title: "No runner is online.",
-                detail: "Bring a runner online, or choose one in New AI session (advanced).")
-        }
+        guard let pick = pickRunner(runner) else { return Self.noRunner }
         let chain = defaultChain
         return await create(
             NewAgentSession(
                 runner: pick, harness: prefs.harness, model: chain == nil && !prefs.model.isEmpty ? prefs.model : nil,
                 prompt: prompt, mode: prefs.mode, chain: chain?.id, projectID: projectID))
+    }
+
+    static let noRunner = InlineNotice(
+        title: "No runner is online.", detail: "Bring a runner online, or choose one in New AI session (advanced).")
+
+    /// The runner a quick session goes to: the one asked for, the saved one when online, else the best ready one.
+    func pickRunner(_ runner: String? = nil) -> String? {
+        let prefs = AgentPrefs.shared
+        // A full runner is passed over (2026-12-01: the default was a runner whose slots were all taken).
+        return runner
+            ?? (prefs.runner.isEmpty ? nil : runners.first { $0.id == prefs.runner && $0.online && !$0.full }?.id)
+            ?? runners.first { $0.online && $0.runsAgents && !$0.degraded && !$0.full }?.id
+            ?? runners.first { $0.online && !$0.full }?.id ?? runners.first { $0.online }?.id
+    }
+
+    // MARK: the draft (New Session before its first message)
+
+    static let draftID = "draft"
+
+    /// ⌘N shows the empty session at once, but nothing is started on the Core until the first message is sent.
+    func openDraft() async {
+        // At once from the runners already known; the Core is asked only when none is (the wait was a network round trip).
+        if pickRunner() == nil { await loadRunners() } else { Task { await loadRunners() } }
+        // The project menu lists what exists now: a project made since the list loaded shows (2026-12-01).
+        Task { [weak self] in
+            guard let self, let api = self.api, let names = try? await api.projectNames() else { return }
+            self.projectNames = names
+        }
+        guard let pick = pickRunner() else {
+            shell.presentSheet(
+                title: Self.noRunner.title, message: Self.noRunner.detail,
+                actions: [
+                    ShellSheetAction("Close"),
+                    ShellSheetAction("Advanced…", primary: true) { [weak self] in self?.openNewSession(advanced: true)
+                    },
+                ])
+            return
+        }
+        let prefs = AgentPrefs.shared
+        let now = Date()
+        sessions.draft = AgentSessionInfo(
+            id: Self.draftID, runner: pick, harness: prefs.harness,
+            model: defaultChain == nil && !prefs.model.isEmpty ? prefs.model : nil, state: .waiting, createdAt: now,
+            updatedAt: now, title: "New Session", policy: prefs.mode)
+        selected = Self.draftID
+        shell.closeDialog()
+        show(
+            PaneSpec(
+                id: Self.paneID(Self.draftID), title: "New Session", sub: "New Session",
+                symbol: Self.harnessSymbol(prefs.harness), minWidth: 460
+            ) { SessionView(model: self, sessionID: Self.draftID) })
+    }
+
+    /// Changes what the draft starts with (the tray under its field: project, folder, branch, runner).
+    func editDraft(_ change: (inout AgentSessionInfo) -> Void) {
+        guard var d = sessions.draft else { return }
+        change(&d)
+        sessions.draft = d
+    }
+
+    /// The draft's first Send: start the session on the Core, then send the words and files as its first message once it is
+    /// up, so the message is in the conversation like any other (a prompt given at the start is not: the Core keeps it out
+    /// of the transcript, and it never showed, 2026-12-01). The words stay on screen as sent while the session comes up.
+    func sendDraft() async {
+        guard let d = sessions.draft, !starting else { return }
+        let words = drafts[Self.draftID] ?? ""
+        let files = attachments[Self.draftID] ?? []
+        starting = true
+        draftSending = words
+        defer { draftSending = nil }
+        let chain = defaultChain
+        let id: String? = await {
+            defer { starting = false }
+            guard let api else { return nil }
+            do {
+                let s = try await elevated("Start \(AgentWords.toolName(d.harness)) on \(runnerName(d.runner)).") {
+                    var new = NewAgentSession(
+                        runner: d.runner, harness: d.harness, model: d.model, prompt: "",
+                        mode: d.policy ?? AgentPrefs.shared.mode, chain: chain?.id,
+                        // A Core project builds the workspace itself; otherwise a folder or repo, and its branch.
+                        project: d.projectID == nil ? d.repo : nil, branch: d.projectID == nil ? d.branch : nil,
+                        projectID: d.projectID)
+                    new.plan = d.plan
+                    return try await api.create(new)
+                }
+                sessions.upsert(s)
+                return s.id
+            } catch {
+                note(Self.draftID, Self.notice(error, doing: "Starting the AI session"))
+                return nil
+            }
+        }()
+        guard let id else { return }
+        if let t = AgentWords.title(prompt: words) { titles[id] = t }
+        startedWithWords[id] = words
+        drafts[Self.draftID] = nil
+        attachments[Self.draftID] = nil
+        DraftStore.save(Self.draftID, "")
+        sessions.draft = nil
+        drafts[id] = words
+        attachments[id] = files
+        openSession(id)
+        // The first message goes once the session is on its runner: "starting" is not enough, the Core refuses a message
+        // then ("the session is not on its runner yet", 2026-12-01). Up to three minutes, as a project's repos are cloned
+        // first; a session that ends or fails meanwhile stops the wait.
+        for tick in 0..<360 {
+            // Every 5 s ask the Core too, in case the live feed missed the change.
+            if tick % 10 == 9, let api, let fresh = try? await api.session(id) { sessions.upsert(fresh) }
+            guard let st = sessions.session(id)?.state else { break }
+            if st == .waiting || st == .running || !(sessions.session(id)?.live ?? false) { break }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        if let st = sessions.session(id)?.state, st == .waiting || st == .running, canSend(id) { await send(id) }
+        // Sent: the transcript shows it from here. Not sent: the words are back in the field and the reason says why.
+        if drafts[id]?.isEmpty == false || attachments[id]?.isEmpty == false {
+            startedWithWords[id] = nil
+            if notices[id] == nil {
+                note(
+                    id,
+                    InlineNotice(
+                        title: "The session is still starting.",
+                        detail: "Your message is in the field: send it once it is up.", tone: .warn))
+            }
+        }
     }
 
     // MARK: the live conversation
@@ -72,24 +195,24 @@ extension AgentsModel {
         Task { [weak self] in
             guard let self else { return }
             do {
-                let s = try await api.stopTurn(id)
+                let s = try await self.elevated("Stop the AI's turn.") { try await api.stopTurn(id) }
                 self.sessions.upsert(s)
                 self.syncDerived()
             } catch { self.note(id, Self.notice(error, doing: "Stopping the turn")) }
         }
     }
 
-    /// Stops one working sub-agent; the rest of the turn goes on. Its entry says how it ended when the tool reports it.
+    /// Stops one working helper; the rest of the turn goes on. Its entry says how it ended when the tool reports it.
     public func stopSubagent(_ id: String, _ subagent: String) {
         guard let api, let s = sessions.session(id), s.canStopSubagents, canStopTurn(s) else { return }
         note(id, nil)
         Task { [weak self] in
             guard let self else { return }
             do {
-                try await self.elevated("Stop a sub-agent of \(AgentWords.toolName(s.harness)).") {
+                try await self.elevated("Stop a helper of the \(AgentWords.toolName(s.harness)) session.") {
                     try await api.stopSubagent(id, subagent)
                 }
-            } catch { self.note(id, Self.notice(error, doing: "Stopping the sub-agent")) }
+            } catch { self.note(id, Self.notice(error, doing: "Stopping the helper")) }
         }
     }
 
@@ -149,8 +272,29 @@ extension AgentsModel {
 
     // MARK: side panel facts
 
+    /// What the context window holds now: the input and output of the latest turn, not the sum of every turn (F-14). Nil when no
+    /// turn is loaded, so the meter hides rather than lie.
+    func contextTokens(_ id: String) -> Int64? {
+        transcripts[id]?.entries.last { if case .turnEnded(_, let t?) = $0.kind { t > 0 } else { false } }
+            .flatMap { if case .turnEnded(_, let t) = $0.kind { t } else { nil } }
+    }
+
     /// Files this session touched, newest edit last, with the lines each added and removed.
     func filesTouched(_ id: String) -> [FileTouch] {
+        guard let t = transcripts[id] else { return [] }
+        let revision = t.revision  // reading it is what makes a view follow the transcript
+        if let c = touchCache[id], c.revision == revision { return c.files }
+        var cache = touchCache[id] ?? TouchCache()
+        cache.files = computeTouched(t.entries, &cache.counts)
+        cache.revision = revision
+        touchCache[id] = cache
+        return cache.files
+    }
+
+    /// The diff of an edit is worked out once per entry (by seq and result), not on every pass.
+    private func computeTouched(_ entries: [TranscriptEntry], _ counts: inout [Int64: (added: Int, removed: Int)])
+        -> [FileTouch]
+    {
         var order: [String] = []
         var by: [String: FileTouch] = [:]
         func add(_ path: String, _ name: String, _ added: Int, _ removed: Int) {
@@ -163,11 +307,15 @@ extension AgentsModel {
         }
         // Every edit the conversation shows counts: a diff (toolEdit), or a plain Edit/Write step whose summary is the
         // path and whose output may say "+40 -6" (the review found the panel saying "Nothing changed yet" beside them).
-        for e in transcripts[id]?.entries ?? [] {
+        for e in entries {
             switch e.kind {
             case .toolEdit(_, let name, let path, let old, let new, let ok, _) where ok != false:
-                let d = DiffLines.make(old: old, new: new)
-                add(path, name, d.filter { $0.kind == .added }.count, d.filter { $0.kind == .removed }.count)
+                let key = e.seq
+                if counts[key] == nil {
+                    let d = DiffLines.make(old: old, new: new)
+                    counts[key] = (d.filter { $0.kind == .added }.count, d.filter { $0.kind == .removed }.count)
+                }
+                add(path, name, counts[key]?.added ?? 0, counts[key]?.removed ?? 0)
             case .toolDone(_, let name, let summary, true, _, let output, _) where Self.isEdit(name):
                 let n = Self.lineCounts(output)
                 add(summary, name, n.added, n.removed)
@@ -197,6 +345,13 @@ extension AgentsModel {
         }
         return costs.enumerated().compactMap { i, c in c.map { (i + 1, $0) } }
     }
+}
+
+/// A session's files touched as of one transcript revision, and the diff counts already worked out.
+struct TouchCache {
+    var revision = -1
+    var files: [FileTouch] = []
+    var counts: [Int64: (added: Int, removed: Int)] = [:]
 }
 
 struct FileTouch: Equatable, Identifiable {
