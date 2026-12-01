@@ -10,6 +10,8 @@ struct EntryActions: Sendable {
     var send: @MainActor @Sendable (String) -> Void = { _ in }
     /// Copies the turn that ends at this entry's seq, as Markdown.
     var copyTurn: @MainActor @Sendable (Int64) -> Void = { _ in }
+    /// Quotes the last answer of the turn that ends at this seq into the composer.
+    var quoteTurn: @MainActor @Sendable (Int64) -> Void = { _ in }
 
     @MainActor static func make(_ model: AgentsModel, _ session: AgentSessionInfo, ui: SessionUI? = nil) -> EntryActions
     {
@@ -22,7 +24,16 @@ struct EntryActions: Sendable {
                 ui?.focusComposer += 1
             },
             send: { text in Task { await model.say(id, text) } },
-            copyTurn: { seq in model.copyTurn(id, endingAt: seq) })
+            copyTurn: { seq in model.copyTurn(id, endingAt: seq) },
+            quoteTurn: { seq in
+                let answer = model.transcripts[id]?.entries.last { e in
+                    if case .assistant = e.kind { return e.seq <= seq }
+                    return false
+                }
+                guard case .assistant(let text)? = answer?.kind else { return }
+                model.drafts[id] = (model.drafts[id] ?? "") + EntryQuote.draft(text)
+                ui?.focusComposer += 1
+            })
     }
 }
 
@@ -84,7 +95,8 @@ private struct MessageActions: ViewModifier {
     func body(content: Content) -> some View {
         VStack(alignment: user ? .trailing : .leading, spacing: Space.s1) {
             content
-            if latest {
+            // An answer's actions live in its turn's footer line (2026-12-01: one place, not two); yours stay here.
+            if latest && user {
                 HStack(spacing: Space.s1) {
                     ForEach(shown) { act in
                         CoreIconButton(symbol: act.symbol, label: act.id, action: act.run)

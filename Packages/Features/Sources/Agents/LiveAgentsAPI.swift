@@ -15,12 +15,15 @@ public struct LiveAgentsAPI: AgentsAPI {
         try await run {
             try await client.listRunners().ok.body.json.map { r in
                 RunnerInfo(
-                    id: r.id, name: r.name, online: r.online ?? false, degraded: r.degraded ?? false,
+                    id: r.id, name: Self.runnerName(r.name), online: r.online ?? false, degraded: r.degraded ?? false,
                     load: Int(r.load ?? 0), capacity: r.capacity.map(Int.init),
                     drivers: (r.drivers ?? []).compactMap(\.name))
             }
         }
     }
+
+    /// The Core's own runner is stored as "This Core (built-in)"; people call it the Core Server (2026-12-01).
+    static func runnerName(_ stored: String) -> String { stored == "This Core (built-in)" ? "Core Server" : stored }
 
     public func projectNames() async throws -> [Int64: String] {
         do {
@@ -120,7 +123,8 @@ public struct LiveAgentsAPI: AgentsAPI {
             // From a chain or an agent the account the Core picks sets the harness and model: sending either is a 400.
             let plain = new.chain == nil && new.agent == nil
             let body = Components.Schemas.NewAgentSession(
-                agent: new.agent, chain: new.chain, harness: plain ? new.harness : nil, model: plain ? new.model : nil,
+                agent: new.agent, branchName: new.projectID == nil ? nil : new.branchName, chain: new.chain,
+                harness: plain ? new.harness : nil, model: plain ? new.model : nil,
                 plan: new.plan ? true : nil, policy: policy, projectId: new.projectID,
                 prompt: new.prompt.isEmpty ? nil : new.prompt,
                 runner: new.runner,

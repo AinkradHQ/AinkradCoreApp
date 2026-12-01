@@ -82,10 +82,7 @@ final class Dictation {
 
     /// Asks the two permissions, once each, the first time. A refusal is remembered by macOS; the composer says where to change it.
     private func allowed() async -> Bool {
-        let speech: SFSpeechRecognizerAuthorizationStatus = await withCheckedContinuation { c in
-            SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) }
-        }
-        guard speech == .authorized else {
+        guard await Self.speechAllowed() == .authorized else {
             state = .blocked(
                 "Speech recognition is off for Ainkrad. Turn it on in System Settings, Privacy & Security.")
             return false
@@ -95,6 +92,14 @@ final class Dictation {
             return false
         }
         return true
+    }
+
+    /// macOS answers the speech permission on a background queue: the closure must not be main-actor code, or Swift 6's
+    /// isolation check stops the app there (the 2026-12-01 mic crash).
+    private nonisolated static func speechAllowed() async -> SFSpeechRecognizerAuthorizationStatus {
+        await withCheckedContinuation { c in
+            SFSpeechRecognizer.requestAuthorization { @Sendable status in c.resume(returning: status) }
+        }
     }
 
     /// Carries the request to the audio thread: the buffers are appended there, so this must not be main-actor code.

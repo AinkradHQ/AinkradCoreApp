@@ -11,7 +11,7 @@ struct BranchLine: View {
     var body: some View {
         HStack(spacing: Space.s2) {
             Image(systemName: "arrow.triangle.branch").foregroundStyle(palette.text2).accessibilityHidden(true)
-            Text(session.branch ?? "No branch").coreFont(size: MacTextSize.body, weight: .semibold, design: .monospaced)
+            Text(session.branch.map(BranchWords.friendly) ?? "No branch").coreFont(size: MacTextSize.body, weight: .semibold)
                 .lineLimit(1).truncationMode(.middle)
             Text(count == 1 ? "1 file changed" : "\(count) files changed").coreFont(size: MacTextSize.meta)
                 .foregroundStyle(palette.text2).fixedSize()
@@ -150,6 +150,12 @@ enum RepoGroups {
         var by: [String?: [FileTouch]] = [:]
         for f in files { by[repo(of: f.path, in: repos), default: []].append(f) }
         return (repos.map(Optional.some) + [nil]).compactMap { r in by[r].map { Group(repo: r, files: $0) } }
+    }
+
+    /// The repos with uncommitted or unpushed git work and no file among `touched`, in the project's order.
+    static func quietWork(_ git: [String: RepoGitState], touched: [FileTouch], repos: [String]) -> [RepoGitState] {
+        let seen = Set(touched.compactMap { repo(of: $0.path, in: repos) })
+        return repos.compactMap { git[$0] }.filter { !seen.contains($0.dir) && $0.hasWork }
     }
 
     /// The repo whose folder is a component of `path` ("api/src/a.rs", "/…/0/api/src/a.rs").

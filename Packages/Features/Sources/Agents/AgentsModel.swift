@@ -108,6 +108,8 @@ public final class AgentsModel {
     @ObservationIgnored var transcriptUse: [String] = []
     /// The folders listed so far per session, by directory ("" is the root): the Files tab and the @ picker read them.
     var folders: [String: [String: FolderListing]] = [:]
+    /// Each session's git repos by folder, as its runner last read them (the Changes tab).
+    var repoStates: [String: [String: RepoGitState]] = [:]
     /// The Core has the API 95 session routes: the tree, revert, write, effort and always-allow show only then.
     var sessionTools = false
     /// Files attached to each session's message, sent as `@path` after its words (pasted, dropped or picked).
@@ -361,6 +363,7 @@ public final class AgentsModel {
         where !keep.contains(gone) && !open.contains(gone) && sessions.session(gone)?.live != true {
             transcripts[gone] = nil
             folders[gone] = nil
+            repoStates[gone] = nil
             ledgers[gone] = nil
             touchCache[gone] = nil
         }

@@ -61,6 +61,27 @@ private struct PaneFrame<Content: View>: View {
     }
 }
 
+/// The one Close button (Settings, panels): an `xmark` icon button that turns a quarter on hover (none with
+/// Reduce Motion).
+public struct CoreCloseButton: View {
+    let label: String
+    let action: () -> Void
+    @State private var hover = false
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    public init(_ label: String = "Close", action: @escaping () -> Void) {
+        self.label = label
+        self.action = action
+    }
+
+    public var body: some View {
+        CoreIconButton(symbol: "xmark", label: label, action: action)
+            .rotationEffect(.degrees(hover && !reduce ? 90 : 0))
+            .animation(Motion.out(Motion.ui), value: hover)
+            .onHover { hover = $0 }
+    }
+}
+
 /// Square icon button: a glyph on a rounded rectangle that lights on hover and shows the focus ring.
 public struct CoreIconButton: View {
     let symbol: String

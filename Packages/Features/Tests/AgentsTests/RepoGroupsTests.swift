@@ -31,4 +31,31 @@ struct RepoGroupsTests {
         #expect(groups[1].added == 4 && groups[1].removed == 2)
         #expect(RepoGroups.split(files, repos: []).count == 1)
     }
+
+    @Test func aRepoSaysWhatIsNotCommittedOrPushed() {
+        #expect(RepoGitState(dir: "web", branch: "b", upstream: "origin/b", ahead: 0, behind: 0).words == "Clean")
+        #expect(
+            RepoGitState(dir: "web", branch: "b", upstream: "origin/b", ahead: 2, changed: 1, untracked: 2).words
+                == "3 uncommitted · 2 unpushed")
+        #expect(RepoGitState(dir: "web", branch: "b").words == "Not pushed")
+        #expect(RepoGitState(dir: "web", unreadable: true).words == "Can't read")
+    }
+
+    @Test func reposWithWorkTheConversationMissedGetTheirOwnHeading() {
+        let git = [
+            "web": RepoGitState(dir: "web", branch: "b", changed: 1),
+            "api": RepoGitState(dir: "api", branch: "b", changed: 4),
+            "docs": RepoGitState(dir: "docs", branch: "b", upstream: "origin/b", ahead: 0),
+            "ops": RepoGitState(dir: "ops", branch: "b", upstream: "origin/b", ahead: 1),
+        ]
+        let touched = [FileTouch(path: "web/index.html", added: 1, removed: 0, created: false)]
+        let quiet = RepoGroups.quietWork(git, touched: touched, repos: ["web", "api", "docs", "ops"])
+        #expect(quiet.map(\.dir) == ["api", "ops"])
+    }
+
+    @Test func aSessionBranchReadsAsItsTask() {
+        #expect(BranchWords.friendly("ainkrad/fix-the-login-redirect-x7k2") == "fix the login redirect")
+        #expect(BranchWords.friendly("ainkrad/39b3g2fpkq") == "Session worktree")
+        #expect(BranchWords.friendly("feature/login") == "feature/login")
+    }
 }

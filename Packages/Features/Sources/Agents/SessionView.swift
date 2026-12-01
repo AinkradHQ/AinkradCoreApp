@@ -242,6 +242,11 @@ struct SessionView: View {
             if let words = s.id == AgentsModel.draftID ? model.draftSending : waitingFirst(s) {
                 // Sent from New Session: the message shows at once while the Core starts the session.
                 DraftSending(words: words, place: model.runnerName(s.runner), tool: AgentWords.toolName(s.harness))
+                // The message box stays where it will be (2026-12-01: it vanished for seconds while the session came up);
+                // it takes words once the session is on its runner.
+                ComposerView(model: model, session: s, focused: $composing) { run($0, s) }
+                    .frame(maxWidth: .infinity)
+                    .disabled(s.id == AgentsModel.draftID)
             } else if isFresh(s) {
                 // Nothing said yet: the hero holds the one field.
                 NewSessionHero(model: model, session: s, focused: $composing) { run($0, s) }

@@ -164,6 +164,11 @@ struct ApprovalsCard: View {
                     ForEach(calls, id: \.seq) { c in call(c) }
                 }
             }
+        } else {
+            // The approved panel always ends on the approvals line; with none asked it says so.
+            Label("No approvals asked", systemImage: "checkmark.shield")
+                .coreFont(size: MacTextSize.meta).foregroundStyle(SessionInk.text2)
+                .padding(.horizontal, Space.s1).padding(.top, Space.s1)
         }
     }
 

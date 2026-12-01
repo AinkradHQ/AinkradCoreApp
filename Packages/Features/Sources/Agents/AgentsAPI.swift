@@ -89,6 +89,15 @@ public protocol AgentsAPI: Sendable {
     func stopSubagent(_ id: String, _ subagent: String) async throws
     /// The names of the Core's projects by id, for the sidebar's By Project groups. None for a device that may not read them.
     func projectNames() async throws -> [Int64: String]
+    // The session tools (Core API 95+) and repo states (115). Requirements, not extension-only methods: a call
+    // through `any AgentsAPI` must reach the live Core's, not the "unsupported" defaults below.
+    func hasSessionTools() async -> Bool
+    func folder(_ id: String, dir: String) async throws -> FolderListing
+    func repoStates(_ id: String) async throws -> [RepoGitState]
+    func revert(_ id: String, path: String) async throws -> AgentSessionInfo
+    func setEffort(_ id: String, _ effort: String) async throws -> AgentSessionInfo
+    func writeFile(_ id: String, path: String, content: String) async throws -> AgentSessionInfo
+    func decideAlways(_ id: String, request: String) async throws -> AgentSessionInfo
 }
 
 extension AgentsAPI {
@@ -114,6 +123,8 @@ extension AgentsAPI {
     // A Core older than API 95 has none of these routes.
     public func hasSessionTools() async -> Bool { false }
     public func folder(_ id: String, dir: String) async throws -> FolderListing { throw CoreError.forbiddenScope }
+    /// Each git repo of the session's folder (Core API 115); empty where the Core is older.
+    public func repoStates(_ id: String) async throws -> [RepoGitState] { [] }
     public func revert(_ id: String, path: String) async throws -> AgentSessionInfo { throw CoreError.forbiddenScope }
     public func setEffort(_ id: String, _ effort: String) async throws -> AgentSessionInfo {
         throw CoreError.forbiddenScope

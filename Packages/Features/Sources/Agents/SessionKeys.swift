@@ -92,7 +92,7 @@ enum SessionShortcut: CaseIterable {
         case .more: "More actions for this AI session"
         case .tabChanges: "Panel: Changes"
         case .tabFiles: "Panel: Files"
-        case .tabTerminal: "Panel: Terminal"
+        case .tabTerminal: "Open a Terminal Here"
         case .tabOverview: "Panel: Overview"
         case .palette: "Search or run an action"
         case .inbox: "Open the Inbox"

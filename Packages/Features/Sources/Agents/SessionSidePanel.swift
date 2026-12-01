@@ -15,17 +15,25 @@ struct SessionSidePanel: View {
 
     @AppStorage("agents.panel.tab") private var tabName = PanelTab.overview.rawValue
 
-    private var tab: PanelTab { PanelTab(rawValue: tabName) ?? .overview }
+    /// The chosen tab, or Overview while the chosen one is not shown (Changes with nothing changed, the old Terminal).
+    private func tab(_ shown: [PanelTab]) -> PanelTab {
+        let t = PanelTab(rawValue: tabName) ?? .overview
+        return shown.contains(t.shownAs) ? t : .overview
+    }
 
     var body: some View {
         let entries = model.transcripts[session.id]?.entries ?? []
         let changed = model.filesTouched(session.id).count
+        let gitWork = (model.repoStates[session.id] ?? [:]).values.contains(where: \.hasWork)
         let waiting = model.pending.filter { $0.session == session.id }.count
+        // Changes shows only once something changed (2026-12-01); Terminal is the icon beside Close.
+        let shown = PanelTab.allCases.filter { $0 != .terminal && ($0 != .review || changed > 0 || gitWork) }
+        let tab = tab(shown)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: Space.s1) {
                 CoreTabs(
                     "Panel",
-                    tabs: PanelTab.allCases.map { t in
+                    tabs: shown.map { t in
                         switch t {
                         case .overview: CoreTab(t, t.title, count: waiting > 0 ? "\(waiting)" : nil, attention: true)
                         case .review: CoreTab(t, t.title, count: changed > 0 ? "\(changed)" : nil)
@@ -36,8 +44,11 @@ struct SessionSidePanel: View {
                 )
                 .fixedSize()
                 Spacer(minLength: Space.s1)
-                Button(action: close) { Image(systemName: "xmark") }
-                    .buttonStyle(CoreButtonStyle(.plain, size: .small)).help("Close the panel (⌘\\)")
+                CoreIconButton(symbol: "terminal", label: "Open a Terminal") {
+                    model.host?.openTerminal(on: session.runner, session: session.id)
+                }
+                .help("Open a terminal in this session's folder")
+                CoreCloseButton("Close the Panel", action: close).help("Close the panel (⌘\\)")
             }
             .padding(.leading, Space.s3).padding(.trailing, Space.s2).padding(.top, Space.s2 + 2).padding(
                 .bottom, Space.s2)
