@@ -110,19 +110,28 @@ struct TranscriptView: View {
                         .padding(.top, 18)
                         Color.clear.frame(height: 1).id("end")
                             .onAppear { atEnd = true }
-                            .onDisappear { atEnd = false }
+                            .onDisappear { if !Self.tracksEdge { atEnd = false } }
                     }
                     .threadColumn()
                     .padding(.horizontal, Space.s4).padding(.top, 8).padding(.bottom, Space.s3)
                 }
                 .shortStartsAtTop(follow: atEnd)
+                .followsEnd($atEnd)
                 .opacity(jumpDim ? 0.6 : 1)
                 .scrollIndicators(.never)
                 // Soft edges by the system (drawn on the GPU while scrolling), not a mask: a mask made the whole
                 // scrolling layer render offscreen on every frame.
                 .softScrollEdges()
                 // New rows bring their own transition; animating the whole column on every entry made streaming jitter.
-                .onChange(of: store.lastSeq) { _, _ in follow(proxy) }
+                .onChange(of: store.lastSeq) { old, _ in
+                    // A message the person sent brings the end back into view, wherever they had scrolled.
+                    if store.entries.reversed().prefix(while: { $0.seq > old }).contains(where: {
+                        if case .user = $0.kind { true } else { false }
+                    }) {
+                        atEnd = true
+                    }
+                    follow(proxy)
+                }
                 .onChange(of: model.partials[session.id]?.text.count) { _, _ in follow(proxy) }
                 .onChange(of: jump) { _, _ in toEnd(proxy) }
                 .onChange(of: ui?.steps.gen) { _, _ in
@@ -159,6 +168,10 @@ struct TranscriptView: View {
     }
 
     /// Keeps the newest words in view while the reader is at the end: at most one scroll per frame.
+    /// Where the scroll geometry tells "at the end" (macOS 15): the 1 pt end marker left the view whenever new output grew
+    /// the content before the follow scroll ran, which stopped following mid-answer (Ahmed, 2026-12-02).
+    static var tracksEdge: Bool { if #available(macOS 15, *) { true } else { false } }
+
     private func follow(_ proxy: ScrollViewProxy) {
         guard atEnd, !scrollQueued else { return }
         scrollQueued = true
@@ -381,4 +394,31 @@ struct TranscriptView: View {
 
 extension View {
     fileprivate func meta(_ p: Palette) -> some View { coreFont(size: MacTextSize.meta).foregroundStyle(p.text2) }
+}
+
+extension View {
+    /// Keeps `atEnd` from the scroll geometry: within 24 pt of the bottom is at the end; only a scroll that moves away from
+    /// the bottom with the content unchanged (the person's own) leaves it. Growing content never does.
+    @ViewBuilder func followsEnd(_ atEnd: Binding<Bool>) -> some View {
+        if #available(macOS 15, *) {
+            onScrollGeometryChange(for: ScrollEdge.self) { g in
+                ScrollEdge(
+                    gap: g.contentSize.height + g.contentInsets.bottom - g.contentOffset.y - g.containerSize.height,
+                    height: g.contentSize.height)
+            } action: { old, new in
+                if new.gap < 24 {
+                    if !atEnd.wrappedValue { atEnd.wrappedValue = true }
+                } else if new.height == old.height, new.gap > old.gap, atEnd.wrappedValue {
+                    atEnd.wrappedValue = false
+                }
+            }
+        } else {
+            self
+        }
+    }
+}
+
+struct ScrollEdge: Equatable {
+    let gap: CGFloat
+    let height: CGFloat
 }
