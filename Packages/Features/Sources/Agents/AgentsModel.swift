@@ -88,6 +88,9 @@ public final class AgentsModel {
     /// The words of the draft's first Send while the Core starts its session: the screen shows them at once (2026-12-01:
     /// the New Session screen stayed put for seconds after Send).
     var draftSending: String?
+    /// The list was asked for by name (the sidebar, Esc from Needs You): it shows even with nothing in it. Opened as the
+    /// app's front page with nothing to show, AI Sessions goes straight to New Session (Ahmed, 2026-12-02).
+    var listStays = false
     /// Sessions started from New Session with their first message: never shown as an empty start screen, even before
     /// the Core's transcript has the message (it flashed back to "What should we work on?", 2026-12-01).
     var startedWithWords: [String: String] = [:]

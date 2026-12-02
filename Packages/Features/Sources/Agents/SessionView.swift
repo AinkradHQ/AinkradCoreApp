@@ -214,7 +214,7 @@ struct SessionView: View {
             CoreStateCard(
                 symbol: "bubble.left", title: "This AI Session Is Gone",
                 line: "It is not in your list anymore. It may have been removed on another Mac.",
-                primary: CoreAction("All AI Sessions", key: .primary) { model.openList() }
+                primary: CoreAction("All AI Sessions", key: .primary) { model.openList(stay: true) }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
