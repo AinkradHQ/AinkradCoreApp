@@ -117,6 +117,9 @@ extension AgentsModel {
         let files = attachments[Self.draftID] ?? []
         starting = true
         draftSending = words
+        // The field clears at Send: the words show above as sent (Ahmed, 2026-12-02: they stayed in the box for seconds).
+        drafts[Self.draftID] = ""
+        attachments[Self.draftID] = nil
         defer { draftSending = nil }
         let chain = defaultChain
         let id: String? = await {
@@ -137,6 +140,9 @@ extension AgentsModel {
                 sessions.upsert(s)
                 return s.id
             } catch {
+                // Not started: the words go back into the field.
+                drafts[Self.draftID] = words
+                attachments[Self.draftID] = files
                 note(Self.draftID, Self.notice(error, doing: "Starting the AI session"))
                 return nil
             }
@@ -159,17 +165,22 @@ extension AgentsModel {
     /// the field and the reason says why.
     func sendFirst(_ id: String, words: String, files: [URL]) async {
         startedWithWords[id] = words
-        drafts[id] = words
-        attachments[id] = files
         for tick in 0..<360 {
             if tick % 10 == 9, let api, let fresh = try? await api.session(id) { sessions.upsert(fresh) }
             guard let st = sessions.session(id)?.state else { break }
             if st == .waiting || st == .running || !(sessions.session(id)?.live ?? false) { break }
             try? await Task.sleep(for: .milliseconds(500))
         }
-        if let st = sessions.session(id)?.state, st == .waiting || st == .running, canSend(id) { await send(id) }
-        if drafts[id]?.isEmpty == false || attachments[id]?.isEmpty == false {
+        // Sent straight from the words, not through the field: the field stays empty while the session comes up.
+        var sent = false
+        if let st = sessions.session(id)?.state, st == .waiting || st == .running {
+            sent = await say(id, words, files: files)
+            if sent { nameFromFirstMessage(id, words) }
+        }
+        if !sent {
             startedWithWords[id] = nil
+            if drafts[id]?.isEmpty ?? true { drafts[id] = words }
+            if attachments[id]?.isEmpty ?? true { attachments[id] = files }
             if notices[id] == nil {
                 note(
                     id,
