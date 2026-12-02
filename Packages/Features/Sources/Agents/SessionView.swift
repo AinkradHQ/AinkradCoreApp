@@ -198,6 +198,11 @@ struct SessionView: View {
             .environment(\.sessionUI, ui)
             .environment(\.sessionOver, s.over)
             .onChange(of: ui.jumpTo) { _, seq in if let seq { focusSeq = seq } }
+            .onChange(of: model.findRequest, initial: true) { _, id in
+                guard id == sessionID else { return }
+                model.findRequest = nil
+                openFind()
+            }
             .onChange(of: ui.focusComposer) { _, _ in
                 ui.focusField()
                 composing = true

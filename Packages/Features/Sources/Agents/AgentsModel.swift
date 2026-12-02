@@ -91,6 +91,10 @@ public final class AgentsModel {
     /// The list was asked for by name (the sidebar, Esc from Needs You): it shows even with nothing in it. Opened as the
     /// app's front page with nothing to show, AI Sessions goes straight to New Session (Ahmed, 2026-12-02).
     var listStays = false
+    /// A session whose header should open its rename field (Rename… from the sidebar).
+    var renameRequest: String?
+    /// A session whose conversation should open its find bar (Find from the sidebar).
+    var findRequest: String?
     /// Sessions started from New Session with their first message: never shown as an empty start screen, even before
     /// the Core's transcript has the message (it flashed back to "What should we work on?", 2026-12-01).
     var startedWithWords: [String: String] = [:]

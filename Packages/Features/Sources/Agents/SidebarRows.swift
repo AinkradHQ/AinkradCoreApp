@@ -54,6 +54,8 @@ struct SidebarRow: View {
         }
         .buttonStyle(.plain)
         .onHover { over = $0 }
+        // Right-click: the same actions as the session's More menu (Ahmed, 2026-12-02).
+        .contextMenu { SessionContextMenu(model: model, session: s) }
         // No prompt title yet: the first message becomes it, never an id.
         .onAppear { model.loadTitle(s.id) }
         .help("\(title)\n\(st.word)" + (key.map { " (\($0))" } ?? ""))
@@ -146,5 +148,38 @@ struct SidebarSkeleton: View {
         .padding(.top, 8)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading AI sessions")
+    }
+}
+
+/// The More menu's rows as a right-click menu on a sidebar row. Rename and Find open the session first.
+struct SessionContextMenu: View {
+    let model: AgentsModel
+    let session: AgentSessionInfo
+    @Environment(\.sessionUI) private var ui
+
+    var body: some View {
+        let id = session.id
+        let items = SessionMoreItems.make(
+            model, session,
+            find: {
+                reveal(id)
+                model.findRequest = id
+            },
+            rename: {
+                reveal(id)
+                model.renameRequest = id
+            },
+            details: nil, toggleDetails: {}, shortcuts: { [ui] in ui?.shortcuts.toggle() })
+        ForEach(items.filter { !$0.isHeader }) { item in
+            Button(role: item.destructive ? .destructive : nil, action: item.run) {
+                if let symbol = item.symbol { Label(item.title, systemImage: symbol) } else { Text(item.title) }
+            }
+            .disabled(!item.enabled)
+        }
+    }
+
+    /// Opens the session unless it is the one on screen.
+    private func reveal(_ id: String) {
+        if !model.shell.panes.contains(where: { $0.id == AgentsModel.paneID(id) }) { model.openSession(id) }
     }
 }
