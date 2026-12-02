@@ -42,13 +42,18 @@ struct EntryParserTests {
             ["label": "Option \($0)", "description": String(repeating: "A long reason to pick this one. ", count: 6)]
         }
         let input: [String: Any] = [
-            "questions": (1...3).map { ["question": "Question \($0)?", "header": "Q\($0)", "multiSelect": false, "options": options] }
+            "questions": (1...3).map {
+                ["question": "Question \($0)?", "header": "Q\($0)", "multiSelect": false, "options": options]
+            }
         ]
         guard
             case .approvalRequest(let id, let tool, let text, _) = EntryParser.kind([
                 "type": "approval_request", "id": "r1", "tool": "AskUserQuestion", "input": input,
             ])
-        else { Issue.record("not an approval"); return }
+        else {
+            Issue.record("not an approval")
+            return
+        }
         #expect(text.count > 400)
         let r = ApprovalRequest(id: id, session: "s1", tool: tool, input: text, requestedAt: Date(), timeoutSecs: 300)
         let qs = try #require(AgentQuestion.parse(r))
