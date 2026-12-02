@@ -269,8 +269,6 @@ struct DraftSending: View {
     let words: String
     let place: String
     let tool: String
-    @Environment(\.accessibilityReduceMotion) private var reduce
-    @State private var shown = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.s4) {
@@ -292,8 +290,6 @@ struct DraftSending: View {
         }
         .padding(.top, Space.s8).readingColumn().padding(.horizontal, Space.s4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .opacity(shown || reduce ? 1 : 0).offset(y: shown || reduce ? 0 : Space.s2)
-        .onAppear { withAnimation(Motion.out(Motion.ui)) { shown = true } }
     }
 }
 
