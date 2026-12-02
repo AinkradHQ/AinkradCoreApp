@@ -174,8 +174,10 @@ enum EntryParser {
             let tool = str("tool") ?? "tool"
             return .approvalRequest(
                 id: str("id") ?? "", tool: tool,
-                // A Code Mode ask keeps its JSON whole (summary, args, reason) for the card; any other input is one cut line.
-                input: tool.hasPrefix("ainkrad.") ? wholeJSON(b["input"]) : summary(b["input"]),
+                // A Code Mode ask and a question keep their JSON whole for their cards (a question cut at 400 characters
+                // could not be read, and showed as raw JSON with Allow, 2026-12-02); any other input is one cut line.
+                input: tool.hasPrefix("ainkrad.") || tool.lowercased() == "askuserquestion"
+                    ? wholeJSON(b["input"]) : summary(b["input"]),
                 timeoutSecs: int("timeout_secs"))
         case "approval_decided":
             return .approvalDecided(id: str("id") ?? "", approved: b["approved"] as? Bool ?? false)
