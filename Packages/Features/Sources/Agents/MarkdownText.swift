@@ -140,7 +140,7 @@ struct MarkdownText: View {
     init(_ source: String, streaming: Bool = false) {
         self.source = source
         self.streaming = streaming
-        blocks = MarkdownBlock.parse(source)
+        blocks = MarkdownBlock.parse(NextLine.strip(source))
     }
 
     /// The words of a paragraph, for finding the file a code block after it is about.

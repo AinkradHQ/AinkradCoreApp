@@ -67,7 +67,7 @@ struct EntryRow: View, Equatable {
         case .assistant(let text):
             // Printed on the pane, no bubble.
             MarkdownText(text, streaming: streaming).frame(maxWidth: .infinity, alignment: .leading)
-                .messageActions(text: text, user: false, latest: latest, actions)
+                .messageActions(text: NextLine.strip(text), user: false, latest: latest, actions)
         case .thinking(let text): ThinkingBlock(text: text, seconds: thought, harness: harness)
         case .toolUse(_, let name, _) where TurnSpecial.isQuestion(name):
             EmptyView()  // the question itself is asked in the composer
