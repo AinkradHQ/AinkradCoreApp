@@ -176,9 +176,9 @@ struct SessionSwitcher: View {
         return SidebarRow(
             model: model, session: s, selected: s.id == current, cursor: s.id == cursor && listFocus,
             waiting: waiting.contains(s.id), now: now, open: { open(s.id) }, nothingSaid: nothingSaid,
-            key: n.map { "⌘\($0)" }
+            key: n.map { "⌘\($0)" },
+            shortcut: n.map { KeyboardShortcut(KeyEquivalent(Character("\($0)")), modifiers: .command) }
         )
-        .keyboardShortcut(n.map { KeyboardShortcut(KeyEquivalent(Character("\($0)")), modifiers: .command) })
     }
 
     /// The foot: older and empty sessions counted, then how many runners answer.

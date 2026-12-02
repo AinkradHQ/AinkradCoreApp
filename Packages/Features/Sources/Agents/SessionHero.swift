@@ -104,6 +104,8 @@ struct SessionHero: View {
                     "", placeholder: "Name this AI session", text: $draft, autofocus: true, compact: true,
                     onSubmit: commitRename
                 )
+                // Centre on the field's box, not on the box plus CoreTextField's empty label line above it.
+                .alignmentGuide(VerticalAlignment.center) { d in d[.bottom] - MacSize.controlMd / 2 }
                 .frame(minWidth: Space.s8 * 4, maxWidth: Space.s8 * 8)
                 .onKeyPress(.escape) {
                     renaming = false

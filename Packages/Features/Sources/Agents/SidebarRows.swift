@@ -1,3 +1,4 @@
+import AppKit
 import CoreUI
 import SwiftUI
 
@@ -15,8 +16,12 @@ struct SidebarRow: View {
     var nothingSaid = false
     /// "⌘1"…"⌘9": its switch key, always shown at the end of the row.
     var key: String?
+    /// Its ⌘1…⌘9, on the row's own button only (on the whole row it reached the menu's buttons too).
+    var shortcut: KeyboardShortcut?
     @Environment(\.corePalette) private var palette
     @State private var over = false
+    @State private var menu = false
+    @Environment(\.sessionUI) private var ui
 
     var body: some View {
         let s = session
@@ -53,9 +58,19 @@ struct SidebarRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .keyboardShortcut(shortcut)
         .onHover { over = $0 }
-        // Right-click: the same actions as the session's More menu (Ahmed, 2026-12-02).
-        .contextMenu { SessionContextMenu(model: model, session: s) }
+        // Right-click: the More menu's glass dropdown with its actions, under the row (Ahmed, 2026-12-02).
+        .overlay {
+            CoreDropdown(items: menu ? SessionContextMenu.items(model, s, ui: ui) : [], isPresented: $menu) {
+                Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .allowsHitTesting(false)
+        }
+        .overlay { RightClick { menu = true } }
+        #if DEBUG
+        .onChange(of: model.debugRowMenu) { _, id in menu = id == s.id }
+        #endif
         // No prompt title yet: the first message becomes it, never an id.
         .onAppear { model.loadTitle(s.id) }
         .help("\(title)\n\(st.word)" + (key.map { " (\($0))" } ?? ""))
@@ -151,35 +166,46 @@ struct SidebarSkeleton: View {
     }
 }
 
-/// The More menu's rows as a right-click menu on a sidebar row. Rename and Find open the session first.
-struct SessionContextMenu: View {
-    let model: AgentsModel
-    let session: AgentSessionInfo
-    @Environment(\.sessionUI) private var ui
-
-    var body: some View {
-        let id = session.id
-        let items = SessionMoreItems.make(
-            model, session,
+/// The More menu's rows for a sidebar session's right-click. Rename and Find open the session first.
+@MainActor enum SessionContextMenu {
+    static func items(_ model: AgentsModel, _ s: AgentSessionInfo, ui: SessionUI?) -> [CoreDropdownItem] {
+        let id = s.id
+        let reveal = {
+            if !model.shell.panes.contains(where: { $0.id == AgentsModel.paneID(id) }) { model.openSession(id) }
+        }
+        return SessionMoreItems.make(
+            model, s,
             find: {
-                reveal(id)
+                reveal()
                 model.findRequest = id
             },
             rename: {
-                reveal(id)
+                reveal()
                 model.renameRequest = id
             },
-            details: nil, toggleDetails: {}, shortcuts: { [ui] in ui?.shortcuts.toggle() })
-        ForEach(items.filter { !$0.isHeader }) { item in
-            Button(role: item.destructive ? .destructive : nil, action: item.run) {
-                if let symbol = item.symbol { Label(item.title, systemImage: symbol) } else { Text(item.title) }
-            }
-            .disabled(!item.enabled)
-        }
+            details: nil, toggleDetails: {}, shortcuts: { ui?.shortcuts.toggle() })
     }
+}
 
-    /// Opens the session unless it is the one on screen.
-    private func reveal(_ id: String) {
-        if !model.shell.panes.contains(where: { $0.id == AgentsModel.paneID(id) }) { model.openSession(id) }
+/// Catches a right-click (or Control-click) over a SwiftUI view and lets every other click through to it.
+struct RightClick: NSViewRepresentable {
+    let action: () -> Void
+    func makeNSView(context: Context) -> Catcher { Catcher(action: action) }
+    func updateNSView(_ view: Catcher, context: Context) { view.action = action }
+
+    final class Catcher: NSView {
+        var action: () -> Void
+        init(action: @escaping () -> Void) {
+            self.action = action
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { nil }
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let e = NSApp.currentEvent else { return nil }
+            let right = e.type == .rightMouseDown || (e.type == .leftMouseDown && e.modifierFlags.contains(.control))
+            return right ? super.hitTest(point) : nil
+        }
+        override func rightMouseDown(with event: NSEvent) { action() }
+        override func mouseDown(with event: NSEvent) { action() }
     }
 }

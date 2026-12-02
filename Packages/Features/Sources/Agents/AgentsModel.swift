@@ -92,7 +92,7 @@ public final class AgentsModel {
     /// app's front page with nothing to show, AI Sessions goes straight to New Session (Ahmed, 2026-12-02).
     var listStays = false
     /// A session whose header should open its rename field (Rename… from the sidebar).
-    var renameRequest: String?
+    public var renameRequest: String?
     /// A session whose conversation should open its find bar (Find from the sidebar).
     var findRequest: String?
     /// Sessions started from New Session with their first message: never shown as an empty start screen, even before
@@ -187,6 +187,8 @@ public final class AgentsModel {
     #if DEBUG
     /// Opens the ⌘J palette on this query in the snapshot walk; nil closes it.
     public var debugPaletteQuery: String?
+    /// Opens this sidebar row's right-click menu in the snapshot walk.
+    public var debugRowMenu: String?
     /// Which Inbox tab the snapshot walk shows (`all`, `answers`, `reviews`, `problems`).
     public var debugInboxTab: String?
     @ObservationIgnored var held: [AgentSessionInfo] = []
