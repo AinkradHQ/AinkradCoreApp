@@ -85,7 +85,6 @@ enum FollowUps {
             add("Open a PR for This Branch", "Open a pull request for the branch \(b).")
         }
         if filesChanged > 0 { add("Commit These Changes", "Commit these changes with a clear message.") }
-        add("Explain the Change", "Explain what you changed and why, in plain words.")
         return out
     }
 }

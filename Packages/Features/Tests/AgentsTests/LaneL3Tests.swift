@@ -110,14 +110,14 @@ struct LaneL3Tests {
     @Test func followUpsAreChosenFromFacts() {
         let done = [TranscriptEntry(seq: 1, at: t(0), kind: .turnEnded(costMicros: nil, tokens: nil))]
         let all = FollowUps.chips(entries: done, idle: true, filesChanged: 2, branch: "feat/x")
-        #expect(all.map(\.title) == ["Open a PR for This Branch", "Commit These Changes", "Explain the Change"])
-        #expect(all.map(\.id) == [.followUp1, .followUp2, .followUp3])
+        #expect(all.map(\.title) == ["Open a PR for This Branch", "Commit These Changes"])
+        #expect(all.map(\.id) == [.followUp1, .followUp2])
         #expect(
             FollowUps.chips(entries: done, idle: true, filesChanged: 2, branch: nil).map(\.title)
-                == ["Commit These Changes", "Explain the Change"])
+                == ["Commit These Changes"])
         #expect(
             FollowUps.chips(entries: done, idle: true, filesChanged: 0, branch: "feat/x").map(\.title)
-                == ["Explain the Change"])
+                .isEmpty)
         #expect(FollowUps.chips(entries: done, idle: false, filesChanged: 2, branch: "b").isEmpty, "a turn is running")
         let mid = done + [TranscriptEntry(seq: 2, at: t(1), kind: .user("more"))]
         #expect(
