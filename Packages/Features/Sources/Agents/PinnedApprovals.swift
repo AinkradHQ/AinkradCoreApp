@@ -15,25 +15,13 @@ extension AgentsModel {
 struct PinnedApprovals: View {
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
-    @Binding var question: QuestionState
-    /// What is typed in the field (the "Other" answer).
-    let typed: String
-    let answer: (ApprovalRequest, String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let pending = model.pendingApprovals(session, now: ctx.date)
-            if let first = pending.first {
-                Group {
-                    if let qs = AgentQuestion.parse(first) {
-                        BoxQuestion(
-                            who: AgentWords.harnessName(session.harness), questions: qs, state: $question, typed: typed
-                        ) { answer(first, question.message(qs, typed: typed)) }
-                    } else {
-                        BoxApproval(model: model, request: first, more: pending.count - 1)
-                    }
-                }
+            if let first = pending.first, AgentQuestion.parse(first) == nil {
+                BoxApproval(model: model, request: first, more: pending.count - 1)
                 .id(first.key)
                 .padding(.bottom, Space.s1)
                 // It rises out of the message field (8 pt, from 98%), and fades away once answered.

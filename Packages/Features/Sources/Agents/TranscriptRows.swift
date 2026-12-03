@@ -65,9 +65,18 @@ struct EntryRow: View, Equatable {
             .frame(maxWidth: .infinity, alignment: .trailing)
             .accessibilityLabel("You: \(text)")
         case .assistant(let text):
-            // Printed on the pane, no bubble.
-            MarkdownText(text, streaming: streaming).frame(maxWidth: .infinity, alignment: .leading)
+            // Printed on the pane, no bubble; a ```plan block in it is drawn as the plan card.
+            if let f = PlanDraft.fenced(text) {
+                VStack(alignment: .leading, spacing: Space.s3) {
+                    if !f.before.isEmpty { MarkdownText(f.before).frame(maxWidth: .infinity, alignment: .leading) }
+                    PlanCard(draft: f.plan, seq: entry.seq)
+                    if !f.after.isEmpty { MarkdownText(f.after).frame(maxWidth: .infinity, alignment: .leading) }
+                }
                 .messageActions(text: text, user: false, latest: latest, actions)
+            } else {
+                MarkdownText(text, streaming: streaming).frame(maxWidth: .infinity, alignment: .leading)
+                    .messageActions(text: text, user: false, latest: latest, actions)
+            }
         case .thinking(let text): ThinkingBlock(text: text, seconds: thought, harness: harness)
         case .toolUse(_, let name, _) where TurnSpecial.isQuestion(name):
             EmptyView()  // the question itself is asked in the composer

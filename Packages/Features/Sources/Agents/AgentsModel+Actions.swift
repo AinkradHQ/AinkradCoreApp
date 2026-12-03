@@ -89,6 +89,17 @@ extension AgentsModel {
     /// a file, a review comment, retry, approve a plan). Same Touch ID step-up and errors as a typed message.
     /// True when the tool took it.
     @discardableResult
+    /// Answers a question from the AI session. The Core cannot carry an answer back in the request, so the request is closed
+    /// and the answer goes as your message; the draft (the "Other" words) is cleared.
+    func answerQuestion(_ r: ApprovalRequest, _ words: String) {
+        drafts[r.session] = ""
+        questionStates[r.session] = nil
+        Task {
+            await decide(r, approved: false)
+            _ = await say(r.session, words)
+        }
+    }
+
     public func say(_ id: String, _ text: String, files: [URL] = []) async -> Bool {
         guard let api, let s = sessions.session(id), canReply(s), !text.isEmpty || !files.isEmpty, !sending.contains(id)
         else {

@@ -8,50 +8,18 @@ struct PlanActions {
     var latest: Int64?
     var goAhead: () -> Void
     var change: () -> Void
+    /// Sends words about the plan as your message: a step changed, removed or added.
+    var say: (String) -> Void = { _ in }
+    /// Starts a question about the plan in the message field.
+    var ask: () -> Void = {}
 }
 
 extension EnvironmentValues {
     @Entry var planActions: PlanActions? = nil
+    /// The AI's latest task list in the open session: the newest plan's steps tick off from it.
+    @Entry var planTodos: [TodoItem] = []
     /// The session has ended or is lost: a tool step or helper still "running" in it never will, so it reads "stopped".
     @Entry var sessionOver = false
-}
-
-/// A plan the agent proposes (ExitPlanMode): titled, its Markdown in full (headings, steps, tables, code), and in a live
-/// session Go ahead / Change it.
-struct PlanCard: View {
-    @Environment(\.coreAccent) private var paneAccent
-    let text: String
-    /// This card's entry seq; its buttons show only on the newest plan.
-    var seq: Int64?
-    @Environment(\.planActions) private var env
-    private var actions: PlanActions? { env.flatMap { $0.latest == nil || $0.latest == seq ? $0 : nil } }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Space.s3) {
-            HStack(spacing: 10) {
-                Text("Plan").coreFont(size: ThreadText.ui, weight: .semibold)
-                Text(actions != nil ? "Nothing has changed yet" : "").coreFont(size: ThreadText.ui)
-                    .foregroundStyle(ThreadInk.ink3)
-                Spacer(minLength: 0)
-            }
-            MarkdownText(text).frame(maxWidth: .infinity, alignment: .leading)
-            if let actions {
-                HStack(spacing: Space.s2) {
-                    Button("Change Plan…", action: actions.change)
-                        .buttonStyle(CoreButtonStyle(.plain, size: .medium)).environment(\.coreKeycap, "⇧⌘⏎")
-                        .help("Write what to change in the plan (⇧⌘⏎)")
-                    Spacer(minLength: 0)
-                    Button("Go Ahead", action: actions.goAhead)
-                        .buttonStyle(CoreButtonStyle(.prominent, size: .medium)).environment(\.coreKeycap, "⌘⏎")
-                        .help("Approve the plan: the AI starts building it (⌘⏎)")
-                }
-            }
-        }
-        .threadCard()
-        .agentCopyMenu(text)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Plan")
-    }
 }
 
 /// What a person's message attached (`@path` at its end): images as thumbnails, other files as chips. Only files this Mac

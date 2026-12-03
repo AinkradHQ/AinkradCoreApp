@@ -160,7 +160,19 @@ extension SessionView {
 
     /// The newest plan the agent proposed, if the conversation has one.
     var latestPlan: Int64? {
-        entries.last { if case .plan = $0.kind { true } else { false } }?.seq
+        entries.last {
+            switch $0.kind {
+            case .plan: true
+            case .assistant(let t): PlanDraft.fenced(t) != nil
+            default: false
+            }
+        }?.seq
+    }
+
+    /// The AI's newest task list: the newest plan's steps tick off from it.
+    var latestTodos: [TodoItem] {
+        for e in entries.reversed() { if case .toolTodos(_, let items) = e.kind { return items } }
+        return []
     }
 
     /// The agent's last words, for ⇧⌘C.
@@ -215,6 +227,11 @@ extension SessionView {
             },
             change: {
                 model.drafts[s.id] = "Change the plan: "
+                composing = true
+            },
+            say: { words in Task { _ = await model.say(s.id, words) } },
+            ask: {
+                model.drafts[s.id] = "About the plan: "
                 composing = true
             })
     }

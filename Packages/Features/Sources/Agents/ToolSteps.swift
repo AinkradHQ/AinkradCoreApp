@@ -97,22 +97,29 @@ struct ToolCard: View {
     private var quoted: Bool { ["grep", "websearch"].contains(Self.lower(name)) }
     private var searches: Bool { ["grep", "glob", "ls"].contains(Self.lower(name)) }
 
+    /// The AI's own words for this step ("List the repos and their git status"): the line reads as that sentence.
+    private var words: String? { StepText.words(summary) }
+    /// The command or path, without the words.
+    private var command: String { StepText.target(summary) }
+
     private var target: String {
-        if Self.lower(name) == "toolsearch" { return Self.loaded(summary) }
-        let t = summary.isEmpty ? Self.plain(name) : PathWords.short(summary)
+        if let words { return words }
+        if Self.lower(name) == "toolsearch" { return Self.loaded(command) }
+        let t = command.isEmpty ? Self.plain(name) : PathWords.short(command)
         return quoted ? "“\(t)”" : t
     }
 
-    private var hasDetail: Bool { !output.isEmpty || summary.count > 60 }
+    private var hasDetail: Bool { !output.isEmpty || command.count > 60 || words != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             StepLine(
-                symbol: Self.symbol(name), verb: Self.verb(name), target: target, failed: failed,
+                symbol: Self.symbol(name), verb: words == nil ? Self.verb(name) : "", target: target, failed: failed,
+                mono: words == nil,
                 toggle: hasDetail ? {
                     withAnimation(Motion.calm(Motion.out(Motion.ui), reduce)) { expanded.toggle() }
                 } : nil,
-                open: expanded, help: summary.isEmpty ? Self.plain(name) : summary
+                open: expanded, help: command.isEmpty ? Self.plain(name) : command
             ) {
                 HStack(spacing: Space.s2) {
                     RanOnChip(ranOn)
@@ -121,14 +128,14 @@ struct ToolCard: View {
             }
             if expanded && hasDetail {
                 StepWell {
-                    ToolDetail(name: name, summary: summary, output: output, searches: searches)
+                    ToolDetail(name: name, summary: command, output: output, searches: searches)
                 }
                 .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: -Space.s1)))
             }
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: expanded ? .contain : .combine)
-        .accessibilityLabel(expanded ? "" : "Tool \(Self.plain(name)): \(summary)")
+        .accessibilityLabel(expanded ? "" : words ?? "Tool \(Self.plain(name)): \(command)")
     }
 
     private var failed: Bool {

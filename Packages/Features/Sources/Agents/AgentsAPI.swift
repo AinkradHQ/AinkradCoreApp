@@ -265,10 +265,16 @@ enum EntryParser {
         return .toolTodos(id: id, items: items)
     }
 
-    /// A tool's input in one line: its command or path, else the JSON, cut.
+    /// A tool's input in one line: its command or path, else the JSON, cut. A command the AI described in words
+    /// (Claude Code's `description`) carries them too (`StepText`), so its step reads as a sentence.
     static func summary(_ input: Any?) -> String {
         if let s = input as? String { return cut(s) }
         guard let o = input as? [String: Any] else { return "" }
+        if let c = o["command"] as? String, let d = o["description"] as? String,
+            !d.trimmingCharacters(in: .whitespaces).isEmpty
+        {
+            return StepText.pack(words: cut(d, 120), target: cut(c))
+        }
         // A Code Mode script is kept long: its row folds it away until you open it.
         if let s = o["code"] as? String { return cut(s, 6_000) }
         for k in ["command", "file_path", "path", "pattern", "url", "query"] {

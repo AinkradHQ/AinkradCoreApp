@@ -72,6 +72,16 @@ enum AgentsSnapshots {
             NSApp.terminate(nil)
             return
         }
+        // `CORE_AGENTS_ONLY=visual`: the visual session (2026-12-02) asking, planning and working.
+        if env["CORE_AGENTS_ONLY"] == "visual" {
+            for (k, stage) in ["asks", "plan", "working"].enumerated() {
+                await a.debugVisual(session: id(3 + k), stage: stage)
+                only { a.openSession(id(3 + k)) }
+                await shot("visual-\(stage)", wait: 2.5)
+            }
+            NSApp.terminate(nil)
+            return
+        }
         if env["CORE_AGENTS_ONLY"] == "codemode" {
             await a.debugCodeMode(session: id(3))
             only { a.openSession(id(3)) }

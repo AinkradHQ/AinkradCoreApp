@@ -69,9 +69,9 @@ struct ToolStep {
         if TurnSpecial.apart(e.kind) { return nil }
         switch e.kind {
         case .toolUse(_, let name, let summary):
-            (kind, ok, ms, text) = (Self.kind(name), nil, nil, summary)
+            (kind, ok, ms, text) = (Self.kind(name), nil, nil, StepText.target(summary))
         case .toolDone(_, let name, let summary, let ok, _, _, let ms):
-            (kind, self.ok, self.ms, text) = (Self.kind(name), ok, ms, summary)
+            (kind, self.ok, self.ms, text) = (Self.kind(name), ok, ms, StepText.target(summary))
         case .toolResult(_, let name, let ok, _, _, let ms):
             (kind, self.ok, self.ms) = (Self.kind(name ?? ""), ok, ms)
         case .toolEdit(_, _, let path, _, _, let ok, let ms):
@@ -193,7 +193,9 @@ struct ToolRunHeader: View {
     private var current: String? {
         for e in entries.reversed() {
             switch e.kind {
-            case .toolUse(_, let name, let summary): return ([ToolCard.gerund(name), PathWords.short(summary)]).filter { !$0.isEmpty }.joined(separator: " ")
+            case .toolUse(_, let name, let summary):
+                if let w = StepText.words(summary) { return w.prefix(1).lowercased() + w.dropFirst() }
+                return [ToolCard.gerund(name), PathWords.short(summary)].filter { !$0.isEmpty }.joined(separator: " ")
             case .toolEdit(_, let name, let path, _, _, let ok, _) where ok == nil:
                 return "\(ToolCard.gerund(name)) \(PathWords.short(path))"
             default: continue

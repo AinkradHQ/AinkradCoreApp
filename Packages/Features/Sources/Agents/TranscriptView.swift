@@ -224,9 +224,12 @@ struct TranscriptView: View {
 
     private func columnRows(_ store: TranscriptStore) -> [ColumnRow] {
         let pending = { (id: String) in
-            store.approvals[id]?.status(now: Date(), sessionOver: session.over) == .pending
+            // A question is asked in the column, where the AI asked it; only an approval is pinned.
+            guard let r = store.approvals[id], AgentQuestion.parse(r) == nil || !model.canWrite(session) else { return false }
+            return r.status(now: Date(), sessionOver: session.over) == .pending
         }
-        return ColumnRow.rows(TranscriptItem.items(Self.visible(store.entries, pending: pending, hideEnded: session.over))) { seq, es in
+        let shown = Self.visible(store.entries, pending: pending, hideEnded: session.over)
+        return ColumnRow.rows(TranscriptItem.items(Self.dropPlanTodos(shown))) { seq, es in
             // A run holding the find bar's match opens, so the mark can show.
             if let focus, es.contains(where: { $0.seq == focus }) { return true }
             return runOpen[seq] ?? runsAll ?? ColumnRow.openByDefault(es)
@@ -267,6 +270,22 @@ struct TranscriptView: View {
     /// nothing the card does not (N33: one approval, one card).
     /// The entries that draw something. A pending request is pinned above the composer, so its row would only add the stack's
     /// spacing: an empty gap in the column.
+    /// A task list that follows a plan card and holds its steps says nothing the card does not: the card ticks them off.
+    static func dropPlanTodos(_ entries: [TranscriptEntry]) -> [TranscriptEntry] {
+        var plan: PlanDraft?
+        return entries.filter {
+            switch $0.kind {
+            case .assistant(let t):
+                if let p = PlanDraft.fenced(t)?.plan { plan = p }
+                return true
+            case .toolTodos(_, let items):
+                guard let plan, !items.isEmpty else { return true }
+                return plan.progress(items).contains(nil)
+            default: return true
+            }
+        }
+    }
+
     static func visible(
         _ entries: [TranscriptEntry], pending: (String) -> Bool = { _ in false }, hideEnded: Bool = false
     ) -> [TranscriptEntry] {
@@ -287,9 +306,24 @@ struct TranscriptView: View {
         changes: [FileTouch]?, thought: Int?
     ) -> some View {
         if case .approvalRequest(let id, _, _, _) = e.kind, let r = store.approvals[id] {
-            // A pending one is pinned above the composer (PinnedApprovals); answered or expired, it stays here as history.
+            // A pending approval is pinned above the composer (PinnedApprovals); a pending question is asked here, where
+            // the AI asked it. Answered or expired, an approval stays here as history; an answered question shows as your
+            // message.
             let status = r.status(now: Date(), sessionOver: session.over)
-            if status != .pending {
+            let qs = AgentQuestion.parse(r)
+            if status == .pending, let qs, model.canWrite(session) {
+                BoxQuestion(
+                    who: AgentWords.harnessName(session.harness), questions: qs,
+                    state: Binding(
+                        get: { model.questionStates[session.id] ?? QuestionState() },
+                        set: { model.questionStates[session.id] = $0 }),
+                    typed: model.drafts[session.id] ?? "", inline: true
+                ) {
+                    let typed = model.drafts[session.id] ?? ""
+                    model.answerQuestion(r, (model.questionStates[session.id] ?? QuestionState()).message(qs, typed: typed))
+                }
+                .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
+            } else if status != .pending, qs == nil || status == .expired {
                 ApprovalHistoryLine(request: r, who: AgentWords.harnessName(session.harness), status: status)
                     .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
             }

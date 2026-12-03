@@ -6,8 +6,9 @@ enum ConversationSearch {
     static func text(_ k: EntryKind) -> String {
         switch k {
         case .user(let t), .assistant(let t): t
-        case .toolUse(_, let name, let summary): name + " " + summary
-        case .toolDone(_, let name, let summary, _, _, let output, _): name + " " + summary + " " + output
+        case .toolUse(_, let name, let summary): name + " " + summary.replacingOccurrences(of: "\u{1F}", with: " ")
+        case .toolDone(_, let name, let summary, _, _, let output, _):
+            name + " " + summary.replacingOccurrences(of: "\u{1F}", with: " ") + " " + output
         case .toolResult(_, let name, _, _, let output, _): (name ?? "") + " " + output
         case .toolEdit(_, _, let path, _, let new, _, _): path + " " + new
         case .toolTodos(_, let items): items.map(\.text).joined(separator: " ")
