@@ -69,6 +69,8 @@ public final class AgentsModel {
     /// What is typed in each session's composer.
     /// Kept on this Mac as it changes, so a half-written message survives a relaunch and a send that finishes after the pane
     /// switched cannot bring a sent draft back (F-32).
+    /// Where you are in each session's waiting question: shared by its card in the conversation and the composer's keys.
+    var questionStates: [String: QuestionState] = [:]
     public var drafts: [String: String] = [:] {
         didSet {
             for (id, text) in drafts where oldValue[id] != text { DraftStore.save(id, text) }

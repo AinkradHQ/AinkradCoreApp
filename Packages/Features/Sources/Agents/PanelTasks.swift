@@ -52,12 +52,12 @@ struct SessionTask: Identifiable, Equatable {
             case .subAgent: out += helpers([e])
             case .toolUse(let id, let name, let summary), .toolDone(let id, let name, let summary, _, _, _, _):
                 let isMonitor = name == "Monitor"
-                let isShell = name == "Bash" && summary.trimmingCharacters(in: .whitespaces).hasSuffix("&")
+                let isShell = name == "Bash" && StepText.target(summary).trimmingCharacters(in: .whitespaces).hasSuffix("&")
                 guard isMonitor || isShell, !out.contains(where: { $0.id == id }) else { continue }
                 let d = done[id]
                 out.append(
                     SessionTask(
-                        id: id, kind: isMonitor ? .monitor : .shell, title: summary, at: e.at,
+                        id: id, kind: isMonitor ? .monitor : .shell, title: StepText.words(summary) ?? StepText.target(summary), at: e.at,
                         // A background shell keeps running after the call returns; only a failed start says otherwise.
                         ok: isMonitor ? d?.ok : (d?.ok == false ? false : nil), ms: d?.ms, output: d?.output ?? ""))
             default: break

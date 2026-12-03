@@ -297,6 +297,7 @@ struct SessionView: View {
         // A plan card's Go ahead approves the tool's pending plan request, or tells the agent to build; Change it starts a
         // message.
         .environment(\.planActions, model.canReply(s) ? planActions(s) : nil)
+        .environment(\.planTodos, latestTodos)
         .environment(\.screen, screen(s))
         .environment(
             \.applyCode,

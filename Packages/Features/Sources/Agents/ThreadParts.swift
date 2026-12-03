@@ -125,8 +125,10 @@ struct StepLine<Trailing: View>: View {
         HStack(spacing: 10) {
             Image(systemName: symbol).coreFont(size: ThreadText.ui)
                 .foregroundStyle(failed ? ThreadInk.bad : ThreadInk.ink2).frame(width: 16)
-            Text(verb).coreFont(size: ThreadText.ui).foregroundStyle(failed ? ThreadInk.bad : ThreadInk.ink3)
-                .lineLimit(1).fixedSize()
+            if !verb.isEmpty {
+                Text(verb).coreFont(size: ThreadText.ui).foregroundStyle(failed ? ThreadInk.bad : ThreadInk.ink3)
+                    .lineLimit(1).fixedSize()
+            }
             Text(target)
                 .coreFont(size: mono ? ThreadText.mono : ThreadText.ui, design: mono ? .monospaced : .default)
                 .foregroundStyle(ThreadInk.ink).lineLimit(1).truncationMode(.middle)

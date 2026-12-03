@@ -57,7 +57,11 @@ struct ComposerView: View {
     @State private var dropping = false
     @State var voice = Dictation()
     @State private var modeMenu = false
-    @State private var question = QuestionState()
+    /// The waiting question's step and picks, held by the model so its card in the conversation shares them.
+    var question: QuestionState {
+        get { model.questionStates[session.id] ?? QuestionState() }
+        nonmutating set { model.questionStates[session.id] = newValue }
+    }
     @Environment(\.accessibilityReduceMotion) private var reduce
     var files: [URL] { model.attachments[session.id] ?? [] }
 
@@ -159,7 +163,7 @@ struct ComposerView: View {
             if let m = mention { await model.listFolder(session.id, dir: m.dir) }
         }
         .onChange(of: text) { _, _ in pick = 0 }
-        .onChange(of: asking?.key) { _, _ in question = QuestionState() }
+        .onChange(of: asking?.key) { _, _ in model.questionStates[session.id] = nil }
         .onAppear {
             // A draft kept from last time comes back into an empty field.
             if text.isEmpty { draft.wrappedValue = DraftStore.load(session.id) }
@@ -171,8 +175,8 @@ struct ComposerView: View {
     func box(_ on: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if asking != nil {
-                PinnedApprovals(
-                    model: model, session: session, question: $question, typed: text, answer: answerQuestion)
+                // A question is asked in the conversation, where the AI asked it; only approvals are pinned here.
+                PinnedApprovals(model: model, session: session)
             }
             QueuedStack(model: model, session: session)
             if !files.isEmpty { attachmentsRow.padding(.horizontal, 10).padding(.top, 8) }
@@ -313,13 +317,7 @@ struct ComposerView: View {
 
     func answerQuestion(_ r: ApprovalRequest, _ words: String) {
         voice.stop()
-        draft.wrappedValue = ""
-        question = QuestionState()
-        // The Core has no way to carry the answer back in the request, so the request is closed and the answer goes as a message.
-        Task {
-            await model.decide(r, approved: false)
-            _ = await model.say(session.id, words)
-        }
+        model.answerQuestion(r, words)
     }
 
     var attachButton: some View {

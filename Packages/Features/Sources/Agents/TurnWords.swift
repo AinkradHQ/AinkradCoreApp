@@ -35,7 +35,7 @@ enum TranscriptMarkdown {
                 flush()
                 blocks.append("**Plan**\n\n" + t)
             case .toolUse(_, let name, let summary), .toolDone(_, let name, let summary, _, _, _, _):
-                steps.append(step(name, summary))
+                steps.append(step(name, StepText.target(summary)))
             case .toolEdit(_, let name, let path, _, _, _, _): steps.append(step(name, path))
             case .subAgent(_, let type, let task, _, _, _, _): steps.append("- Sub-agent (\(type)): \(task)")
             default: break

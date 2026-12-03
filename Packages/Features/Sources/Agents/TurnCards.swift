@@ -65,9 +65,8 @@ struct AnsweredQuestionsCard: View {
             }
             .threadCard().textSelection(.enabled)
             .accessibilityElement(children: .combine)
-        } else if !ok {
-            SystemLine(symbol: "questionmark.bubble", text: "You skipped the questions · it carried on by itself")
         }
+        // Not answered in the request: an answer from the question card goes as your message, shown right after.
     }
 }
 
@@ -90,7 +89,7 @@ struct BackgroundCard: View {
             HStack(spacing: 10) {
                 Image(systemName: monitor ? "gauge.with.dots.needle.33percent" : "terminal")
                     .coreFont(size: ThreadText.ui).foregroundStyle(ThreadInk.ink2)
-                Text(summary.isEmpty ? (monitor ? "Watching" : "Shell") : PathWords.short(summary))
+                Text(summary.isEmpty ? (monitor ? "Watching" : "Shell") : StepText.words(summary) ?? PathWords.short(StepText.target(summary)))
                     .coreFont(size: ThreadText.ui, weight: .semibold, design: monitor ? .default : .monospaced)
                     .lineLimit(1).truncationMode(.middle)
                 Text(monitor ? "monitor · tells the AI when it changes" : "running in the background")

@@ -124,6 +124,8 @@ struct BoxQuestion: View {
     let questions: [AgentQuestion]
     @Binding var state: QuestionState
     let typed: String
+    /// Asked in the conversation (a card on the pane) rather than inside the composer box.
+    var inline = false
     let send: () -> Void
     @Environment(\.coreAccent) private var paneAccent
     @Environment(\.corePalette) private var palette
@@ -154,9 +156,10 @@ struct BoxQuestion: View {
             }
             footer
         }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        // A step darker than the composer it sits in (Ahmed, 2026-12-01).
-        .background(ThreadInk.code, in: coreShape(12))
+        .padding(inline ? 0 : 14).frame(maxWidth: .infinity, alignment: .leading)
+        // In the composer, a step darker than the box it sits in (Ahmed, 2026-12-01); in the conversation, a thread card.
+        .background(inline ? Color.clear : ThreadInk.code, in: coreShape(12))
+        .modifier(InlineCard(on: inline))
         .accessibilityElement(children: .contain)
     }
 
@@ -256,5 +259,13 @@ struct BoxQuestion: View {
 
     private func advance() {
         if state.advance(questions, typed: typed) { send() }
+    }
+}
+
+/// The thread card around a question asked in the conversation.
+private struct InlineCard: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on { content.threadCard() } else { content }
     }
 }
