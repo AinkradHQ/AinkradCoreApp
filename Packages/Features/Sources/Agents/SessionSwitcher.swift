@@ -35,6 +35,9 @@ struct SessionSwitcher: View {
             newRow
             filterField(order: order).padding(.top, 2).padding(.bottom, 4)
             SidebarPlace(
+                symbol: "list.bullet", name: "All AI Sessions", help: "Back to the list of every AI session",
+                on: listOpen, action: { model.openList(stay: true) }, trailing: { EmptyView() })
+            SidebarPlace(
                 symbol: "tray", name: "Needs You",
                 help: "Open Needs You: approvals and plans waiting on you (\(SessionShortcut.inbox.label))",
                 on: inboxOpen, action: { model.openInbox() },
@@ -173,9 +176,9 @@ struct SessionSwitcher: View {
         return SidebarRow(
             model: model, session: s, selected: s.id == current, cursor: s.id == cursor && listFocus,
             waiting: waiting.contains(s.id), now: now, open: { open(s.id) }, nothingSaid: nothingSaid,
-            key: n.map { "⌘\($0)" }
+            key: n.map { "⌘\($0)" },
+            shortcut: n.map { KeyboardShortcut(KeyEquivalent(Character("\($0)")), modifiers: .command) }
         )
-        .keyboardShortcut(n.map { KeyboardShortcut(KeyEquivalent(Character("\($0)")), modifiers: .command) })
     }
 
     /// The foot: older and empty sessions counted, then how many runners answer.

@@ -19,7 +19,8 @@ extension AgentsModel {
 
     // MARK: panes
 
-    public func openList() {
+    public func openList(stay: Bool = false) {
+        listStays = stay
         var spec = PaneSpec(
             id: Self.listPane, title: "AI Sessions", sub: "Home Core", symbol: "text.cursor", chip: listChip,
             minHeight: ShellMetrics.listPaneMinHeight
@@ -201,7 +202,7 @@ extension AgentsModel {
     }
 
     /// Esc on Needs You goes back to the list in the same pane.
-    public func closeInbox() { openList() }
+    public func closeInbox() { openList(stay: true) }
 
     // MARK: launcher
 

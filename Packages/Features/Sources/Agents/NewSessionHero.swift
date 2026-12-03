@@ -8,6 +8,8 @@ struct NewSessionHero: View {
     @Bindable var model: AgentsModel
     let session: AgentSessionInfo
     var focused: FocusState<Bool>.Binding
+    /// The field glides into the conversation's message box on Send (matched by id "composer").
+    let space: Namespace.ID
     var command: (SessionShortcut) -> Bool = { _ in false }
     @Environment(\.accessibilityReduceMotion) private var reduce
     @State private var shown = false
@@ -48,6 +50,7 @@ struct NewSessionHero: View {
                 // The field, and under it the tray that says where the session works (Ahmed, 2026-12-01).
                 VStack(spacing: 0) {
                     ComposerView(model: model, session: session, roomy: true, focused: focused, command: command)
+                        .matchedGeometryEffect(id: "composer", in: space)
                         .shadow(color: GlassInk.shade(0.22), radius: 18, y: 8)
                         .zIndex(1)
                     DraftTray(model: model, session: session).frame(maxWidth: ComposerDock.width).frame(
@@ -58,6 +61,7 @@ struct NewSessionHero: View {
             } else {
                 VStack(spacing: 8) {
                     ComposerView(model: model, session: session, focused: focused, command: command)
+                        .matchedGeometryEffect(id: "composer", in: space)
                     HStack(spacing: Space.s2) {
                         Spacer(minLength: 0)
                         Button("Options…") { model.openNewSession(advanced: true) }

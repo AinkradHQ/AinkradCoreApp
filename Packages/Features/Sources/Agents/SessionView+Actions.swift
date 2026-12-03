@@ -177,7 +177,7 @@ extension SessionView {
 
     /// The agent's last words, for ⇧⌘C.
     var lastAnswer: String? {
-        for e in entries.reversed() { if case .assistant(let t) = e.kind { return t } }
+        for e in entries.reversed() { if case .assistant(let t) = e.kind { return NextLine.strip(t) } }
         return nil
     }
 

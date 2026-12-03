@@ -82,6 +82,18 @@ enum AgentsSnapshots {
             NSApp.terminate(nil)
             return
         }
+        // `CORE_AGENTS_ONLY=sidebar`: a sidebar row's right-click menu, then the header's rename field.
+        if env["CORE_AGENTS_ONLY"] == "sidebar" {
+            only { a.openSession(showcase) }
+            await shot("sidebar-open", wait: 2)
+            a.debugRowMenu = id(3)
+            await shot("sidebar-row-menu", wait: 1.2)
+            a.debugRowMenu = nil
+            a.renameRequest = showcase
+            await shot("header-rename", wait: 1.2)
+            NSApp.terminate(nil)
+            return
+        }
         if env["CORE_AGENTS_ONLY"] == "codemode" {
             await a.debugCodeMode(session: id(3))
             only { a.openSession(id(3)) }

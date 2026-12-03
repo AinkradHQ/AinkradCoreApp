@@ -72,10 +72,10 @@ struct EntryRow: View, Equatable {
                     PlanCard(draft: f.plan, seq: entry.seq)
                     if !f.after.isEmpty { MarkdownText(f.after).frame(maxWidth: .infinity, alignment: .leading) }
                 }
-                .messageActions(text: text, user: false, latest: latest, actions)
+                .messageActions(text: NextLine.strip(text), user: false, latest: latest, actions)
             } else {
                 MarkdownText(text, streaming: streaming).frame(maxWidth: .infinity, alignment: .leading)
-                    .messageActions(text: text, user: false, latest: latest, actions)
+                    .messageActions(text: NextLine.strip(text), user: false, latest: latest, actions)
             }
         case .thinking(let text): ThinkingBlock(text: text, seconds: thought, harness: harness)
         case .toolUse(_, let name, _) where TurnSpecial.isQuestion(name):

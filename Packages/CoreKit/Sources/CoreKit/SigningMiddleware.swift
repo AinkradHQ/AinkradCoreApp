@@ -9,7 +9,11 @@ import OpenAPIRuntime
 struct SigningMiddleware: ClientMiddleware {
     /// A signed body is at most 1 MiB (§4).
     static let maxBody = 1 << 20
+    /// An attached file's upload, base64 in JSON: the Core takes 14 MiB on that route alone (a 10 MB file, encoded).
+    static let uploadBody = 14 << 20
     let sessions: SessionManager
+
+    static func limit(_ operationID: String) -> Int { operationID == "addAgentAttachment" ? uploadBody : maxBody }
 
     func intercept(
         _ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
@@ -17,7 +21,8 @@ struct SigningMiddleware: ClientMiddleware {
     ) async throws -> (HTTPResponse, HTTPBody?) {
         let payload: Data
         if let body {
-            do { payload = try await Data(collecting: body, upTo: Self.maxBody) } catch { throw CoreError.bodyTooLarge }
+            let most = Self.limit(operationID)
+            do { payload = try await Data(collecting: body, upTo: most) } catch { throw CoreError.bodyTooLarge }
         } else {
             payload = Data()
         }
