@@ -24,6 +24,8 @@ struct PlanCard: View {
     private var newest: Bool { env.map { $0.latest == nil || $0.latest == seq } ?? false }
     private var actions: PlanActions? { newest ? env : nil }
     private var plan: PlanDraft? { draft ?? PlanDraft.markdown(text) }
+    /// The AI is working now (only the newest plan can say so).
+    private var working: Bool { newest ? env?.working ?? true : false }
 
     var body: some View {
         Group {
@@ -70,24 +72,56 @@ struct PlanCard: View {
                 .animation(Motion.calm(Motion.out(0.3), reduce), value: done)
                 .accessibilityHidden(true)
             }
-            VStack(spacing: 0) {
-                ForEach(Array(plan.steps.enumerated()), id: \.offset) { i, s in
-                    step(i, s, state: states[i], editable: actions != nil && !started)
+            if started && newest {
+                // Started: the steps tick off in the side panel, so the conversation keeps one line, the step under way
+                // (Ahmed, 2026-12-03: the conversation keeps scrolling past a long card).
+                current(plan, states)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(plan.steps.enumerated()), id: \.offset) { i, s in
+                        step(i, s, state: states[i], editable: actions != nil && !started)
+                    }
+                    if editing == plan.steps.count { field("Describe the new step") }
                 }
-                if editing == plan.steps.count { field("Describe the new step") }
             }
             if let actions, !started { footer(actions, started: started) }
             if let startedAt {
                 Label {
                     Text(
                         done == plan.steps.count
-                            ? "Done" : "Started \(startedAt.formatted(date: .omitted, time: .shortened))")
+                            ? "Done"
+                            : working
+                                ? "Started \(startedAt.formatted(date: .omitted, time: .shortened))"
+                                : "Paused: the AI is waiting for you")
                 } icon: {
-                    Image(systemName: done == plan.steps.count ? "checkmark" : "play.fill")
+                    Image(systemName: done == plan.steps.count ? "checkmark" : working ? "play.fill" : "pause.fill")
                 }
                 .labelStyle(QuietFileLabel())
                 .coreFont(size: ThreadText.meta)
                 .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    /// The step under way, or the next one to do, as one row; the whole list is one click away in the side panel.
+    @ViewBuilder private func current(_ plan: PlanDraft, _ states: [TodoItem.Status?]) -> some View {
+        let i = states.firstIndex(of: .inProgress) ?? states.firstIndex { $0 != .completed }
+        HStack(spacing: Space.s3) {
+            if let i {
+                Text("\(i + 1)").font(.system(size: 11.5, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(ThreadInk.ink)
+                    .frame(width: 22, height: 22)
+                    .background(
+                        states[i] == .inProgress ? GlassInk.accent(paneAccent).opacity(0.28) : ThreadInk.well2,
+                        in: coreShape(6))
+                Text(plan.steps[i].title).coreFont(size: ThreadText.ui, weight: .semibold).lineLimit(1)
+                if working && states[i] == .inProgress { CoreWorkingBar() }
+            }
+            Spacer(minLength: Space.s2)
+            if let env {
+                Button("All Steps", systemImage: "sidebar.right", action: env.showSteps)
+                    .buttonStyle(CoreButtonStyle(.plain, size: .small))
+                    .help("Show the plan's steps in the side panel")
             }
         }
     }
@@ -122,7 +156,7 @@ struct PlanCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             // The running step shows the working bar where a working step does in the thread: the row's right end.
-            if running { CoreWorkingBar().padding(.top, 8) }
+            if running && working { CoreWorkingBar().padding(.top, 8) }
             if editable {
                 HStack(spacing: 2) {
                     CoreIconButton(symbol: "pencil", label: "Change This Step") { begin(i) }

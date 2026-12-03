@@ -18,7 +18,8 @@ struct ToolTile: View {
             VStack(alignment: .leading, spacing: Space.s1) {
                 Image(systemName: symbol).coreFont(size: MacTextSize.title).frame(height: Space.s5)
                     .accessibilityHidden(true)
-                Text(name).coreFont(size: MacTextSize.body, weight: .semibold).fixedSize(horizontal: false, vertical: true)
+                Text(name).coreFont(size: MacTextSize.body, weight: .semibold).fixedSize(
+                    horizontal: false, vertical: true)
                 Text(unavailable ?? line).coreFont(size: MacTextSize.meta).foregroundStyle(palette.text2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -72,6 +73,7 @@ enum NewPermission {
     static let all: [(id: String, title: String, line: String)] = [
         ("ask", "Asks First", "Asks before it edits files or runs commands."),
         ("accept_edits", "Accepts Edits", "Edits files on its own, asks before commands."),
+        ("full_access", "Full Access", "Edits and runs anything on its runner without asking. Admin devices only."),
         ("sandboxed", "Sandboxed", "Does anything inside a sandbox with no network and no secrets."),
     ]
 }

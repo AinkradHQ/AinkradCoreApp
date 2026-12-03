@@ -196,6 +196,23 @@ extension SessionView {
         return []
     }
 
+    /// The newest plan once it started (Start was pressed, or the AI marks or lists its steps): its steps as they stand,
+    /// for the side panel. Nil before Start.
+    static func startedPlan(_ entries: [TranscriptEntry]) -> [TodoItem]? {
+        guard
+            let i = entries.lastIndex(where: {
+                if case .assistant(let t) = $0.kind { PlanDraft.fenced(t) != nil } else { false }
+            }),
+            case .assistant(let t) = entries[i].kind, let plan = PlanDraft.fenced(t)?.plan
+        else { return nil }
+        let progress = planProgress(entries)
+        if !progress.isEmpty { return progress }
+        let started = entries[(i + 1)...].contains {
+            if case .user(let u) = $0.kind { u == PlanActions.startWords } else { false }
+        }
+        return started ? plan.steps.map { TodoItem(text: $0.title, status: .pending) } : nil
+    }
+
     /// The step titles of the newest plan before `seq`.
     private static func planBefore(_ seq: Int64, _ entries: [TranscriptEntry]) -> [String]? {
         for e in entries.reversed() where e.seq < seq {
@@ -254,6 +271,7 @@ extension SessionView {
                     } else {
                         await model.say(s.id, PlanActions.startWords)
                     }
+                    openPanel(.overview)
                     // Approving the plan leaves Plan mode: the next turn builds (the Core keeps `plan` until told).
                     if model.sessions.session(s.id)?.plan == true {
                         await model.setMode(s.id, policy: nil, plan: false)
@@ -269,7 +287,9 @@ extension SessionView {
                 model.drafts[s.id] = "About the plan: "
                 composing = true
             },
-            startedAt: started?.at)
+            startedAt: started?.at,
+            working: s.state == .running || s.state == .starting || s.state == .interrupted,
+            showSteps: { openPanel(.overview) })
     }
 
     func focusStart(_ s: AgentSessionInfo) {

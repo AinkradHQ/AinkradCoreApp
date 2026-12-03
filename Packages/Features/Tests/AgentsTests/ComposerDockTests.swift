@@ -46,10 +46,14 @@ import Testing
 
     @Test func approvalTargetsReadTheInput() {
         #expect(BoxTarget.of(request("Bash", "git push")) == .command("git push"))
+        // 2026-12-03: the AI's words and the command were drawn as one line ("…on this hostls …/bin").
+        let described = StepText.pack(words: "Inspect the toolchain on this host", target: "ls ~/bin")
+        #expect(BoxTarget.of(request("Bash", described)) == .command("ls ~/bin"))
         #expect(BoxTarget.of(request("WebFetch", "https://a.dev/x")) == .url("https://a.dev/x"))
         #expect(BoxTarget.domain("https://a.dev/x") == "a.dev")
         #expect(BoxTarget.of(request("ExitPlanMode", "plan")) == .none)
-        guard case .diff = BoxTarget.of(request("Edit", #"{"file_path":"a.ts","old_string":"x","new_string":"y"}"#)) else {
+        guard case .diff = BoxTarget.of(request("Edit", #"{"file_path":"a.ts","old_string":"x","new_string":"y"}"#))
+        else {
             Issue.record("expected a diff")
             return
         }

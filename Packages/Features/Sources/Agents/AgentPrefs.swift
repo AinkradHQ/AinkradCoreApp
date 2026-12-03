@@ -170,6 +170,7 @@ struct AgentSettingsView: View {
                             segments: [
                                 CoreSegment("ask", "Asks first", symbol: "questionmark.bubble"),
                                 CoreSegment("accept_edits", "Accepts edits", symbol: "pencil.and.list.clipboard"),
+                                CoreSegment("full_access", "Full access", symbol: "bolt.shield"),
                                 CoreSegment("sandboxed", "Sandboxed", symbol: "shippingbox"),
                             ], selection: $prefs.mode, fill: true)
                     }

@@ -35,7 +35,8 @@ enum BoxTarget: Equatable {
         let json = (input.data(using: .utf8)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         func str(_ k: String...) -> String? { k.lazy.compactMap { json?[$0] as? String }.first }
         switch ApprovalWords.ask(r.tool).verb {
-        case "run a command": return input.isEmpty ? .none : .command(str("command") ?? input)
+        // The AI's words for a command travel with it (`StepText`): the well shows the command alone; the words head the box.
+        case "run a command": return input.isEmpty ? .none : .command(StepText.target(str("command") ?? input))
         case "change a file":
             let path = str("file_path", "path") ?? input
             if let old = str("old_string"), let new = str("new_string") {
@@ -74,7 +75,9 @@ struct DockButton: View {
         Button(action: run) {
             if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
         }
-        .buttonStyle(CoreButtonStyle(kind == .primary ? .prominent : kind == .quiet ? .plain : .secondary, size: .small))
+        .buttonStyle(
+            CoreButtonStyle(kind == .primary ? .prominent : kind == .quiet ? .plain : .secondary, size: .small)
+        )
         .environment(\.coreKeycap, key)
     }
 }
@@ -110,7 +113,8 @@ struct BoxApproval: View {
     /// "Always for orbit-web" (the project), or the site for a web request.
     private var alwaysTitle: String {
         if case .url(let u) = target, let d = BoxTarget.domain(u) { return "Always for \(d)" }
-        return "Always for " + (session?.project.map { $0.split(separator: "/").last.map(String.init) ?? $0 } ?? "This Project")
+        return "Always for "
+            + (session?.project.map { $0.split(separator: "/").last.map(String.init) ?? $0 } ?? "This Project")
     }
 
     var body: some View {
@@ -120,11 +124,13 @@ struct BoxApproval: View {
 
     private func content(left: TimeInterval?) -> some View {
         let busy = model.deciding.contains(request.key)
-        let reason = isPlan ? "Nothing has changed yet." : Self.reason(request)
+        let reason = isPlan ? "Nothing has changed yet." : StepText.words(request.input) ?? Self.reason(request)
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(isPlan ? "Go ahead with this plan?" : ask.question).coreFont(size: MacTextSize.body, weight: .semibold)
-                    .layoutPriority(1)
+                Text(isPlan ? "Go ahead with this plan?" : ask.question).coreFont(
+                    size: MacTextSize.body, weight: .semibold
+                )
+                .layoutPriority(1)
                 Text(reason).foregroundStyle(ThreadInk.ink3).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: Space.s2)
                 if let left {
@@ -143,14 +149,16 @@ struct BoxApproval: View {
                         .disabled(busy)
                         .help("Approve this and every request like it from now on. Safe requests only.")
                 }
-                if busy { Text("Waiting for your Core…").coreFont(size: MacTextSize.meta).foregroundStyle(ThreadInk.ink3) }
+                if busy {
+                    Text("Waiting for your Core…").coreFont(size: MacTextSize.meta).foregroundStyle(ThreadInk.ink3)
+                }
                 Spacer(minLength: 0)
                 deny(busy)
                 allow(busy)
             }
             if more > 0 {
                 Button("\(more) more waiting in Needs You") { model.openInbox() }
-                .buttonStyle(CoreButtonStyle(.plain, size: .small)).help("Open Needs You to answer them all")
+                    .buttonStyle(CoreButtonStyle(.plain, size: .small)).help("Open Needs You to answer them all")
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
@@ -176,7 +184,8 @@ struct BoxApproval: View {
                         Text(l.kind == .added ? "+" : l.kind == .removed ? "\u{2212}" : " ").frame(width: 10)
                         Text(l.text.isEmpty ? " " : l.text).lineLimit(1)
                     }
-                    .foregroundStyle(l.kind == .added ? ThreadInk.add : l.kind == .removed ? ThreadInk.del : ThreadInk.ink2)
+                    .foregroundStyle(
+                        l.kind == .added ? ThreadInk.add : l.kind == .removed ? ThreadInk.del : ThreadInk.ink2)
                 }
             }
             .coreFont(size: 12, design: .monospaced).wellFrame()
@@ -229,9 +238,9 @@ struct BoxApproval: View {
     private var live: Bool { model.shell.activePane == AgentsModel.paneID(request.session) && !model.shell.coverOpen }
 }
 
-private extension View {
+extension View {
     /// The code well of an approval: code tone, radius 8, 9 × 12 padding.
-    func wellFrame() -> some View {
+    fileprivate func wellFrame() -> some View {
         foregroundStyle(ThreadInk.ink).padding(.horizontal, 12).padding(.vertical, 9)
             .frame(maxWidth: .infinity, alignment: .leading).background(ThreadInk.code, in: coreShape(8))
     }
