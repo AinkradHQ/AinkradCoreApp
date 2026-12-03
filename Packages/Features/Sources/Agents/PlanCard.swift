@@ -7,6 +7,7 @@ import SwiftUI
 /// can read shows as Markdown.
 struct PlanCard: View {
     @Environment(\.coreAccent) private var paneAccent
+    @Environment(\.corePalette) private var palette
     /// The plan in Markdown (ExitPlanMode), read into steps when it has a numbered list.
     var text = ""
     /// The plan as steps already (a ```plan block in the answer).
@@ -48,29 +49,27 @@ struct PlanCard: View {
         let done = states.filter { $0 == .completed }.count
         let started = states.contains { $0 != nil }
         return VStack(alignment: .leading, spacing: Space.s3) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(plan.title.map { "Plan · \($0)" } ?? "Plan").coreFont(size: ThreadText.ui, weight: .semibold)
-                    Text(Self.meta(plan)).coreFont(size: ThreadText.meta).foregroundStyle(ThreadInk.ink3)
-                }
-                Spacer(minLength: 0)
-                if started {
-                    Text("\(done) of \(plan.steps.count) done").coreFont(size: ThreadText.meta)
-                        .foregroundStyle(ThreadInk.ink2).monospacedDigit()
-                }
+            // One line, like the task list: "Plan  <title>", the count on the right (2026-12-03: calm, no slabs).
+            HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
+                Text("Plan").coreFont(size: ThreadText.ui, weight: .semibold)
+                if let t = plan.title { Text(t).coreFont(size: ThreadText.ui).lineLimit(1) }
+                Spacer(minLength: Space.s2)
+                Text(started ? "\(done) of \(plan.steps.count) done" : Self.meta(plan)).coreFont(size: ThreadText.meta)
+                    .foregroundStyle(ThreadInk.ink3).monospacedDigit()
             }
             if started {
                 GeometryReader { g in
-                    coreShape(3).fill(ThreadInk.well)
+                    coreShape(2).fill(ThreadInk.well2)
                         .overlay(alignment: .leading) {
-                            coreShape(3).fill(ThreadInk.add)
+                            coreShape(2).fill(ThreadInk.ink2)
                                 .frame(width: g.size.width * CGFloat(done) / CGFloat(max(plan.steps.count, 1)))
                         }
                 }
-                .frame(height: 6)
+                .frame(height: 3)
                 .animation(Motion.calm(Motion.out(0.3), reduce), value: done)
+                .accessibilityHidden(true)
             }
-            VStack(spacing: 6) {
+            VStack(spacing: 0) {
                 ForEach(Array(plan.steps.enumerated()), id: \.offset) { i, s in
                     step(i, s, state: states[i], editable: actions != nil && !started)
                 }
@@ -82,33 +81,35 @@ struct PlanCard: View {
 
     private func step(_ i: Int, _ s: PlanDraft.Step, state: TodoItem.Status?, editable: Bool) -> some View {
         let running = state == .inProgress
-        return HStack(alignment: .top, spacing: 12) {
+        return HStack(alignment: .top, spacing: Space.s3) {
             ZStack {
-                coreShape(7).fill(
+                coreShape(6).fill(
                     state == .completed
-                        ? ThreadInk.add.opacity(0.2) : running ? GlassInk.accent(paneAccent).opacity(0.3) : ThreadInk.well2)
+                        ? ThreadInk.add.opacity(0.16)
+                        : running ? GlassInk.accent(paneAccent).opacity(0.28) : ThreadInk.well2)
                 if state == .completed {
-                    Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(ThreadInk.add)
+                    Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(ThreadInk.add)
                 } else {
-                    Text("\(i + 1)").font(.system(size: 12, weight: .semibold)).foregroundStyle(ThreadInk.ink2)
+                    Text("\(i + 1)").font(.system(size: 11.5, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(running ? ThreadInk.ink : ThreadInk.ink2)
                 }
             }
-            .frame(width: 24, height: 24)
-            VStack(alignment: .leading, spacing: 4) {
+            .frame(width: 22, height: 22)
+            .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(s.title).coreFont(size: ThreadText.ui, weight: .semibold)
                     .foregroundStyle(state == .completed ? ThreadInk.ink2 : ThreadInk.ink)
                     .fixedSize(horizontal: false, vertical: true)
                 if !s.detail.isEmpty {
-                    Text(LocalizedStringKey(s.detail)).coreFont(size: ThreadText.ui - 1).foregroundStyle(ThreadInk.ink2)
+                    Text(LocalizedStringKey(s.detail)).coreFont(size: ThreadText.ui).foregroundStyle(ThreadInk.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if !s.files.isEmpty { chips(s.files) }
-                if running {
-                    CoreWorkingBar().frame(maxWidth: .infinity).frame(height: 4).padding(.top, 4)
-                }
+                if !s.files.isEmpty { files(s.files).padding(.top, 3) }
                 if editing == i { field("What should change in this step?") }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // The running step shows the working bar where a working step does in the thread: the row's right end.
+            if running { CoreWorkingBar().padding(.top, 8) }
             if editable {
                 HStack(spacing: 2) {
                     CoreIconButton(symbol: "pencil", label: "Change This Step") { begin(i) }
@@ -119,10 +120,12 @@ struct PlanCard: View {
                 .opacity(hovered == i || editing == i ? 1 : 0)
             }
         }
-        .padding(12)
+        // A row, not a box: it lights up only under the pointer (no card inside the card).
+        .padding(.vertical, Space.s2).padding(.horizontal, Space.s2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(running ? GlassInk.accent(paneAccent).opacity(0.12) : ThreadInk.raise, in: coreShape(10))
-        .contentShape(coreShape(10))
+        .background(editable && (hovered == i || editing == i) ? palette.rowHover : .clear, in: coreShape(8))
+        .padding(.horizontal, -Space.s2)
+        .contentShape(coreShape(8))
         .onHover { hovered = $0 ? i : (hovered == i ? nil : hovered) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
@@ -131,18 +134,50 @@ struct PlanCard: View {
     }
     @State private var hovered: Int?
 
-    private func chips(_ files: [String]) -> some View {
-        HStack(spacing: 6) {
-            ForEach(files.prefix(5), id: \.self) { f in
-                Text(f).coreFont(size: ThreadText.meta, design: .monospaced).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(ThreadInk.ink2)
-                    .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(ThreadInk.well, in: coreShape(6))
-            }
-            if files.count > 5 {
-                Text("+\(files.count - 5)").coreFont(size: ThreadText.meta).foregroundStyle(ThreadInk.ink3)
+    /// The files as one quiet line: each repo, then the names in it ("AinkradCore  openapi.json  api/v1"); the whole path on
+    /// hover. Monospaced paths in pills read as noise (Ahmed, 2026-12-03).
+    private func files(_ paths: [String]) -> some View {
+        let groups = Self.fileGroups(paths)
+        return HStack(spacing: Space.s3) {
+            ForEach(Array(groups.prefix(3).enumerated()), id: \.offset) { _, g in
+                HStack(spacing: Space.s2) {
+                    if let repo = g.repo {
+                        Text(repo).coreFont(size: ThreadText.meta, weight: .medium).foregroundStyle(ThreadInk.ink2)
+                    }
+                    ForEach(Array(g.names.prefix(4).enumerated()), id: \.offset) { _, n in
+                        Label(n.name, systemImage: n.folder ? "folder" : "doc")
+                            .labelStyle(QuietFileLabel())
+                            .help(n.path)
+                    }
+                    if g.names.count > 4 {
+                        Text("+\(g.names.count - 4)").foregroundStyle(ThreadInk.ink3)
+                    }
+                }
             }
         }
+        .coreFont(size: ThreadText.meta)
+        .lineLimit(1)
+    }
+
+    /// Paths grouped by their first folder when it names a repo (several repos sit side by side in a project's folder).
+    static func fileGroups(_ paths: [String]) -> [(repo: String?, names: [(name: String, path: String, folder: Bool)])]
+    {
+        var out: [(repo: String?, names: [(name: String, path: String, folder: Bool)])] = []
+        for p in paths {
+            let parts = p.split(separator: "/").map(String.init).filter { $0 != "…" && $0 != "..." }
+            guard let last = parts.last else { continue }
+            let repo = parts.count > 1 ? parts[0].replacingOccurrences(of: "…", with: "") : nil
+            let leaf = last.replacingOccurrences(of: "…", with: "")
+            let folder = !leaf.contains(".")
+            // A folder reads better with its parent ("api/v1"); a file by its own name.
+            let name = folder && parts.count > 2 ? "\(parts[parts.count - 2])/\(leaf)" : leaf
+            if let i = out.firstIndex(where: { $0.repo == repo }) {
+                out[i].names.append((name, p, folder))
+            } else {
+                out.append((repo, [(name, p, folder)]))
+            }
+        }
+        return out
     }
 
     private func field(_ prompt: String) -> some View {
@@ -174,18 +209,18 @@ struct PlanCard: View {
         HStack(spacing: Space.s2) {
             if plan != nil {
                 Button("Add a Step", systemImage: "plus") { begin(plan?.steps.count ?? 0) }
-                    .buttonStyle(CoreButtonStyle(.plain, size: .medium))
+                    .buttonStyle(CoreButtonStyle(.plain, size: .small))
             } else {
                 Button("Change Plan…", action: a.change)
-                    .buttonStyle(CoreButtonStyle(.plain, size: .medium)).environment(\.coreKeycap, "⇧⌘⏎")
+                    .buttonStyle(CoreButtonStyle(.plain, size: .small)).environment(\.coreKeycap, "⇧⌘⏎")
                     .help("Write what to change in the plan (⇧⌘⏎)")
             }
             Spacer(minLength: 0)
             Button("Ask About It", action: a.ask)
-                .buttonStyle(CoreButtonStyle(.secondary, size: .medium))
+                .buttonStyle(CoreButtonStyle(.secondary, size: .small))
                 .help("Ask the AI about the plan before it starts")
             Button("Start", action: a.goAhead)
-                .buttonStyle(CoreButtonStyle(.prominent, size: .medium)).environment(\.coreKeycap, "⌘⏎")
+                .buttonStyle(CoreButtonStyle(.prominent, size: .small)).environment(\.coreKeycap, "⌘⏎")
                 .help("Approve the plan: the AI starts building it (⌘⏎)")
         }
     }
@@ -204,5 +239,15 @@ struct PlanCard: View {
         ([p.title.map { "Plan: \($0)" }].compactMap { $0 }
             + p.steps.enumerated().map { i, s in "\(i + 1). \(s.title)" + (s.detail.isEmpty ? "" : ": \(s.detail)") })
             .joined(separator: "\n")
+    }
+}
+
+/// A file name with its symbol, small and quiet.
+private struct QuietFileLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) {
+            configuration.icon.font(.system(size: 9.5)).foregroundStyle(ThreadInk.ink3)
+            configuration.title.foregroundStyle(ThreadInk.ink3)
+        }
     }
 }
