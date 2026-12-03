@@ -75,9 +75,8 @@ struct EndCue: Equatable {
                 text: did.isEmpty ? "It finished what it was asked." : did,
                 actions: files > 0 ? [review, start] : [start])
         case .failed?:
-            var start = again
-            start.label = "Try Again"
-            start.primary = true
+            // Try Again continues this AI session where it stopped (Ahmed, 2026-12-03: it opened a new one).
+            let start = Action(act: .recover, label: "Try Again", key: "R", primary: true)
             let why = Action(act: .askWhy, label: "Ask Why It Failed")
             return EndCue(
                 symbol: "exclamationmark.triangle", tone: .fail, title: "Stopped with an error",

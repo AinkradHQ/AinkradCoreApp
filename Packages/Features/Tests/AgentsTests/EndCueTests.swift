@@ -49,7 +49,9 @@ struct EndCueTests {
     }
 
     @Test func failedCancelledStalledMapToTheirActions() {
-        #expect(cue(session(.ended, .failed)).actions.first?.label == "Try Again")
+        // Try Again continues the same AI session (2026-12-03), it does not open a new one.
+        let failed = cue(session(.ended, .failed)).actions.first
+        #expect(failed?.label == "Try Again" && failed?.act == .recover)
         #expect(cue(session(.ended, .cancelled)).title == "Stopped by you")
         #expect(cue(session(.ended, .stalled)).actions.first?.act == .openTerminal)
     }

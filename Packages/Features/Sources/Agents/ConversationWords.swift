@@ -136,6 +136,8 @@ enum ConversationWords {
         case .starting: return "Starting. You can type now; it is sent when the session is up."
         case .interrupted: return "Resuming. You can type now."
         case .ended where s.idleEnded: return "Send a message to continue"
+        case .ended where s.outcome == .failed || s.outcome == .tokenCap:
+            return "This AI session stopped. Try Again or Continue picks it up where it stopped."
         case .ended: return "This AI session ended. Start again opens a new one with the same first message."
         default: return "Send a message to bring it back"
         }
