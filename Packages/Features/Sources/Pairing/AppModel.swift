@@ -87,6 +87,16 @@ public final class AppModel {
     private var lockWatch: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     /// Seconds between heartbeats; the Core lapses an unlock after 90 s without one.
     var beatEvery: Duration = .seconds(30)
+    /// The Touch ID asked at launch, before the Core answers (Ahmed, 2026-12-03: "it should open on a lock screen with the
+    /// fingerprint directly"). The scan stays on the step-up context; the Core unlock signs with it once the session opens.
+    private var launchScan: Task<Bool, Never>?
+    /// Waits for the window, so the embedded Touch ID view has somewhere to lay out. Tests skip it.
+    @ObservationIgnored var windowReady: @MainActor () async -> Void = {
+        guard NSApplication.shared.isRunning else { return }  // tests: no app, no window
+        for _ in 0..<40 where !NSApplication.shared.windows.contains(where: \.isVisible) {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
     /// The clock and the wait the reap watch runs on; a test replaces both so no real time passes.
     var reapNow: @Sendable () -> Date = { Date() }
     var reapPause: @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
@@ -349,6 +359,7 @@ public final class AppModel {
         }
         if let live = service as? LiveCoreService { invites = LiveInviteService(service: live) }
         phase = .desktop
+        scanAtLaunch()
         tour.startIfArmed()
         await connect()
     }
@@ -401,6 +412,9 @@ public final class AppModel {
                     actions: [ShellSheetAction("OK", primary: true)], symbol: "arrow.down.circle")
                 return
             }
+            // Touch ID is the first thing the person sees (Ahmed, 2026-12-03: it came ~10 s late, after every page's data
+            // loaded). It needs only the session; the loads below run while it asks.
+            let unlock = Task { await startUnlock() }
             await checkMinApp()
             shell.coreLink = .live
             shell.retryAttempt = 0
@@ -421,12 +435,22 @@ public final class AppModel {
             showAdminPages(isAdmin)
             await refreshAll()
             await homeFeed?.refresh()
-            await startUnlock()
+            await unlock.value
             if isAdmin {
                 await syncPendingPairings()
                 await macRunner.reconcile()
             }
         } catch {
+            // No Core to sign the unlock with: the launch scan ends and the app opens offline, as before; the next
+            // connection asks again.
+            if let scan = launchScan {
+                launchScan = nil
+                Task {
+                    _ = await scan.value
+                    endLaunchScan()
+                    shell.lock = .open
+                }
+            }
             let f = Failure.from(error)
             switch f.kind {
             case .offline, .unproven, .rateLimited:
@@ -840,21 +864,25 @@ public final class AppModel {
     /// Touch ID, through the one sheet, shown only while the system prompt is up. True when the session is elevated (it may have
     /// been already). When it is not, `stepUpNotice` says why and the caller's panel shows it inline.
     func ensureElevated(
-        _ reason: String, done: String, keepsEdit: Bool = true, force: Bool = false, session: Bool = false
+        _ reason: String, done: String, keepsEdit: Bool = true, force: Bool = false, session: Bool = false,
+        scanned: Bool = false
     ) async -> Bool {
         guard let service else { return false }
         if isElevated && !force && !session { return true }
-        stepUp.opensSession = session
-        stepUpNotice = nil
-        stepUp.set(.asking(reason))
-        shell.presentOnTop(ShellDialog(id: "step-up", dismissible: false) { StepUpSheet(model: stepUp) })
+        if !scanned {  // `scanned`: the launch scan already asked, in this sheet, on the context the key signs with
+            stepUp.opensSession = session
+            stepUpNotice = nil
+            stepUp.set(.asking(reason))
+            shell.presentOnTop(ShellDialog(id: "step-up", dismissible: false) { StepUpSheet(model: stepUp) })
+        }
         defer {
             shell.closeTopDialog()
             StepUpAuthContext.clear()
         }
         // Touch ID is asked in the sheet first (Apple's embedded view), so the key then signs with no system panel and the
         // full-screen Space never jumps. A miss keeps the sheet up with Try again / Cancel instead of closing it.
-        guard await stepUp.confirm(reason) else {
+        let asked = scanned ? true : await stepUp.confirm(reason)
+        guard asked else {
             stepUpNotice = StepUpNotice(phase: .cancelled, done: done, keepsEdit: keepsEdit)
             return false
         }
@@ -921,21 +949,58 @@ public final class AppModel {
     func startUnlock() async {
         guard let service else { return }
         unlockSupported = await service.supportsUnlock
+        let scan = launchScan
+        launchScan = nil
+        let scanned = await scan?.value
         guard unlockSupported else {
+            if scan != nil { endLaunchScan() }
             shell.lock = .open
             return
         }
         watchMacLock()
+        if let scanned {
+            if scanned {
+                await unlockApp(scanned: true)
+            } else {  // cancelled at launch: the card stays, its buttons ask again
+                endLaunchScan()
+                stepUpNotice = StepUpNotice(phase: .cancelled, done: "unlocked", keepsEdit: false)
+                shell.lock = .locked
+            }
+            return
+        }
         if shell.lock == .open { shell.lock = .locked }
         await unlockApp()
     }
 
+    /// Opens on the lock screen and asks Touch ID at once, while the Core is still being reached (see `launchScan`).
+    private func scanAtLaunch() {
+        shell.lock = .checking
+        stepUp.opensSession = true
+        stepUpNotice = nil
+        stepUp.set(.asking(Self.unlockReason))
+        shell.presentOnTop(ShellDialog(id: "step-up", dismissible: false) { StepUpSheet(model: stepUp) })
+        launchScan = Task { [weak self] in
+            guard let self else { return false }
+            await self.windowReady()
+            return await self.stepUp.confirm(Self.unlockReason)
+        }
+    }
+
+    private func endLaunchScan() {
+        shell.closeTopDialog()
+        StepUpAuthContext.clear()
+    }
+
+    static let unlockReason = "Unlock Ainkrad."
+
     /// One Touch ID opens the app until the Mac locks or sleeps or the app quits (D-5: no time cap). False when it was not given.
     @discardableResult
-    func unlockApp() async -> Bool {
-        guard unlockSupported, shell.lock != .checking else { return shell.lock == .open }
+    func unlockApp(scanned: Bool = false) async -> Bool {
+        guard unlockSupported, scanned || shell.lock != .checking else { return shell.lock == .open }
         shell.lock = .checking
-        if await ensureElevated("Unlock Ainkrad.", done: "unlocked", keepsEdit: false, force: true, session: true) {
+        if await ensureElevated(
+            Self.unlockReason, done: "unlocked", keepsEdit: false, force: true, session: true, scanned: scanned)
+        {
             shell.lock = .open
             stepUpNotice = nil
             holdUnlock()
