@@ -226,14 +226,20 @@ struct TranscriptView: View {
     }
 
     /// The tail of the last failed step's output, for the failed end card's code well.
+    /// The failed tool's last lines when that failure is what the session stopped on: anything said,
+    /// asked or restarted after it means the AI got past it, and an old error read as the cause
+    /// (2026-12-03). The harness's `<tool_use_error>` tags are not shown.
     static func failedExcerpt(_ entries: [TranscriptEntry]) -> String? {
         for e in entries.reversed() {
             let out: String
             switch e.kind {
             case .toolDone(_, _, _, false, _, let o, _), .toolResult(_, _, false, _, let o, _): out = o
-            default: continue
+            case .ended, .note, .hidden, .gap, .turnEnded, .thinking, .approvalDecided: continue
+            default: return nil
             }
-            let lines = out.split(separator: "\n", omittingEmptySubsequences: true).suffix(3)
+            let text = out.replacingOccurrences(of: "<tool_use_error>", with: "")
+                .replacingOccurrences(of: "</tool_use_error>", with: "")
+            let lines = text.split(separator: "\n", omittingEmptySubsequences: true).suffix(3)
             if !lines.isEmpty { return lines.joined(separator: "\n") }
         }
         return nil

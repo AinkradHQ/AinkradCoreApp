@@ -79,4 +79,18 @@ struct EndCueTests {
         let c = cue(session(.ended, .failed))
         #expect(!(c.title + c.text).lowercased().contains("agent"))
     }
+
+    /// The excerpt is the failure the session stopped on, never an older one the AI got past.
+    @Test func theExcerptIsOnlyTheFailureItStoppedOn() {
+        func e(_ n: Int64, _ k: EntryKind) -> TranscriptEntry { TranscriptEntry(seq: n, at: .now, kind: k) }
+        let failed = EntryKind.toolDone(
+            id: "t", name: "Bash", summary: "s", ok: false, exitCode: 1,
+            output: "<tool_use_error>Blocked: sleep 60</tool_use_error>", durationMs: nil)
+        #expect(
+            TranscriptView.failedExcerpt([e(1, failed), e(2, .ended(kind: "failed", reason: nil))])
+                == "Blocked: sleep 60")
+        let later = [e(1, failed), e(2, .interrupted(reason: "runner")), e(3, .ended(kind: "failed", reason: nil))]
+        #expect(TranscriptView.failedExcerpt(later) == nil)
+        #expect(TranscriptView.failedExcerpt([e(1, failed), e(2, .assistant("fixed it"))]) == nil)
+    }
 }
