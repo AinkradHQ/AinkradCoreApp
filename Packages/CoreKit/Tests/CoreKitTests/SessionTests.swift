@@ -275,4 +275,24 @@ import Testing
         }
         #expect(h.core.log.isEmpty, "nothing was sent")
     }
+
+    /// 2026-12-02: a pasted screenshot over 1 MiB was "too large to send"; the Core takes 14 MiB on the upload route.
+    @Test func anAttachmentUploadMayBeAsLargeAsTheCoreTakes() async throws {
+        let h = try Harness()
+        let mw = SigningMiddleware(sessions: try h.sessions())
+        var req = HTTPRequestShim.make()
+        req.path = "/api/v1/agent-sessions/as_1/attachments"
+        await #expect(throws: CoreError.protocolViolation("reached")) {
+            _ = try await mw.intercept(
+                req, body: .init(Data(count: 5 << 20)), baseURL: URL(string: "http://127.0.0.1:7700")!,
+                operationID: "addAgentAttachment"
+            ) { _, _, _ in throw CoreError.protocolViolation("reached") }
+        }
+        await #expect(throws: CoreError.bodyTooLarge) {
+            _ = try await mw.intercept(
+                req, body: .init(Data(count: (14 << 20) + 1)), baseURL: URL(string: "http://127.0.0.1:7700")!,
+                operationID: "addAgentAttachment"
+            ) { _, _, _ in throw CoreError.protocolViolation("not reached") }
+        }
+    }
 }
