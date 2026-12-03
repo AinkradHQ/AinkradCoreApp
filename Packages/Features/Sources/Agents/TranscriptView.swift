@@ -77,7 +77,8 @@ struct TranscriptView: View {
                             .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
                         }
                         // The Core's own holds are not transcript entries: they stand after the last one, newest last.
-                        ForEach(store.heldList.filter { $0.status(now: Date(), sessionOver: session.over) != .pending }) { r in
+                        ForEach(store.heldList.filter { $0.status(now: Date(), sessionOver: session.over) != .pending })
+                        { r in
                             ApprovalHistoryLine(
                                 request: r, who: AgentWords.harnessName(session.harness),
                                 status: r.status(now: Date(), sessionOver: session.over)
@@ -144,10 +145,11 @@ struct TranscriptView: View {
                 .onChange(of: focus) { _, f in
                     guard let f else { return }
                     // A match inside a folded run opens it (columnRows), so the entry itself is in the column.
-                    let target = columnRows(store).first { row in
-                        if case .subs(let es) = row.kind { return es.contains { $0.seq == f } }
-                        return false
-                    }?.id ?? f
+                    let target =
+                        columnRows(store).first { row in
+                            if case .subs(let es) = row.kind { return es.contains { $0.seq == f } }
+                            return false
+                        }?.id ?? f
                     withAnimation(Motion.calm(Motion.out(Motion.move), reduce)) {
                         proxy.scrollTo(target, anchor: .center)
                     }
@@ -187,7 +189,9 @@ struct TranscriptView: View {
     private func liveKind(_ store: TranscriptStore, liveRun: Int64?) -> LiveLine.Kind? {
         guard session.live, store.load == .ready else { return nil }
         // While an approval waits, say so where the work would show (the turn is not running).
-        if let asked = model.pending.first(where: { $0.session == session.id })?.requestedAt { return .answer(since: asked) }
+        if let asked = model.pending.first(where: { $0.session == session.id })?.requestedAt {
+            return .answer(since: asked)
+        }
         guard !session.idle, !model.waiting(session.id), session.route?.waiting == nil else { return nil }
         switch session.state {
         case .starting: return .starting(runner: model.runnerName(session.runner), resuming: false)
@@ -222,14 +226,20 @@ struct TranscriptView: View {
     }
 
     /// The tail of the last failed step's output, for the failed end card's code well.
+    /// The failed tool's last lines when that failure is what the session stopped on: anything said,
+    /// asked or restarted after it means the AI got past it, and an old error read as the cause
+    /// (2026-12-03). The harness's `<tool_use_error>` tags are not shown.
     static func failedExcerpt(_ entries: [TranscriptEntry]) -> String? {
         for e in entries.reversed() {
             let out: String
             switch e.kind {
             case .toolDone(_, _, _, false, _, let o, _), .toolResult(_, _, false, _, let o, _): out = o
-            default: continue
+            case .ended, .note, .hidden, .gap, .turnEnded, .thinking, .approvalDecided: continue
+            default: return nil
             }
-            let lines = out.split(separator: "\n", omittingEmptySubsequences: true).suffix(3)
+            let text = out.replacingOccurrences(of: "<tool_use_error>", with: "")
+                .replacingOccurrences(of: "</tool_use_error>", with: "")
+            let lines = text.split(separator: "\n", omittingEmptySubsequences: true).suffix(3)
             if !lines.isEmpty { return lines.joined(separator: "\n") }
         }
         return nil
@@ -238,7 +248,9 @@ struct TranscriptView: View {
     private func columnRows(_ store: TranscriptStore) -> [ColumnRow] {
         let pending = { (id: String) in
             // A question is asked in the column, where the AI asked it; only an approval is pinned.
-            guard let r = store.approvals[id], AgentQuestion.parse(r) == nil || !model.canWrite(session) else { return false }
+            guard let r = store.approvals[id], AgentQuestion.parse(r) == nil || !model.canWrite(session) else {
+                return false
+            }
             return r.status(now: Date(), sessionOver: session.over) == .pending
         }
         let shown = Self.visible(store.entries, pending: pending, hideEnded: session.over)
@@ -294,6 +306,9 @@ struct TranscriptView: View {
             case .toolTodos(_, let items):
                 guard let plan, !items.isEmpty else { return true }
                 return plan.progress(items).contains(nil)
+            case .user(let t):
+                // Start: the card says it started, so no bubble repeats it (Ahmed, 2026-12-03).
+                return plan == nil || t != PlanActions.startWords
             default: return true
             }
         }
@@ -333,7 +348,8 @@ struct TranscriptView: View {
                     typed: model.drafts[session.id] ?? "", inline: true
                 ) {
                     let typed = model.drafts[session.id] ?? ""
-                    model.answerQuestion(r, (model.questionStates[session.id] ?? QuestionState()).message(qs, typed: typed))
+                    model.answerQuestion(
+                        r, (model.questionStates[session.id] ?? QuestionState()).message(qs, typed: typed))
                 }
                 .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
             } else if status != .pending, qs == nil || status == .expired {
@@ -348,7 +364,8 @@ struct TranscriptView: View {
                         .transition(reduce ? .opacity : .opacity.combined(with: .offset(y: Space.s2)))
                 }
                 EntryRow(
-                    entry: e, harness: session.harness, runner: model.runnerName(session.runner), folder: session.folder,
+                    entry: e, harness: session.harness, runner: model.runnerName(session.runner),
+                    folder: session.folder,
                     ranOn: ranOn(e), thought: thought, turn: turn, latest: latest,
                     streaming: e.seq == store.entries.last(where: { $0.kind != .hidden })?.seq && latest && session.live
                         && model.partials[session.id] == nil

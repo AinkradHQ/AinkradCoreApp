@@ -15,7 +15,8 @@ struct OverviewTab: View {
         let waiting = model.pending.filter { $0.session == session.id }
         let turns = TurnStrip.turns(entries, running: session.live && !session.idle && waiting.isEmpty)
         let tasks = SessionTask.all(entries)
-        let todos = TodoStrip.latest(entries)
+        // A started plan's steps (the AI's step lines, or its task list); else the newest task list.
+        let todos = SessionView.startedPlan(entries) ?? TodoStrip.latest(entries)
         ScrollView {
             VStack(alignment: .leading, spacing: Space.s3) {
                 NowCard(model: model, session: session, entries: entries, turns: turns, waiting: !waiting.isEmpty)

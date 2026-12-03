@@ -34,7 +34,9 @@ struct PanelV5Tests {
         #expect(PanelRules.finishedTurns(running) == 2)
         #expect(PanelRules.edited(PanelRules.turnSlice([])).isEmpty)
         // A refused edit is not a change.
-        let refused = [entry(1, .toolEdit(id: "x", name: "Edit", path: "z", old: "a", new: "b", ok: false, durationMs: nil))]
+        let refused = [
+            entry(1, .toolEdit(id: "x", name: "Edit", path: "z", old: "a", new: "b", ok: false, durationMs: nil))
+        ]
         #expect(PanelRules.edited(refused[...]).isEmpty)
     }
 
@@ -47,7 +49,9 @@ struct PanelV5Tests {
 
     @Test @MainActor func tasksListHelpersMonitorsAndBackgroundShells() {
         let es = [
-            entry(1, .subAgent(id: "h1", type: "explore", task: "Audit", prompt: "p", result: nil, ok: nil, durationMs: nil)),
+            entry(
+                1,
+                .subAgent(id: "h1", type: "explore", task: "Audit", prompt: "p", result: nil, ok: nil, durationMs: nil)),
             entry(2, .toolUse(id: "m1", name: "Monitor", summary: "ci")),
             entry(3, .toolUse(id: "b1", name: "Bash", summary: "npm run dev &")),
             entry(4, .toolUse(id: "b2", name: "Bash", summary: "ls")),
@@ -88,8 +92,16 @@ struct PanelV5Tests {
         #expect(NewSessionHero.recent(items, waiting: [], current: "open", limit: 1).count == 1)
     }
 
-    @Test @MainActor func permissionRowsAreTheThreeNewSessionModes() {
+    @Test @MainActor func permissionRowsAreTheNewSessionModes() {
         #expect(NewPermission.all.map(\.id) == SessionMode.all)
-        #expect(NewPermission.all.map(\.title) == ["Asks First", "Accepts Edits", "Sandboxed"])
+        #expect(NewPermission.all.map(\.title) == ["Asks First", "Accepts Edits", "Full Access", "Sandboxed"])
+    }
+
+    /// Full access (2026-12-03): picked from the menu, never cycled into or out of with ⇧⇥.
+    @Test func fullAccessIsAModeOfItsOwn() {
+        #expect(SessionMode.fullAccess.change.policy == "full_access")
+        #expect(SessionMode.fullAccess.next(harness: "claude") == nil)
+        #expect(SessionMode.allCases.compactMap { $0.next(harness: "claude") }.contains(.fullAccess) == false)
+        #expect(SessionMode.words(policy: "full_access", plan: false) == "Full access")
     }
 }

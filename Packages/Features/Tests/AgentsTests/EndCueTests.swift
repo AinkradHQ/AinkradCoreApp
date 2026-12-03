@@ -30,7 +30,8 @@ struct EndCueTests {
         let all: [EndCue] = [
             cue(session(.ended, .succeeded)), cue(session(.ended, .succeeded), files: 2),
             cue(session(.ended, .failed)), cue(session(.ended, .cancelled)), cue(session(.ended, .tokenCap)),
-            cue(session(.ended, .stalled)), cue(session(.lost, .lost)), cue(session(.ended, .cancelled, reason: "budget")),
+            cue(session(.ended, .stalled)), cue(session(.lost, .lost)),
+            cue(session(.ended, .cancelled, reason: "budget")),
             cue(session(.ended)),
         ]
         for c in all {
@@ -48,17 +49,21 @@ struct EndCueTests {
     }
 
     @Test func failedCancelledStalledMapToTheirActions() {
-        #expect(cue(session(.ended, .failed)).actions.first?.label == "Try Again")
+        // Try Again continues the same AI session (2026-12-03), it does not open a new one.
+        let failed = cue(session(.ended, .failed)).actions.first
+        #expect(failed?.label == "Try Again" && failed?.act == .recover)
         #expect(cue(session(.ended, .cancelled)).title == "Stopped by you")
         #expect(cue(session(.ended, .stalled)).actions.first?.act == .openTerminal)
     }
 
-    @Test func budgetRaisesTheBudgetAndTheCapCompactsOnlyWhenItCan() {
+    @Test func budgetRaisesTheBudgetAndTheCapContinues() {
         let b = cue(session(.ended, .cancelled, reason: "budget exceeded"))
         #expect(b.title == "Reached the budget" && b.actions.first?.act == .raiseBudget)
-        let off = cue(session(.ended, .tokenCap))
-        #expect(off.actions.first?.act == .compact && off.actions.first?.why != nil)
-        #expect(cue(session(.ended, .tokenCap), compact: true).actions.first?.why == nil)
+        // A cap is not a full conversation (2026-12-03): Continue resumes the same AI session.
+        let cap = cue(session(.ended, .tokenCap))
+        #expect(cap.title == "Reached its token limit" && !cap.title.contains("full"))
+        #expect(cap.actions.first?.act == .recover && cap.actions.first?.label == "Continue")
+        #expect(cap.actions.first?.why == nil)
     }
 
     @Test func lostRecoversAndSaysWhyMovingIsOff() {
@@ -73,5 +78,19 @@ struct EndCueTests {
         #expect(SessionNotices.title("Reconnecting") == "Reconnecting to Core…")
         let c = cue(session(.ended, .failed))
         #expect(!(c.title + c.text).lowercased().contains("agent"))
+    }
+
+    /// The excerpt is the failure the session stopped on, never an older one the AI got past.
+    @Test func theExcerptIsOnlyTheFailureItStoppedOn() {
+        func e(_ n: Int64, _ k: EntryKind) -> TranscriptEntry { TranscriptEntry(seq: n, at: .now, kind: k) }
+        let failed = EntryKind.toolDone(
+            id: "t", name: "Bash", summary: "s", ok: false, exitCode: 1,
+            output: "<tool_use_error>Blocked: sleep 60</tool_use_error>", durationMs: nil)
+        #expect(
+            TranscriptView.failedExcerpt([e(1, failed), e(2, .ended(kind: "failed", reason: nil))])
+                == "Blocked: sleep 60")
+        let later = [e(1, failed), e(2, .interrupted(reason: "runner")), e(3, .ended(kind: "failed", reason: nil))]
+        #expect(TranscriptView.failedExcerpt(later) == nil)
+        #expect(TranscriptView.failedExcerpt([e(1, failed), e(2, .assistant("fixed it"))]) == nil)
     }
 }

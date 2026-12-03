@@ -20,8 +20,11 @@ extension AgentsModel {
         var e: [EntryKind] = [
             .user("In Projects → Run setup, make it smarter: use the AI to prepare the run infrastructure and scripts.")
         ]
-        e += step("v1", "List the project's repos and what changed in each", "for d in api app; do git -C $d status --short; done", 3_200)
-        e += step("v2", "Find where a run spec is drafted", "grep -rnI -E \"draft\" --include='*.rs' crates | head -30", 140)
+        e += step(
+            "v1", "List the project's repos and what changed in each",
+            "for d in api app; do git -C $d status --short; done", 3_200)
+        e += step(
+            "v2", "Find where a run spec is drafted", "grep -rnI -E \"draft\" --include='*.rs' crates | head -30", 140)
         e += step("v3", "Read the run spec converter", "sed -n 140,276p crates/server/src/run_spec.rs", 90)
         e.append(
             .assistant(
@@ -43,7 +46,9 @@ extension AgentsModel {
         e.append(.approvalRequest(id: "vq-r", tool: "AskUserQuestion", input: question, timeoutSecs: 900))
         if stage != "asks" {
             e.append(.approvalDecided(id: "vq-r", approved: false))
-            e.append(.user("AI runner: AI session on a runner\nWhat it drafts: Run setup and scripts\nAPI version: New minor"))
+            e.append(
+                .user(
+                    "AI runner: AI session on a runner\nWhat it drafts: Run setup and scripts\nAPI version: New minor"))
             let plan = """
                 Here is the plan:
 
@@ -58,15 +63,16 @@ extension AgentsModel {
             e.append(.assistant(plan))
         }
         if stage == "working" {
-            e.append(.user("The plan is approved. Go ahead and build it."))
-            let titles = [
-                "The Core asks an AI session for a draft", "Refuse unsafe drafts", "Draft with AI in Run setup",
-                "Contract: an ai origin",
-            ]
-            let states: [TodoItem.Status] = [.completed, .inProgress, .pending, .pending]
-            e.append(.toolTodos(id: "vt", items: zip(titles, states).map { TodoItem(text: $0, status: $1) }))
+            e.append(.user(PlanActions.startWords))
+            // The AI marks its steps in its words (Core orientation, 2026-12-03), whatever task tool it has.
+            e.append(.assistant("Starting with the route the Core calls.\n\n<!-- step: 1 -->"))
+            e += step("v6", "Read the run-spec routes", "sed -n 1,80p crates/server/src/run_specs.rs", 400)
+            e.append(.assistant("The route is in. Now the checks that refuse unsafe drafts.\n\n<!-- step: 2 -->"))
             e += step("v4", "Run the run-spec tests", "cargo test -p portal-api run_spec", 18_000)
-            e.append(.toolUse(id: "v5", name: "Bash", summary: StepText.pack(words: "Write the host-path test", target: "cargo test host_path")))
+            e.append(
+                .toolUse(
+                    id: "v5", name: "Bash",
+                    summary: StepText.pack(words: "Write the host-path test", target: "cargo test host_path")))
         }
         fake.append(session, e)
         await refreshSession(session)

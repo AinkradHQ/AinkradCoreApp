@@ -12,6 +12,17 @@ struct PlanActions {
     var say: (String) -> Void = { _ in }
     /// Starts a question about the plan in the message field.
     var ask: () -> Void = {}
+    /// When Start was pressed on the newest plan: the card shows it in place of its buttons.
+    var startedAt: Date?
+    /// The AI is working now. When it is not, the running step shows no working bar: the AI stopped (to ask, or it ended)
+    /// before it marked the step (2026-12-03: a bar that kept moving after "Your turn" looked stuck).
+    var working = true
+    /// Opens the side panel's Overview, where a started plan's steps tick off (Ahmed, 2026-12-03: the conversation keeps
+    /// scrolling, so the steps live beside it).
+    var showSteps: () -> Void = {}
+
+    /// What Start sends when the AI has no plan request open. The card shows it, so the column draws no bubble for it.
+    static let startWords = "The plan is approved. Go ahead and build it."
 }
 
 extension EnvironmentValues {

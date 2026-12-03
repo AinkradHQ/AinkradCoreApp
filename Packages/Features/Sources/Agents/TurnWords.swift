@@ -116,8 +116,9 @@ enum NextLine {
         return t[close.upperBound...].allSatisfy(\.isWhitespace) ? r.lowerBound..<t.endIndex : nil
     }
 
-    /// The text without the line, and without the blank space before it.
+    /// The text without the line, and without the blank space before it. Step lines go too (`StepMark`).
     static func strip(_ t: String) -> String {
+        let t = StepMark.strip(t)
         guard let r = range(t) else { return t }
         var out = t[..<r.lowerBound]
         while out.last?.isWhitespace == true { out.removeLast() }
@@ -131,5 +132,40 @@ enum NextLine {
         return Array(
             inside.split(separator: "|").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty && $0.count <= 60 }.prefix(3))
+    }
+}
+
+/// The lines an AI writes while it builds a plan (Core orientation, 2026-12-03): `<!-- step: 2 -->` as it starts step 2,
+/// `<!-- step: done -->` after the last. They tick the plan card off whatever task tool the harness has, and never show.
+enum StepMark: Equatable {
+    case step(Int)
+    case done
+
+    nonisolated(unsafe) private static let line = /<!--\s*step:\s*(\d+|done)\s*-->/
+
+    /// Every mark in `t`, in order.
+    static func marks(_ t: String) -> [StepMark] {
+        guard t.contains("<!--") else { return [] }
+        return t.matches(of: line).compactMap { m in
+            m.output.1 == "done" ? .done : Int(m.output.1).map { .step($0) }
+        }
+    }
+
+    /// `t` without its marks, and without the blank lines they leave.
+    static func strip(_ t: String) -> String {
+        guard t.contains("<!--") else { return t }
+        let out = t.replacing(line, with: "")
+        return out.replacing(/\n{3,}/, with: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The steps of a plan of `count` steps once `mark` is the newest: earlier ones done, that one running, the rest to do.
+    static func todos(_ steps: [String], _ mark: StepMark) -> [TodoItem] {
+        steps.enumerated().map { i, title in
+            switch mark {
+            case .done: TodoItem(text: title, status: .completed)
+            case .step(let n):
+                TodoItem(text: title, status: i + 1 < n ? .completed : i + 1 == n ? .inProgress : .pending)
+            }
+        }
     }
 }

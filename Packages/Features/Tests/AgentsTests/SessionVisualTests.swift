@@ -11,8 +11,9 @@ import Testing
         #expect(StepText.target(s) == "git status --short | head -5")
         let plain = EntryParser.summary(["command": "ls -la"])
         #expect(StepText.words(plain) == nil && StepText.target(plain) == "ls -la")
-        #expect(ToolStep(TranscriptEntry(seq: 1, at: Date(), kind: .toolUse(id: "t", name: "Bash", summary: s)))?.text
-            == "git status --short | head -5")
+        #expect(
+            ToolStep(TranscriptEntry(seq: 1, at: Date(), kind: .toolUse(id: "t", name: "Bash", summary: s)))?.text
+                == "git status --short | head -5")
     }
 
     @Test func aPlanBlockInAnAnswerBecomesSteps() throws {
@@ -60,7 +61,10 @@ import Testing
             title: nil,
             steps: ["Core draft", "Refuse unsafe drafts", "App button"].map { .init(title: $0, detail: "", files: []) })
         #expect(p.progress([]) == [nil, nil, nil])
-        let same = [TodoItem(text: "a", status: .completed), .init(text: "b", status: .inProgress), .init(text: "c", status: .pending)]
+        let same = [
+            TodoItem(text: "a", status: .completed), .init(text: "b", status: .inProgress),
+            .init(text: "c", status: .pending),
+        ]
         #expect(p.progress(same) == [.completed, .inProgress, .pending])
         #expect(p.progress([.init(text: "Refuse unsafe drafts", status: .inProgress)]) == [nil, .inProgress, nil])
     }
@@ -76,5 +80,58 @@ import Testing
             TranscriptEntry(seq: 4, at: Date(), kind: .toolTodos(id: "c", items: other)),
         ]
         #expect(TranscriptView.dropPlanTodos(e).map(\.seq) == [1, 2, 4])
+    }
+
+    @Test @MainActor func planFilesReadAsRepoThenNames() {
+        let g = PlanCard.fileGroups([
+            "AinkradCore/api/openapi.json", "AinkradCore/crates/server/src/api/v1",
+            "AinkradCoreApp/P…ts/RunsPage.swift", "Makefile",
+        ])
+        #expect(g.map(\.repo) == ["AinkradCore", "AinkradCoreApp", nil])
+        #expect(g[0].names.map(\.name) == ["openapi.json", "api/v1"])
+        #expect(g[0].names.map(\.folder) == [false, true])
+        #expect(g[1].names.map(\.name) == ["RunsPage.swift"])
+        #expect(g[2].names.map(\.name) == ["Makefile"])
+        #expect(g[0].names[1].path == "AinkradCore/crates/server/src/api/v1", "the whole path stays for the hover")
+    }
+
+    private static let planText = """
+        Here's the plan:
+        ```plan
+        {"title": "Two steps", "steps": [{"title": "Add the route", "detail": "", "files": []}, \
+        {"title": "Test it", "detail": "", "files": []}]}
+        ```
+        """
+
+    private func e(_ seq: Int64, _ kind: EntryKind) -> TranscriptEntry {
+        TranscriptEntry(seq: seq, at: .now, kind: kind)
+    }
+
+    @Test func stepLinesAreReadAndNeverShown() {
+        let t = "Adding the route now.\n\n<!-- step: 1 -->\n\nThen tests. <!--step:2--> done <!-- step: done -->"
+        #expect(StepMark.marks(t) == [.step(1), .step(2), .done])
+        #expect(!NextLine.strip(t).contains("<!--") && NextLine.strip(t).hasPrefix("Adding the route now."))
+        #expect(StepMark.marks("no marks <!-- next: Go -->").isEmpty)
+    }
+
+    @Test @MainActor func thePlanTicksOffTheStepLinesWithNoTaskTool() {
+        // 2026-12-03: Claude Code had no TodoWrite, so the card never moved.
+        let started = [e(1, .assistant(Self.planText)), e(2, .user(PlanActions.startWords))]
+        #expect(SessionView.planProgress(started).isEmpty)
+        let working = started + [e(3, .assistant("Testing it.\n<!-- step: 2 -->"))]
+        #expect(SessionView.planProgress(working).map(\.status) == [.completed, .inProgress])
+        let done = working + [e(4, .assistant("All done.\n<!-- step: done -->"))]
+        #expect(SessionView.planProgress(done).map(\.status) == [.completed, .completed])
+        // A task list the AI writes later still counts.
+        let listed = done + [e(5, .toolTodos(id: "t", items: [TodoItem(text: "Add the route", status: .pending)]))]
+        #expect(SessionView.planProgress(listed).map(\.status) == [.pending])
+    }
+
+    @Test @MainActor func startIsShownOnTheCardNotAsABubble() {
+        let entries = [
+            e(1, .user(PlanActions.startWords)), e(2, .assistant(Self.planText)), e(3, .user(PlanActions.startWords)),
+        ]
+        let shown = TranscriptView.dropPlanTodos(entries).map(\.seq)
+        #expect(shown == [1, 2], "the same words before any plan are an ordinary message")
     }
 }

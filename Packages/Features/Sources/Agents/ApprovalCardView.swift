@@ -148,11 +148,16 @@ struct ApprovalHistoryLine: View {
 
     var body: some View {
         let ask = ApprovalWords.ask(request.tool)
+        // The AI's own words for a command read as a sentence; the command itself stays as hover help (2026-12-03: raw
+        // commands in a row of monospaced lines read as a terminal log).
+        let words = StepText.words(request.shownInput)
+        let target = StepText.target(request.shownInput)
         StepLine(
             symbol: status == .approved ? "checkmark" : status == .denied ? "xmark" : "clock",
             verb: status == .approved ? "You allowed" : status == .denied ? "You denied" : "Nobody answered",
-            target: PathWords.short(request.shownInput.isEmpty ? ask.verb : request.shownInput),
-            help: "\(who) wanted to \(ask.verb): \(request.shownInput)"
+            target: words ?? PathWords.short(target.isEmpty ? ask.verb : target),
+            mono: words == nil && !target.isEmpty,
+            help: "\(who) wanted to \(ask.verb): \(target)"
         ) {
             switch status {
             case .approved: Text(request.decidedAt.map { $0.formatted(date: .omitted, time: .shortened) } ?? "")
