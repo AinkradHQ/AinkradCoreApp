@@ -48,6 +48,12 @@ struct SessionHero: View {
         }
         .foregroundStyle(ThreadInk.ink)
         .padding(.leading, 0).padding(.trailing, 14)
+        // Rename… from the sidebar's right-click menu opens the field here.
+        .onChange(of: model.renameRequest, initial: true) { _, id in
+            guard id == session.id else { return }
+            model.renameRequest = nil
+            startRename()
+        }
         .task(id: session.id) { await model.followLedger(session.id) }
         .task(id: session.id) { await model.followRoute(session.id) }
         .accessibilityElement(children: .contain)
@@ -91,11 +97,15 @@ struct SessionHero: View {
 
     /// The title (semibold 13.5) and the dim context line; the title truncates first.
     private var titleLine: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
+        // Centred while renaming: on the text baseline the field and Save sat at different heights (2026-12-02).
+        HStack(alignment: renaming ? .center : .firstTextBaseline, spacing: 10) {
             if renaming {
                 CoreTextField(
-                    "", placeholder: "Name this AI session", text: $draft, autofocus: true, onSubmit: commitRename
+                    "", placeholder: "Name this AI session", text: $draft, autofocus: true, compact: true,
+                    onSubmit: commitRename
                 )
+                // Centre on the field's box, not on the box plus CoreTextField's empty label line above it.
+                .alignmentGuide(VerticalAlignment.center) { d in d[.bottom] - MacSize.controlMd / 2 }
                 .frame(minWidth: Space.s8 * 4, maxWidth: Space.s8 * 8)
                 .onKeyPress(.escape) {
                     renaming = false

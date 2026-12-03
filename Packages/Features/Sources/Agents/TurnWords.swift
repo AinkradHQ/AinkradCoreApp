@@ -81,11 +81,16 @@ enum FollowUps {
         func add(_ title: String, _ prompt: String) {
             out.append(FollowUp(id: keys[out.count], title: title, prompt: prompt))
         }
+        // The AI's own offers for this answer (the Core asks for them at start); the facts below only when it gave none.
+        let answer = entries.last { if case .assistant = $0.kind { true } else { false } }
+        if case .assistant(let text) = answer?.kind {
+            for offer in NextLine.offers(text) { add(offer, offer) }
+            if !out.isEmpty { return out }
+        }
         if filesChanged > 0, let b = branch, !b.isEmpty {
             add("Open a PR for This Branch", "Open a pull request for the branch \(b).")
         }
         if filesChanged > 0 { add("Commit These Changes", "Commit these changes with a clear message.") }
-        add("Explain the Change", "Explain what you changed and why, in plain words.")
         return out
     }
 }
@@ -96,5 +101,35 @@ enum HeaderWords {
         let context = used.flatMap { $0 > 0 ? "\(AgentWords.tokens($0)) of \(AgentWords.tokens(window))" : nil }
         let parts = [cost, context].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+/// The line an answer ends with to offer the person's likely next messages: `<!-- next: Run the tests | Open a PR -->`
+/// (the Core asks every person's session for it, 2026-12-02). Hidden wherever the answer is drawn; read for the chips.
+enum NextLine {
+    static let mark = "<!-- next:"
+
+    /// The line's range, only when it ends the text (closed, or still being written).
+    private static func range(_ t: String) -> Range<String.Index>? {
+        guard let r = t.range(of: mark, options: .backwards) else { return nil }
+        guard let close = t.range(of: "-->", range: r.upperBound..<t.endIndex) else { return r.lowerBound..<t.endIndex }
+        return t[close.upperBound...].allSatisfy(\.isWhitespace) ? r.lowerBound..<t.endIndex : nil
+    }
+
+    /// The text without the line, and without the blank space before it.
+    static func strip(_ t: String) -> String {
+        guard let r = range(t) else { return t }
+        var out = t[..<r.lowerBound]
+        while out.last?.isWhitespace == true { out.removeLast() }
+        return String(out)
+    }
+
+    /// The offers, at most three, once the line is closed.
+    static func offers(_ t: String) -> [String] {
+        guard let r = range(t), let close = t.range(of: "-->", range: r.lowerBound..<t.endIndex) else { return [] }
+        let inside = t[t.index(r.lowerBound, offsetBy: mark.count)..<close.lowerBound]
+        return Array(
+            inside.split(separator: "|").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty && $0.count <= 60 }.prefix(3))
     }
 }

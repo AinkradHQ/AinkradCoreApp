@@ -88,6 +88,13 @@ public final class AgentsModel {
     /// The words of the draft's first Send while the Core starts its session: the screen shows them at once (2026-12-01:
     /// the New Session screen stayed put for seconds after Send).
     var draftSending: String?
+    /// The list was asked for by name (the sidebar, Esc from Needs You): it shows even with nothing in it. Opened as the
+    /// app's front page with nothing to show, AI Sessions goes straight to New Session (Ahmed, 2026-12-02).
+    var listStays = false
+    /// A session whose header should open its rename field (Rename… from the sidebar).
+    public var renameRequest: String?
+    /// A session whose conversation should open its find bar (Find from the sidebar).
+    var findRequest: String?
     /// Sessions started from New Session with their first message: never shown as an empty start screen, even before
     /// the Core's transcript has the message (it flashed back to "What should we work on?", 2026-12-01).
     var startedWithWords: [String: String] = [:]
@@ -180,6 +187,8 @@ public final class AgentsModel {
     #if DEBUG
     /// Opens the ⌘J palette on this query in the snapshot walk; nil closes it.
     public var debugPaletteQuery: String?
+    /// Opens this sidebar row's right-click menu in the snapshot walk.
+    public var debugRowMenu: String?
     /// Which Inbox tab the snapshot walk shows (`all`, `answers`, `reviews`, `problems`).
     public var debugInboxTab: String?
     @ObservationIgnored var held: [AgentSessionInfo] = []

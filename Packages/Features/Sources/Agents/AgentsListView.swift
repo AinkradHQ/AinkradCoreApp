@@ -57,10 +57,18 @@ struct AgentsListView: View {
         .appLookTheme(AgentPrefs.shared.appLook)
         .clipShape(coreShape(Radius.cardMac))
         .accessibilityElement(children: .contain)
+        // Nothing to show on the front page: New Session instead of an empty table.
+        .task(id: frontPageEmpty(rows)) { if frontPageEmpty(rows) { model.openNewSession() } }
         .background {
             Button("") { searchFocus = true }.keyboardShortcut("f", modifiers: .command).opacity(0)
                 .accessibilityHidden(true)
         }
+    }
+
+    /// Opened as the front page, loaded, with no recent session and no filter set.
+    private func frontPageEmpty(_ rows: [AgentSessionInfo]) -> Bool {
+        guard case .ready = model.sessions.load else { return false }
+        return rows.isEmpty && model.filters.isEmpty && model.scope == .recent && !model.listStays
     }
 
     // MARK: header and filters

@@ -48,6 +48,15 @@ struct SessionView: View {
     @State private var clickMonitor: Any?
     /// The conversation fades in and rises 8 pt when a session opens or the sidebar switches to it.
     @State private var shown = false
+    @Namespace private var composerSpace
+    var handedOver: Bool { model.startedWithWords[sessionID] != nil }
+    enum StartPhase { case fresh, sending, talk }
+    /// The New Session → conversation hand-over: moves with Reduce Motion too, like the toggles (he asked for motion).
+    static let startMotion = Motion.out(Motion.move)
+    func phase(_ s: AgentSessionInfo) -> StartPhase {
+        (s.id == AgentsModel.draftID ? model.draftSending : waitingFirst(s)) != nil
+            ? .sending : isFresh(s) ? .fresh : .talk
+    }
 
     static let narrow: CGFloat = 720
     /// Under this width (and no side panel) the header's actions show as icons, so they never squeeze the title.
@@ -189,6 +198,11 @@ struct SessionView: View {
             .environment(\.sessionUI, ui)
             .environment(\.sessionOver, s.over)
             .onChange(of: ui.jumpTo) { _, seq in if let seq { focusSeq = seq } }
+            .onChange(of: model.findRequest, initial: true) { _, id in
+                guard id == sessionID else { return }
+                model.findRequest = nil
+                openFind()
+            }
             .onChange(of: ui.focusComposer) { _, _ in
                 ui.focusField()
                 composing = true
@@ -205,7 +219,7 @@ struct SessionView: View {
             CoreStateCard(
                 symbol: "bubble.left", title: "This AI Session Is Gone",
                 line: "It is not in your list anymore. It may have been removed on another Mac.",
-                primary: CoreAction("All AI Sessions", key: .primary) { model.openList() }
+                primary: CoreAction("All AI Sessions", key: .primary) { model.openList(stay: true) }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -239,30 +253,46 @@ struct SessionView: View {
             SessionNotices(model: model, session: s)
                 .readingColumn()
                 .padding(.horizontal, Space.s4).padding(.bottom, Space.s2)
-            if let words = s.id == AgentsModel.draftID ? model.draftSending : waitingFirst(s) {
+            let words = s.id == AgentsModel.draftID ? model.draftSending : waitingFirst(s)
+            let step = phase(s)
+            // New Session → starting → conversation is one motion (Ahmed, 2026-12-02: "flashing and glitching"): the hero
+            // lifts away while its field glides down into the message box, the sent words rise in, and the transcript
+            // fades in over them. The message box keeps one identity from "starting" on, so it never blinks.
+            switch step {
+            case .sending:
                 // Sent from New Session: the message shows at once while the Core starts the session.
-                DraftSending(words: words, place: model.runnerName(s.runner), tool: AgentWords.toolName(s.harness))
+                DraftSending(
+                    words: words ?? "", place: model.runnerName(s.runner), tool: AgentWords.toolName(s.harness)
+                )
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 16)), removal: .opacity))
+            case .fresh:
+                // Nothing said yet: the hero holds the one field.
+                NewSessionHero(model: model, session: s, focused: $composing, space: composerSpace) { run($0, s) }
+                    .transition(.asymmetric(insertion: .opacity, removal: .opacity.combined(with: .offset(y: -24))))
+            case .talk:
+                VStack(spacing: 0) {
+                    TranscriptView(
+                        model: model, store: model.transcripts[sessionID], session: s, jump: jump, focus: focusSeq
+                    )
+                    .frame(maxWidth: .infinity)
+                    FollowUpBar(chips: followUps(s)) { fill($0, s) }.padding(.horizontal, 24)
+                }
+                .transition(.opacity)
+            }
+            if step != .fresh {
                 // The message box stays where it will be (2026-12-01: it vanished for seconds while the session came up);
                 // it takes words once the session is on its runner.
                 ComposerView(model: model, session: s, focused: $composing) { run($0, s) }
+                    .matchedGeometryEffect(id: "composer", in: composerSpace)
                     .frame(maxWidth: .infinity)
                     .disabled(s.id == AgentsModel.draftID)
-            } else if isFresh(s) {
-                // Nothing said yet: the hero holds the one field.
-                NewSessionHero(model: model, session: s, focused: $composing) { run($0, s) }
-            } else {
-                TranscriptView(
-                    model: model, store: model.transcripts[sessionID], session: s, jump: jump, focus: focusSeq
-                )
-                .frame(maxWidth: .infinity)
-                FollowUpBar(chips: followUps(s)) { fill($0, s) }.padding(.horizontal, 24)
-                ComposerView(model: model, session: s, focused: $composing) { run($0, s) }
-                    .frame(maxWidth: .infinity)
             }
         }
+        .animation(Self.startMotion, value: phase(s))
         .animation(Motion.calm(Motion.out(Motion.ui), reduce), value: finding)
-        .opacity(shown ? 1 : 0)
-        .offset(y: shown || reduce ? 0 : 8)
+        // A session just started from New Session takes over the draft's pane as it is: no second fade from blank.
+        .opacity(shown || handedOver ? 1 : 0)
+        .offset(y: shown || reduce || handedOver ? 0 : 8)
         .onAppear { withAnimation(Motion.calm(Motion.out(Motion.ui), reduce)) { shown = true } }
         // A plan card's Go ahead approves the tool's pending plan request, or tells the agent to build; Change it starts a
         // message.
