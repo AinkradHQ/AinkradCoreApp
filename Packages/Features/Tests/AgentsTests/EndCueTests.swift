@@ -30,7 +30,8 @@ struct EndCueTests {
         let all: [EndCue] = [
             cue(session(.ended, .succeeded)), cue(session(.ended, .succeeded), files: 2),
             cue(session(.ended, .failed)), cue(session(.ended, .cancelled)), cue(session(.ended, .tokenCap)),
-            cue(session(.ended, .stalled)), cue(session(.lost, .lost)), cue(session(.ended, .cancelled, reason: "budget")),
+            cue(session(.ended, .stalled)), cue(session(.lost, .lost)),
+            cue(session(.ended, .cancelled, reason: "budget")),
             cue(session(.ended)),
         ]
         for c in all {
@@ -53,12 +54,14 @@ struct EndCueTests {
         #expect(cue(session(.ended, .stalled)).actions.first?.act == .openTerminal)
     }
 
-    @Test func budgetRaisesTheBudgetAndTheCapCompactsOnlyWhenItCan() {
+    @Test func budgetRaisesTheBudgetAndTheCapContinues() {
         let b = cue(session(.ended, .cancelled, reason: "budget exceeded"))
         #expect(b.title == "Reached the budget" && b.actions.first?.act == .raiseBudget)
-        let off = cue(session(.ended, .tokenCap))
-        #expect(off.actions.first?.act == .compact && off.actions.first?.why != nil)
-        #expect(cue(session(.ended, .tokenCap), compact: true).actions.first?.why == nil)
+        // A cap is not a full conversation (2026-12-03): Continue resumes the same AI session.
+        let cap = cue(session(.ended, .tokenCap))
+        #expect(cap.title == "Reached its token limit" && !cap.title.contains("full"))
+        #expect(cap.actions.first?.act == .recover && cap.actions.first?.label == "Continue")
+        #expect(cap.actions.first?.why == nil)
     }
 
     @Test func lostRecoversAndSaysWhyMovingIsOff() {

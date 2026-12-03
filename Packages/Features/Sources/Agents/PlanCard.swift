@@ -47,7 +47,8 @@ struct PlanCard: View {
         // Only the newest plan follows the task list; an older one is history.
         let states = newest ? plan.progress(todos) : plan.steps.map { _ in nil }
         let done = states.filter { $0 == .completed }.count
-        let started = states.contains { $0 != nil }
+        let startedAt = newest ? env?.startedAt : nil
+        let started = startedAt != nil || states.contains { $0 != nil }
         return VStack(alignment: .leading, spacing: Space.s3) {
             // One line, like the task list: "Plan  <title>", the count on the right (2026-12-03: calm, no slabs).
             HStack(alignment: .firstTextBaseline, spacing: Space.s2) {
@@ -76,6 +77,18 @@ struct PlanCard: View {
                 if editing == plan.steps.count { field("Describe the new step") }
             }
             if let actions, !started { footer(actions, started: started) }
+            if let startedAt {
+                Label {
+                    Text(
+                        done == plan.steps.count
+                            ? "Done" : "Started \(startedAt.formatted(date: .omitted, time: .shortened))")
+                } icon: {
+                    Image(systemName: done == plan.steps.count ? "checkmark" : "play.fill")
+                }
+                .labelStyle(QuietFileLabel())
+                .coreFont(size: ThreadText.meta)
+                .accessibilityElement(children: .combine)
+            }
         }
     }
 

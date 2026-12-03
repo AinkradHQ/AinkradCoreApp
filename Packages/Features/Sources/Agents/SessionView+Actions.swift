@@ -170,9 +170,39 @@ extension SessionView {
     }
 
     /// The AI's newest task list: the newest plan's steps tick off from it.
-    var latestTodos: [TodoItem] {
-        for e in entries.reversed() { if case .toolTodos(_, let items) = e.kind { return items } }
+    var latestTodos: [TodoItem] { Self.planProgress(entries) }
+
+    /// What the newest plan ticks off from: the newest of the AI's step lines (after that plan) and its task list.
+    static func planProgress(_ entries: [TranscriptEntry]) -> [TodoItem] {
+        var steps: [String]?
+        for e in entries.reversed() {
+            switch e.kind {
+            case .toolTodos(_, let items): return items
+            case .assistant(let t):
+                if let plan = PlanDraft.fenced(t)?.plan {
+                    steps = plan.steps.map(\.title)
+                    // A mark after the plan in the same answer counts; nothing before it does.
+                    let after = t.components(separatedBy: "```plan").last ?? ""
+                    if let m = StepMark.marks(after).last { return StepMark.todos(plan.steps.map(\.title), m) }
+                    return []
+                }
+                if let m = StepMark.marks(t).last {
+                    guard let titles = steps ?? Self.planBefore(e.seq, entries) else { return [] }
+                    return StepMark.todos(titles, m)
+                }
+            default: continue
+            }
+        }
         return []
+    }
+
+    /// The step titles of the newest plan before `seq`.
+    private static func planBefore(_ seq: Int64, _ entries: [TranscriptEntry]) -> [String]? {
+        for e in entries.reversed() where e.seq < seq {
+            if case .assistant(let t) = e.kind, let plan = PlanDraft.fenced(t)?.plan { return plan.steps.map(\.title) }
+            if case .plan(_, let t) = e.kind, let plan = PlanDraft.markdown(t) { return plan.steps.map(\.title) }
+        }
+        return nil
     }
 
     /// The agent's last words, for ⇧⌘C.
@@ -207,8 +237,13 @@ extension SessionView {
     }
 
     func planActions(_ s: AgentSessionInfo) -> PlanActions {
-        PlanActions(
-            latest: latestPlan,
+        let plan = latestPlan
+        let started = entries.first {
+            guard let plan, $0.seq > plan, case .user(let t) = $0.kind else { return false }
+            return t == PlanActions.startWords
+        }
+        return PlanActions(
+            latest: plan,
             goAhead: {
                 let plan = model.transcripts[s.id]?.approvalList.first {
                     $0.tool.lowercased() == "exitplanmode" && $0.status(now: Date(), sessionOver: s.over) == .pending
@@ -217,7 +252,7 @@ extension SessionView {
                     if let plan {
                         await model.decide(plan, approved: true)
                     } else {
-                        await model.say(s.id, "The plan is approved. Go ahead and build it.")
+                        await model.say(s.id, PlanActions.startWords)
                     }
                     // Approving the plan leaves Plan mode: the next turn builds (the Core keeps `plan` until told).
                     if model.sessions.session(s.id)?.plan == true {
@@ -233,7 +268,8 @@ extension SessionView {
             ask: {
                 model.drafts[s.id] = "About the plan: "
                 composing = true
-            })
+            },
+            startedAt: started?.at)
     }
 
     func focusStart(_ s: AgentSessionInfo) {

@@ -88,16 +88,16 @@ struct EndCue: Equatable {
             start.primary = true
             return EndCue(
                 symbol: "xmark", tone: .queue, title: "Stopped by you",
-                text: reason ?? "What it did stays in the conversation. Start Again opens a new AI session with the same first message.",
+                text: reason
+                    ?? "What it did stays in the conversation. Start Again opens a new AI session with the same first message.",
                 actions: [start])
         case .tokenCap?:
-            var compact = Action(
-                act: .compact, label: "Compact and Continue", key: SessionShortcut.compact.label, primary: true)
-            if !canCompact { compact.why = "Start Again first: an ended AI session cannot be compacted." }
+            // A cap stopped it, not a full conversation (2026-12-03): Continue picks the same AI session up again.
+            let resume = Action(act: .recover, label: "Continue", key: "C", primary: true)
             return EndCue(
-                symbol: "arrow.down.right.and.arrow.up.left", tone: .queue, title: "The conversation is full",
-                text: "It used all the tokens it was allowed, so the model cannot read any more.",
-                actions: [compact, again])
+                symbol: "gauge.with.dots.needle.100percent", tone: .queue, title: "Reached its token limit",
+                text: reason ?? "It stopped at the tokens it was allowed. Continue picks up where it left off.",
+                actions: [resume, again])
         case .stalled?:
             var open = terminal
             open.primary = true
@@ -178,7 +178,9 @@ struct CueTile: View {
             }
         Image(systemName: symbol).coreFont(size: size * 0.45).foregroundStyle(ink)
             .frame(width: size, height: size)
-            .background(tone == .fail ? ThreadWash.bad : tone == .warn ? ThreadWash.amber : ThreadInk.well, in: coreShape(9))
+            .background(
+                tone == .fail ? ThreadWash.bad : tone == .warn ? ThreadWash.amber : ThreadInk.well, in: coreShape(9)
+            )
             .accessibilityHidden(true)
     }
 }
@@ -198,7 +200,8 @@ struct EndCueView: View {
             ForEach(cue.actions) { a in button(a) }
         } extra: {
             if let x = cue.excerpt, !x.isEmpty {
-                Text(x).coreFont(size: ThreadText.mono, design: .monospaced).foregroundStyle(ThreadInk.ink2).lineSpacing(3)
+                Text(x).coreFont(size: ThreadText.mono, design: .monospaced).foregroundStyle(ThreadInk.ink2)
+                    .lineSpacing(3)
                     .codeWell().padding(.top, 6).textSelection(.enabled)
             }
         }
@@ -226,7 +229,8 @@ struct EndCueView: View {
         case .move: break
         case .askWhy:
             // Fills the field and puts the cursor in it: you see the question before it goes.
-            model.drafts[session.id] = "Why did that fail? Read the last output, explain what went wrong and suggest a fix."
+            model.drafts[session.id] =
+                "Why did that fail? Read the last output, explain what went wrong and suggest a fix."
             ui?.focusComposer += 1
         }
     }

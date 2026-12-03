@@ -12,6 +12,11 @@ struct PlanActions {
     var say: (String) -> Void = { _ in }
     /// Starts a question about the plan in the message field.
     var ask: () -> Void = {}
+    /// When Start was pressed on the newest plan: the card shows it in place of its buttons.
+    var startedAt: Date?
+
+    /// What Start sends when the AI has no plan request open. The card shows it, so the column draws no bubble for it.
+    static let startWords = "The plan is approved. Go ahead and build it."
 }
 
 extension EnvironmentValues {
