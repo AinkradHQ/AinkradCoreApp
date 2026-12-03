@@ -65,7 +65,13 @@ final class FakeService: CoreService, @unchecked Sendable {
     }
     func endUnlock() async { ends += 1 }
 
-    func connect() async throws { if let connectError { throw connectError } }
+    var connectDelay: Duration = .zero
+    var connected = false
+    func connect() async throws {
+        if connectDelay > .zero { try? await Task.sleep(for: connectDelay) }
+        if let connectError { throw connectError }
+        connected = true
+    }
     func close() async {}
     var scopes = ["read", "approve", "admin"]
     var aboutError: (any Error)?

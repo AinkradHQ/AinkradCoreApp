@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import Shell
 import Testing
 
@@ -187,16 +188,51 @@ struct AppModelTests {
         #expect(m.shell.lock == .open && s.unlocks == 2)
     }
 
-    @Test func touchIDIsAskedBeforeThePagesLoad() async throws {
+    /// Ahmed, 2026-12-03: the app opens on the lock screen with Touch ID at once, before the Core answers; nothing of the
+    /// desktop shows until the scan, and the Core unlock then signs with that scan (one prompt).
+    @Test func theAppOpensLockedAndAsksTouchIDBeforeTheCoreAnswers() async throws {
         let s = FakeService()
         s.unlockSupported = true
-        s.devicesDelay = .seconds(1)
+        s.connectDelay = .milliseconds(800)
         let m = try app(s)
-        var askedWhileLoading: Bool?
-        m.stepUp.check = { _, _ in askedWhileLoading = !s.devicesAnswered }
+        var askedBeforeConnect: Bool?
+        var asks = 0
+        m.stepUp.check = { _, _ in
+            asks += 1
+            askedBeforeConnect = !s.connected
+        }
+        let started = Task { await m.start() }
+        for _ in 0..<200 where askedBeforeConnect == nil { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(askedBeforeConnect == true, "Touch ID does not wait for the Core")
+        #expect(m.shell.lock != .open, "the desktop stays covered until the unlock")
+        await started.value
+        #expect(m.shell.lock == .open && s.unlocks == 1 && asks == 1, "one scan opens it")
+    }
+
+    @Test func aCancelledLaunchScanLeavesTheLockScreen() async throws {
+        let s = FakeService()
+        s.unlockSupported = true
+        let m = try app(s)
+        m.stepUp.check = { _, _ in throw LAError(.userCancel) }
+        let started = Task { await m.start() }
+        // The miss waits in the sheet for Try again or Cancel; the person cancels.
+        for _ in 0..<400 {
+            if case .failed = m.stepUp.phase { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        m.stepUp.cancel()
+        await started.value
+        #expect(m.shell.lock == .locked && s.unlocks == 0)
+    }
+
+    @Test func anUnreachableCoreAtLaunchOpensTheAppOfflineAsBefore() async throws {
+        let s = FakeService()
+        s.unlockSupported = true
+        s.connectError = CoreError.offline("refused")
+        let m = try app(s)
         await m.start()
-        #expect(askedWhileLoading == true, "Touch ID does not wait for the pages' data")
-        #expect(m.shell.lock == .open && s.unlocks == 1)
+        for _ in 0..<200 where m.shell.lock != .open { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(m.shell.lock == .open && m.shell.coreLink == .offline)
     }
 
     @Test func aCoreThatForgotTheUnlockAsksOnceAgain() async throws {
