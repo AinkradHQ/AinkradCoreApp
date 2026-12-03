@@ -187,6 +187,18 @@ struct AppModelTests {
         #expect(m.shell.lock == .open && s.unlocks == 2)
     }
 
+    @Test func touchIDIsAskedBeforeThePagesLoad() async throws {
+        let s = FakeService()
+        s.unlockSupported = true
+        s.devicesDelay = .seconds(1)
+        let m = try app(s)
+        var askedWhileLoading: Bool?
+        m.stepUp.check = { _, _ in askedWhileLoading = !s.devicesAnswered }
+        await m.start()
+        #expect(askedWhileLoading == true, "Touch ID does not wait for the pages' data")
+        #expect(m.shell.lock == .open && s.unlocks == 1)
+    }
+
     @Test func aCoreThatForgotTheUnlockAsksOnceAgain() async throws {
         let s = FakeService()
         s.unlockSupported = true

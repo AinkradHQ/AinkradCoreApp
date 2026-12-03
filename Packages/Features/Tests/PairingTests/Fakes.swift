@@ -83,7 +83,14 @@ final class FakeService: CoreService, @unchecked Sendable {
         elevated = until
         return until
     }
-    func devices() async throws -> [DeviceInfo] { deviceList }
+    /// How long the device list takes, and whether it has answered yet.
+    var devicesDelay: Duration = .zero
+    var devicesAnswered = false
+    func devices() async throws -> [DeviceInfo] {
+        if devicesDelay > .zero { try? await Task.sleep(for: devicesDelay) }
+        devicesAnswered = true
+        return deviceList
+    }
     func rename(_ id: String, to name: String) async throws -> DeviceInfo {
         renamed.append(name)
         var d = deviceList.first { $0.id == id }!

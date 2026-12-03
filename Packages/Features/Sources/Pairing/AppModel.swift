@@ -401,6 +401,9 @@ public final class AppModel {
                     actions: [ShellSheetAction("OK", primary: true)], symbol: "arrow.down.circle")
                 return
             }
+            // Touch ID is the first thing the person sees (Ahmed, 2026-12-03: it came ~10 s late, after every page's data
+            // loaded). It needs only the session; the loads below run while it asks.
+            let unlock = Task { await startUnlock() }
             await checkMinApp()
             shell.coreLink = .live
             shell.retryAttempt = 0
@@ -421,7 +424,7 @@ public final class AppModel {
             showAdminPages(isAdmin)
             await refreshAll()
             await homeFeed?.refresh()
-            await startUnlock()
+            await unlock.value
             if isAdmin {
                 await syncPendingPairings()
                 await macRunner.reconcile()
