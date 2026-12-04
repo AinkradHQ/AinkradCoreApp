@@ -94,6 +94,9 @@ public protocol AgentsAPI: Sendable {
     // The session tools (Core API 95+) and repo states (115). Requirements, not extension-only methods: a call
     // through `any AgentsAPI` must reach the live Core's, not the "unsupported" defaults below.
     func hasSessionTools() async -> Bool
+    /// Keeps `tarGz` as the person's Claude Code profile (`putClaudeProfile`, Core API 116): what every Claude session they
+    /// start loads, wherever it runs.
+    func putClaudeProfile(_ tarGz: Data) async throws
     func folder(_ id: String, dir: String) async throws -> FolderListing
     func repoStates(_ id: String) async throws -> [RepoGitState]
     func revert(_ id: String, path: String) async throws -> AgentSessionInfo
@@ -126,6 +129,7 @@ extension AgentsAPI {
     public func kill(_ id: String) async throws -> AgentSessionInfo { try await kill(id, discard: false) }
     // A Core older than API 95 has none of these routes.
     public func hasSessionTools() async -> Bool { false }
+    public func putClaudeProfile(_ tarGz: Data) async throws {}
     public func folder(_ id: String, dir: String) async throws -> FolderListing { throw CoreError.forbiddenScope }
     /// Each git repo of the session's folder (Core API 115); empty where the Core is older.
     public func repoStates(_ id: String) async throws -> [RepoGitState] { [] }

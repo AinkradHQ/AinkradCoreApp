@@ -84,6 +84,8 @@ public final class AppModel {
     /// The app unlock (E1-1): whether this Core serves it, the heartbeat that holds it, and what watches the Mac lock and sleep.
     private var unlockSupported = false
     private var beat: Task<Void, Never>?
+    /// The person's Claude Code profile, sent to the Core while the app is unlocked (API 116).
+    private let profileSync = ClaudeProfileSync()
     private var lockWatch: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     /// Seconds between heartbeats; the Core lapses an unlock after 90 s without one.
     var beatEvery: Duration = .seconds(30)
@@ -939,6 +941,7 @@ public final class AppModel {
             shell.lock = .open
             stepUpNotice = nil
             holdUnlock()
+            if !demo, let api = service?.agentsAPI { profileSync.start(api) }
             Task { [brain] in
                 await brain?.reload()
                 await brain?.openSealedRooms()
@@ -971,6 +974,7 @@ public final class AppModel {
     func lockApp(tellCore: Bool = true) {
         beat?.cancel()
         beat = nil
+        profileSync.stop()
         guard unlockSupported else { return }
         shell.elevatedUntil = nil
         shell.lock = .locked

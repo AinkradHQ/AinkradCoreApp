@@ -379,6 +379,12 @@ public struct LiveAgentsAPI: AgentsAPI {
 
     static let unknown = CoreError.protocolViolation("The Core answered something this app does not know.")
 
+    public func putClaudeProfile(_ tarGz: Data) async throws {
+        try await run {
+            _ = try await client.putClaudeProfile(body: .json(.init(data: tarGz.base64EncodedString()))).ok
+        }
+    }
+
     func run<T>(_ body: () async throws -> T) async throws -> T {
         do { return try await body() } catch {
             throw CoreFailure.of(error) ?? error
