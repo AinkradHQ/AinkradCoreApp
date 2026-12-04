@@ -153,7 +153,19 @@ public final class FakeAgentsAPI: AgentsAPI, @unchecked Sendable {
     /// The real Core answers a cancel at once and ends the session later (after the tool call in flight); false does the same.
     public var cancelEndsSession = true
 
-    public func cancel(_ id: String) async throws -> AgentSessionInfo {
+    /// Sessions whose repos hold unsaved work: a stop without `discard` answers 409 `unsaved_work`, as the Core does.
+    public var unsavedWork: Set<String> = []
+
+    private func refuseUnsaved(_ id: String, _ discard: Bool) throws {
+        guard !discard, lock.withLock({ unsavedWork.contains(id) }) else { return }
+        throw CoreError.http(
+            status: 409, code: "unsaved_work",
+            message: "the session has unsaved work in web: continue it, or stop with discard")
+    }
+
+    public func cancel(_ id: String, discard: Bool) async throws -> AgentSessionInfo {
+        try refuseUnsaved(id, discard)
+        if discard { calls.append("discard") }
         if !cancelEndsSession {
             calls.append("cancel")
             guard let s = lock.withLock({ sessionsByID[id] }) else {
@@ -163,7 +175,10 @@ public final class FakeAgentsAPI: AgentsAPI, @unchecked Sendable {
         }
         return try await finish(id, "cancel", .cancelled, "cancelled")
     }
-    public func kill(_ id: String) async throws -> AgentSessionInfo { try await finish(id, "kill", .failed, "failed") }
+    public func kill(_ id: String, discard: Bool) async throws -> AgentSessionInfo {
+        try refuseUnsaved(id, discard)
+        return try await finish(id, "kill", .failed, "failed")
+    }
 
     private func finish(_ id: String, _ call: String, _ o: SessionOutcome, _ kind: String) async throws
         -> AgentSessionInfo

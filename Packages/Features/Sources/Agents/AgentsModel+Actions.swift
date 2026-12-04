@@ -127,7 +127,9 @@ extension AgentsModel {
     /// stays in the transcript, and it stops after the tool call in flight. Kill still asks.
     public func cancel(_ id: String) {
         guard let s = sessions.session(id) else { return }
-        run(id, "Cancelling", stop: .cancelling) { try await $0.cancel(id) }
+        run(id, "Cancelling", stop: .cancelling, discardable: { try await $0.cancel(id, discard: true) }) {
+            try await $0.cancel(id)
+        }
         shell.showToast(
             "Cancelling the \(AgentWords.toolName(s.harness)) session. What it did stays in the transcript.",
             kind: .info)
@@ -157,7 +159,9 @@ extension AgentsModel {
             actions: [
                 ShellSheetAction("Keep Running"),
                 ShellSheetAction("Kill Session", primary: true, destructive: true) { [weak self] in
-                    self?.run(id, "Killing", stop: .killing) { try await $0.kill(id) }
+                    self?.run(id, "Killing", stop: .killing, discardable: { try await $0.kill(id, discard: true) }) {
+                        try await $0.kill(id)
+                    }
                 },
             ])
     }
@@ -218,8 +222,10 @@ extension AgentsModel {
         }.first
     }
 
+    /// `discardable`: the same stop with `discard`, offered when the Core refuses it for unsaved work.
     private func run(
         _ id: String, _ doing: String, stop: StopKind? = nil,
+        discardable: (@Sendable (any AgentsAPI) async throws -> AgentSessionInfo)? = nil,
         _ op: @escaping @Sendable (any AgentsAPI) async throws -> AgentSessionInfo
     ) {
         guard let api else { return }
@@ -235,9 +241,35 @@ extension AgentsModel {
                 self.syncDerived()
             } catch {
                 if stop != nil { self.stopping[id] = nil }
+                if let discardable, self.askAboutUnsaved(id, error, stop: stop, discard: discardable) { return }
                 self.note(id, Self.notice(error, doing: doing))
             }
         }
+    }
+
+    /// 409 `unsaved_work` (2026-12-03: "the session should not end while it holds an uncommitted or unfinished work"):
+    /// asks to continue, which keeps the session open so it can commit and push, or to discard that work and end it.
+    /// False for any other error.
+    func askAboutUnsaved(
+        _ id: String, _ error: Error, stop: StopKind?,
+        discard: @escaping @Sendable (any AgentsAPI) async throws -> AgentSessionInfo
+    ) -> Bool {
+        guard case CoreError.http(status: 409, code: "unsaved_work", message: let message) = error else { return false }
+        let tool = sessions.session(id).map { AgentWords.toolName($0.harness) } ?? "The AI session"
+        let place = message.split(separator: ":").first.map {
+            String($0).replacingOccurrences(of: "the session has ", with: "")
+        }
+        shell.presentSheet(
+            title: "This session has unsaved work",
+            message:
+                "\(place.map { "It has \($0)." } ?? "Its repos hold changes.") Continue keeps it open so \(tool) can commit and push them. Discard ends it and deletes them.",
+            actions: [
+                ShellSheetAction("Continue", primary: true),
+                ShellSheetAction("Discard and End", destructive: true) { [weak self] in
+                    self?.run(id, "Ending", stop: stop, discard)
+                },
+            ])
+        return true
     }
 
     // MARK: approvals
