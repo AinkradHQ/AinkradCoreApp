@@ -13,7 +13,10 @@ struct SigningMiddleware: ClientMiddleware {
     static let uploadBody = 14 << 20
     let sessions: SessionManager
 
-    static func limit(_ operationID: String) -> Int { operationID == "addAgentAttachment" ? uploadBody : maxBody }
+    /// The routes the Core takes 14 MiB on: an attached file and the person's Claude Code profile (API 116).
+    static func limit(_ operationID: String) -> Int {
+        ["addAgentAttachment", "putClaudeProfile"].contains(operationID) ? uploadBody : maxBody
+    }
 
     func intercept(
         _ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
