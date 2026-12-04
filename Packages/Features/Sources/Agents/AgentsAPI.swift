@@ -52,8 +52,10 @@ public protocol AgentsAPI: Sendable {
     /// The words and the attached files. The Core (API minor 80) stores each file with the session and puts it in the
     /// session's folder on its runner, wherever that is; by default they go as `@path` text, read only on this Mac.
     func send(_ id: String, text: String, files: [URL]) async throws -> AgentSessionInfo
-    func cancel(_ id: String) async throws -> AgentSessionInfo
-    func kill(_ id: String) async throws -> AgentSessionInfo
+    /// Stops a session. Without `discard`, the Core refuses one whose repos hold unsaved work (409 `unsaved_work`,
+    /// 2026-12-03); with it, that work is deleted with the session's copies.
+    func cancel(_ id: String, discard: Bool) async throws -> AgentSessionInfo
+    func kill(_ id: String, discard: Bool) async throws -> AgentSessionInfo
     func resume(_ id: String) async throws -> AgentSessionInfo
     /// `text` is the next turn; nil continues with no new message.
     func wake(_ id: String, key: String, text: String?) async throws
@@ -120,6 +122,8 @@ extension AgentsAPI {
     public func accountName(_ id: Int64) async throws -> String? { nil }
     /// Ending a session is the Core's cancel until a dedicated route exists.
     public func end(_ id: String) async throws -> AgentSessionInfo { try await cancel(id) }
+    public func cancel(_ id: String) async throws -> AgentSessionInfo { try await cancel(id, discard: false) }
+    public func kill(_ id: String) async throws -> AgentSessionInfo { try await kill(id, discard: false) }
     // A Core older than API 95 has none of these routes.
     public func hasSessionTools() async -> Bool { false }
     public func folder(_ id: String, dir: String) async throws -> FolderListing { throw CoreError.forbiddenScope }

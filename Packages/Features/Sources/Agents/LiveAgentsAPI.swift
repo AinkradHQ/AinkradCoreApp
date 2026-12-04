@@ -256,9 +256,9 @@ public struct LiveAgentsAPI: AgentsAPI {
         }
     }
 
-    public func cancel(_ id: String) async throws -> AgentSessionInfo {
+    public func cancel(_ id: String, discard: Bool) async throws -> AgentSessionInfo {
         try await run {
-            switch try await client.cancelAgentSession(path: .init(id: id)) {
+            switch try await client.cancelAgentSession(path: .init(id: id), query: .init(discard: discard ? true : nil)) {
             case .ok(let o): return Self.session(try o.body.json)
             case .notFound(let r): throw Self.fail(r)
             case .conflict(let r): throw Self.fail(r)
@@ -268,9 +268,9 @@ public struct LiveAgentsAPI: AgentsAPI {
         }
     }
 
-    public func kill(_ id: String) async throws -> AgentSessionInfo {
+    public func kill(_ id: String, discard: Bool) async throws -> AgentSessionInfo {
         try await run {
-            switch try await client.killAgentSession(path: .init(id: id)) {
+            switch try await client.killAgentSession(path: .init(id: id), query: .init(discard: discard ? true : nil)) {
             case .ok(let o): return Self.session(try o.body.json)
             case .notFound(let r): throw Self.fail(r)
             case .conflict(let r): throw Self.fail(r)

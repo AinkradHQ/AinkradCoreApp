@@ -205,6 +205,23 @@ struct ModelTests {
         #expect(api.calls.contains("cancel"))
     }
 
+    /// 2026-12-03: the Core refuses to stop a session whose repos hold unsaved work; the app asks Continue or Discard.
+    @Test func aStopRefusedForUnsavedWorkAsksAndDiscardEndsIt() async throws {
+        let api = FakeAgentsAPI.prototypeWorld()
+        let id = "as_01JC4X7Q3MZ8N5V2K9R001"
+        api.unsavedWork = [id]
+        let (m, _, _, _) = await make(api)
+        m.cancel(id)
+        #expect(await until { m.shell.sheet != nil })
+        let sheet = try #require(m.shell.sheet)
+        #expect(sheet.title == "This session has unsaved work" && sheet.message.contains("unsaved work in web"))
+        #expect(m.sessions.session(id)?.live == true && m.stopping[id] == nil, "still open")
+        let discard = try #require(sheet.actions.first { $0.label == "Discard and End" })
+        discard.run()
+        #expect(await until { m.sessions.session(id)?.over == true })
+        #expect(api.calls.contains("discard"))
+    }
+
     @Test func aCancelTheAgentHasNotObeyedYetShowsAsCancellingAndCannotBeRepeated() async throws {
         let api = FakeAgentsAPI.prototypeWorld()
         api.cancelEndsSession = false

@@ -254,6 +254,9 @@ extension AgentsModel {
                     kind: .info)
             } catch {
                 self.stopping[id] = nil
+                if self.askAboutUnsaved(id, error, stop: .cancelling, discard: { try await $0.cancel(id, discard: true) }) {
+                    return
+                }
                 self.note(id, Self.notice(error, doing: "Ending the session"))
             }
         }
