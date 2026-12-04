@@ -256,7 +256,9 @@ extension AgentsModel {
     ) -> Bool {
         guard case CoreError.http(status: 409, code: "unsaved_work", message: let message) = error else { return false }
         let tool = sessions.session(id).map { AgentWords.toolName($0.harness) } ?? "The AI session"
-        let place = message.split(separator: ":").first.map { String($0).replacingOccurrences(of: "the session has ", with: "") }
+        let place = message.split(separator: ":").first.map {
+            String($0).replacingOccurrences(of: "the session has ", with: "")
+        }
         shell.presentSheet(
             title: "This session has unsaved work",
             message:
